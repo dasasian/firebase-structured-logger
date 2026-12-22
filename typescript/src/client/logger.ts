@@ -570,6 +570,10 @@ function visibilityStep(): VisibilityStep {
   return document.visibilityState === 'hidden' ? 'app_background' : 'app_foreground'
 }
 
+function isTabHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden'
+}
+
 /**
  * For `resetSession()` in `/testing`: the next connection or visibility event counts as a
  * change, whatever the last one was. Not exported from any entry point.
@@ -592,7 +596,10 @@ if (typeof document !== 'undefined') {
 if (typeof window !== 'undefined') {
   lastKnownState.connection = typeof navigator !== 'undefined' && navigator.onLine === false ? 'connection_lost' : 'connection_back'
   window.addEventListener?.('offline', () => addStateBreadcrumbOnChange('connection', 'connection_lost'))
-  window.addEventListener?.('online', () => addStateBreadcrumbOnChange('connection', 'connection_back'))
+  window.addEventListener?.('online', () => {
+    addStateBreadcrumbOnChange('connection', 'connection_back')
+    if (!isTabHidden()) instance?.['sendWaiting']()
+  })
 
   const interval = setInterval(() => {
     flushDueSummaries()

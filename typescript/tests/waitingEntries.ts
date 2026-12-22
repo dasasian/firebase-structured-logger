@@ -6,7 +6,7 @@
  * Run: npx tsx tests/waitingEntries.ts
  */
 
-import { localStorageStub, withFrozenTime, setVisibility, installFakeClock, uninstallFakeClock, advanceFakeTime } from './browserStubs.js'
+import { localStorageStub, withFrozenTime, setVisibility, setOnline, installFakeClock, uninstallFakeClock, advanceFakeTime } from './browserStubs.js'
 import { IDBFactory } from 'fake-indexeddb'
 import { initLogger, sendFeedback, type InitLoggerConfig } from '../src/client/logger.js'
 import { configureRateLimiter, resetRateLimiter } from '../src/client/rateLimiter.js'
@@ -415,6 +415,109 @@ async function testARunningFirstSendIsNotSentAgain() {
   assert('each was sent once', calls === 2, String(calls))
 }
 
+async function reconnect() {
+  setOnline(false)
+  setOnline(true)
+  await wait()
+}
+
+async function testAHiddenTabDoesNotSendOnReconnect() {
+  console.log('\nTest: a hidden tab sends nothing when the connection comes back, and a visible one does')
+  freshBrowser()
+  let down = true
+  const to = sender(() => down)
+  await visit(to.logFunction)
+  setVisibility('hidden')
+  sendFeedback('written in a hidden tab')
+  await wait()
+  down = false
+  await reconnect()
+  assert('hidden: no further attempt', to.attempts.length === 1, String(to.attempts.length))
+  assert('hidden: the entry stays', waiting().length === 1, listText())
+  setVisibility('visible')
+  await reconnect()
+  assert('visible: it is sent', to.delivered.length === 1 && to.delivered[0]?.labels.sentLate === 'true', String(to.delivered.length))
+  assert('visible: nothing waits', waiting().length === 0, listText())
+}
+
+async function testAReconnectDuringARunningSend() {
+  console.log('\nTest: a reconnect while a send is still running does not send that entry again')
+  freshBrowser()
+  let down = true
+  const calls: string[] = []
+  const finish: (() => void)[] = []
+  await visit(async (payload) => {
+    calls.push(payload.message)
+    if (payload.message === 'hangs') await new Promise<void>((resolve) => finish.push(resolve))
+    else if (down) throw new Error('offline')
+  })
+  sendFeedback('failed')
+  await wait()
+  sendFeedback('hangs')
+  await wait()
+  down = false
+  await reconnect()
+  assert('the one that failed goes, the running one is left alone', calls.join() === 'failed,hangs,failed', calls.join())
+  finish.forEach((done) => done())
+  await wait()
+  assert('nothing waits', waiting().length === 0, listText())
+
+  freshBrowser()
+  down = true
+  calls.length = 0
+  finish.length = 0
+  await visit(async (payload) => {
+    calls.push(payload.message)
+    if (down) throw new Error('offline')
+    await new Promise<void>((resolve) => finish.push(resolve))
+  })
+  sendFeedback('slow')
+  sendFeedback('next')
+  await wait()
+  down = false
+  await reconnect()
+  await reconnect()
+  assert('a second reconnect during the pass starts no second one', calls.join() === 'slow,next,slow', calls.join())
+  for (let i = 0; i < finish.length; i++) {
+    finish[i]()
+    await wait()
+  }
+  assert('and the pass finishes', calls.join() === 'slow,next,slow,next' && waiting().length === 0, listText())
+}
+
+async function testAReconnectWhoseSendFails() {
+  console.log('\nTest: a reconnect whose send fails makes one attempt and keeps every entry')
+  freshBrowser()
+  const to = offline()
+  await visit(to.logFunction)
+  const start = Date.now()
+  ;['first', 'second'].forEach((text, i) => withFrozenTime(start + i, () => sendFeedback(text)))
+  await wait()
+  const before = to.attempts.length
+  await reconnect()
+  assert('one attempt', to.attempts.length === before + 1, String(to.attempts.length - before))
+  assert('both still wait, the failed one at the back', waiting().map((e) => e.payload.message).join() === 'second,first', listText())
+}
+
+async function testAReconnectWithNoDocument() {
+  console.log('\nTest: where there is a window and no document, a reconnect still sends')
+  freshBrowser()
+  let down = true
+  const to = sender(() => down)
+  await visit(to.logFunction)
+  sendFeedback('no document')
+  await wait()
+  down = false
+  const document = globals.document
+  delete globals.document
+  try {
+    await reconnect()
+  } finally {
+    globals.document = document
+  }
+  assert('it is sent', to.delivered.length === 1, String(to.delivered.length))
+}
+
 async function testASummaryDescribesItsOwnError() {
   console.log('\nTest: a summary sent from another page carries its own page, and no trail or view')
   for (const signedInAtTheSend of ['u1', 'u2']) {
@@ -618,6 +721,10 @@ async function main() {
   await testAnEntryWithNoAttachmentNeverOpensIndexedDB()
   await testTheSendNeverWaitsForIndexedDB()
   await testAPassStopsAtTheFirstFailure()
+  await testAHiddenTabDoesNotSendOnReconnect()
+  await testAReconnectDuringARunningSend()
+  await testAReconnectWhoseSendFails()
+  await testAReconnectWithNoDocument()
   await testTheMinuteTimerSendsWhatWaits()
   await testAPassSendsOneAtATime()
   await testARunningFirstSendIsNotSentAgain()
