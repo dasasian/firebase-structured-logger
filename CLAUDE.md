@@ -547,6 +547,29 @@ anything before the first real match (`START_LOCATION`), and uses `to.path`, nev
 `createRouter` with `createMemoryHistory` — with both React Router majors installed
 through npm aliases.
 
+**`currentPlaceLabels()` returns the labels that say where the user is now**: `screen`,
+`route`, `path`, `routeSource` and `view`, each with the value an entry written at that moment
+would get. A feedback form can be a page of its own, and then every report says `screen:
+Feedback`. So the app takes the labels when the form opens and gives them to
+`sendFeedback(text, { labels })`. There is no option for it: labels the app passes replace
+fsl's own on every call, and that rule does the work. A label with no value is in the result as
+`undefined`, so it replaces too: a form with a view, opened from a page with none, does not
+report its own view as the place.
+
+## The connection and the background are steps in the trail
+
+"The discount didn't apply" reads differently with `connection_lost` just before it. So the
+client logger adds `state` breadcrumbs, on by default from `initLogger`: `connection_lost` and
+`connection_back` from the browser's `offline` and `online` events, and `app_background` and
+`app_foreground` from `visibilitychange`. The names are the same on every platform.
+
+They go with the next entry and never send one. Only a change is a step: a page that opens
+offline or in a background tab adds nothing until that changes, and the same state twice in a
+row is one step. They are `state` steps, so the repeat signature does not change. fsl observes
+the browser's own events and wraps nothing; with no `window` it does nothing. `online` means
+that the device has a network and not that the internet can be reached, so no step does not
+prove that the connection was good.
+
 ## Errors a framework catches are logged where it catches them
 
 `setupGlobalErrorHandler()` hears only what reaches `window`, and a framework that catches
