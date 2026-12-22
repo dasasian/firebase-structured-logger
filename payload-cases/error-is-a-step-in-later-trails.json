@@ -1,0 +1,27 @@
+{
+  "promise": "An error is in the trail of every later entry, and not in its own.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 1, "do": "action", "name": "place-order"},
+    {"atSeconds": 2, "do": "error", "type": "PaymentError", "message": "Card declined"},
+    {"atSeconds": 3, "do": "feedback", "text": "It did not work"}
+  ],
+  "entries": [
+    {
+      "severity": "ERROR",
+      "message": "Card declined",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "PaymentError", "repeatKey": "declined"},
+      "breadcrumbs": [{"type": "action", "name": "place-order", "atSeconds": 1}],
+      "carriesError": true
+    },
+    {
+      "severity": "NOTICE",
+      "message": "It did not work",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "feedback": "true"},
+      "breadcrumbs": [
+        {"type": "action", "name": "place-order", "atSeconds": 1},
+        {"type": "error", "name": "PaymentError", "atSeconds": 2}
+      ]
+    }
+  ]
+}

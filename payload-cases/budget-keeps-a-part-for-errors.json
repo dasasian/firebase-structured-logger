@@ -1,0 +1,105 @@
+{
+  "promise": "Fifty entries can go at once, the last ten of them only for errors, and one more each minute.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 1, "do": "warning", "message": "Slow response", "times": 40},
+    {"atSeconds": 1, "do": "warning", "message": "One warning too many"},
+    {"atSeconds": 1, "do": "error", "type": "TimeoutError", "message": "Request 1 timed out"},
+    {"atSeconds": 1, "do": "error", "type": "TimeoutError", "message": "Request 2 timed out"},
+    {"atSeconds": 1, "do": "error", "type": "TimeoutError", "message": "Request 3 timed out"},
+    {"atSeconds": 1, "do": "error", "type": "TimeoutError", "message": "Request 4 timed out"},
+    {"atSeconds": 1, "do": "error", "type": "TimeoutError", "message": "Request 5 timed out"},
+    {"atSeconds": 1, "do": "error", "type": "TimeoutError", "message": "Request 6 timed out"},
+    {"atSeconds": 1, "do": "error", "type": "TimeoutError", "message": "Request 7 timed out"},
+    {"atSeconds": 1, "do": "error", "type": "TimeoutError", "message": "Request 8 timed out"},
+    {"atSeconds": 1, "do": "error", "type": "TimeoutError", "message": "Request 9 timed out"},
+    {"atSeconds": 1, "do": "error", "type": "TimeoutError", "message": "Request 10 timed out"},
+    {"atSeconds": 1, "do": "error", "type": "TimeoutError", "message": "Request 11 timed out"},
+    {"atSeconds": 62, "do": "warning", "message": "Still no room for a warning"},
+    {"atSeconds": 62, "do": "error", "type": "TimeoutError", "message": "Room for one error"}
+  ],
+  "entries": [
+    {
+      "severity": "WARNING",
+      "message": "Slow response",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0"},
+      "times": 40
+    },
+    {
+      "severity": "ERROR",
+      "message": "Request 1 timed out",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "TimeoutError", "repeatKey": "request1"},
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Request 2 timed out",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "TimeoutError", "repeatKey": "request2"},
+      "breadcrumbs": [{"type": "error", "name": "TimeoutError", "atSeconds": 1}],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Request 3 timed out",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "TimeoutError", "repeatKey": "request3"},
+      "breadcrumbs": [{"type": "error", "name": "TimeoutError", "atSeconds": 1}],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Request 4 timed out",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "TimeoutError", "repeatKey": "request4"},
+      "breadcrumbs": [{"type": "error", "name": "TimeoutError", "atSeconds": 1}],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Request 5 timed out",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "TimeoutError", "repeatKey": "request5"},
+      "breadcrumbs": [{"type": "error", "name": "TimeoutError", "atSeconds": 1}],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Request 6 timed out",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "TimeoutError", "repeatKey": "request6"},
+      "breadcrumbs": [{"type": "error", "name": "TimeoutError", "atSeconds": 1}],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Request 7 timed out",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "TimeoutError", "repeatKey": "request7"},
+      "breadcrumbs": [{"type": "error", "name": "TimeoutError", "atSeconds": 1}],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Request 8 timed out",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "TimeoutError", "repeatKey": "request8"},
+      "breadcrumbs": [{"type": "error", "name": "TimeoutError", "atSeconds": 1}],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Request 9 timed out",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "TimeoutError", "repeatKey": "request9"},
+      "breadcrumbs": [{"type": "error", "name": "TimeoutError", "atSeconds": 1}],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Request 10 timed out",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "TimeoutError", "repeatKey": "request10"},
+      "breadcrumbs": [{"type": "error", "name": "TimeoutError", "atSeconds": 1}],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Room for one error",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "TimeoutError", "repeatKey": "later"},
+      "breadcrumbs": [{"type": "error", "name": "TimeoutError", "atSeconds": 1}],
+      "carriesError": true
+    }
+  ]
+}

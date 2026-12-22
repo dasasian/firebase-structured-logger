@@ -1,0 +1,32 @@
+{
+  "promise": "An entry that could not be sent goes later, with the time, person and trail of when it was written.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 0, "do": "setUser", "id": "user-4"},
+    {"atSeconds": 1, "do": "action", "name": "save"},
+    {"atSeconds": 2, "do": "sends", "work": false},
+    {"atSeconds": 10, "do": "error", "type": "SaveError", "message": "Save failed"},
+    {"atSeconds": 20, "do": "clearUser"},
+    {"atSeconds": 100, "do": "sends", "work": true},
+    {"atSeconds": 130, "do": "warning", "message": "Back online"}
+  ],
+  "entries": [
+    {
+      "severity": "ERROR",
+      "message": "Save failed",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.0.0",
+        "errorType": "SaveError",
+        "repeatKey": "save",
+        "userId": "user-4",
+        "sentLate": "true"
+      },
+      "breadcrumbs": [{"type": "action", "name": "save", "atSeconds": 1}],
+      "carriesError": true,
+      "timeSeconds": 10,
+      "refusedFirst": true
+    },
+    {"severity": "WARNING", "message": "Back online", "labels": {"appId": "example-app", "releaseId": "1.0.0"}}
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "promise": "An entry that was not sent when the app closed goes when the app next starts.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 0, "do": "sends", "work": false},
+    {"atSeconds": 1, "do": "action", "name": "export"},
+    {"atSeconds": 5, "do": "error", "type": "ExportError", "message": "Export failed"},
+    {"atSeconds": 20, "do": "sends", "work": true},
+    {"atSeconds": 20, "do": "restart", "releaseId": "1.1.0"},
+    {"atSeconds": 21, "do": "warning", "message": "Started again"},
+    {"atSeconds": 30, "do": "wait"}
+  ],
+  "entries": [
+    {
+      "severity": "ERROR",
+      "message": "Export failed",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.0.0",
+        "errorType": "ExportError",
+        "repeatKey": "export",
+        "sentLate": "true"
+      },
+      "breadcrumbs": [{"type": "action", "name": "export", "atSeconds": 1}],
+      "carriesError": true,
+      "timeSeconds": 5,
+      "refusedFirst": true
+    },
+    {"severity": "WARNING", "message": "Started again", "labels": {"appId": "example-app", "releaseId": "1.1.0"}}
+  ]
+}

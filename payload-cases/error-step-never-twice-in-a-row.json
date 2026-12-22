@@ -1,0 +1,61 @@
+{
+  "promise": "The same error type twice in a row is one step in the trail, and with anything between it is two.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 1, "do": "error", "type": "TimeoutError", "message": "Cart timed out"},
+    {"atSeconds": 2, "do": "error", "type": "TimeoutError", "message": "Prices timed out"},
+    {"atSeconds": 3, "do": "error", "type": "ParseError", "message": "Bad response"},
+    {"atSeconds": 4, "do": "action", "name": "retry"},
+    {"atSeconds": 5, "do": "error", "type": "ParseError", "message": "Bad response"},
+    {"atSeconds": 6, "do": "warning", "message": "Gave up"}
+  ],
+  "entries": [
+    {
+      "severity": "ERROR",
+      "message": "Cart timed out",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "TimeoutError", "repeatKey": "cart"},
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Prices timed out",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "TimeoutError", "repeatKey": "prices"},
+      "breadcrumbs": [{"type": "error", "name": "TimeoutError", "atSeconds": 1}],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Bad response",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "ParseError", "repeatKey": "parse"},
+      "breadcrumbs": [{"type": "error", "name": "TimeoutError", "atSeconds": 1}],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Bad response",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.0.0",
+        "errorType": "ParseError",
+        "repeatKey": "parseAfterRetry"
+      },
+      "breadcrumbs": [
+        {"type": "error", "name": "TimeoutError", "atSeconds": 1},
+        {"type": "error", "name": "ParseError", "atSeconds": 3},
+        {"type": "action", "name": "retry", "atSeconds": 4}
+      ],
+      "carriesError": true
+    },
+    {
+      "severity": "WARNING",
+      "message": "Gave up",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0"},
+      "breadcrumbs": [
+        {"type": "error", "name": "TimeoutError", "atSeconds": 1},
+        {"type": "error", "name": "ParseError", "atSeconds": 3},
+        {"type": "action", "name": "retry", "atSeconds": 4},
+        {"type": "error", "name": "ParseError", "atSeconds": 5}
+      ]
+    }
+  ]
+}

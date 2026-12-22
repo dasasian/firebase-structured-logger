@@ -1,0 +1,45 @@
+{
+  "promise": "A view on top of a screen names the entries written while it is open, and adds nothing to the trail.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 0, "do": "screen", "name": "Checkout"},
+    {"atSeconds": 1, "do": "openView", "name": "payment"},
+    {"atSeconds": 2, "do": "openView", "name": "coupon"},
+    {"atSeconds": 3, "do": "warning", "message": "Coupon rejected"},
+    {"atSeconds": 4, "do": "closeView", "name": "coupon"},
+    {"atSeconds": 5, "do": "error", "type": "PaymentError", "message": "Card declined"},
+    {"atSeconds": 6, "do": "closeView", "name": "payment"},
+    {"atSeconds": 7, "do": "warning", "message": "Order not placed"}
+  ],
+  "entries": [
+    {
+      "severity": "WARNING",
+      "message": "Coupon rejected",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "screen": "Checkout", "view": "payment › coupon"},
+      "breadcrumbs": [{"type": "nav", "name": "Checkout", "atSeconds": 0}]
+    },
+    {
+      "severity": "ERROR",
+      "message": "Card declined",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.0.0",
+        "errorType": "PaymentError",
+        "repeatKey": "declined",
+        "screen": "Checkout",
+        "view": "payment"
+      },
+      "breadcrumbs": [{"type": "nav", "name": "Checkout", "atSeconds": 0}],
+      "carriesError": true
+    },
+    {
+      "severity": "WARNING",
+      "message": "Order not placed",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "screen": "Checkout"},
+      "breadcrumbs": [
+        {"type": "nav", "name": "Checkout", "atSeconds": 0},
+        {"type": "error", "name": "PaymentError", "atSeconds": 5}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "promise": "Feedback is sent when the budget is spent and below the severity floor, as often as the person sends it.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 1, "do": "warning", "message": "Slow response", "times": 40},
+    {"atSeconds": 1, "do": "warning", "message": "One warning too many"},
+    {"atSeconds": 2, "do": "feedback", "text": "The list is empty", "times": 4}
+  ],
+  "entries": [
+    {
+      "severity": "WARNING",
+      "message": "Slow response",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0"},
+      "times": 40
+    },
+    {
+      "severity": "NOTICE",
+      "message": "The list is empty",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "feedback": "true"},
+      "times": 4
+    }
+  ]
+}

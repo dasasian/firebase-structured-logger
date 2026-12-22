@@ -1,0 +1,35 @@
+{
+  "promise": "The labels given with the user are on each entry until the next user, and a label of the call wins.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 0, "do": "setUser", "id": "user-2", "labels": {"plan": "pro", "region": "north"}},
+    {"atSeconds": 1, "do": "warning", "message": "First"},
+    {"atSeconds": 2, "do": "warning", "message": "Second", "labels": {"region": "south", "widget": "cart"}},
+    {"atSeconds": 3, "do": "setUser", "id": "user-3"},
+    {"atSeconds": 4, "do": "warning", "message": "Third"}
+  ],
+  "entries": [
+    {
+      "severity": "WARNING",
+      "message": "First",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "userId": "user-2", "plan": "pro", "region": "north"}
+    },
+    {
+      "severity": "WARNING",
+      "message": "Second",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.0.0",
+        "userId": "user-2",
+        "plan": "pro",
+        "region": "south",
+        "widget": "cart"
+      }
+    },
+    {
+      "severity": "WARNING",
+      "message": "Third",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "userId": "user-3"}
+    }
+  ]
+}

@@ -1,0 +1,141 @@
+{
+  "promise": "The last three actions since the last screen are part of what makes an error a repeat.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 0, "do": "screen", "name": "Checkout"},
+    {"atSeconds": 1, "do": "action", "name": "apply-discount"},
+    {"atSeconds": 2, "do": "error", "type": "CartError", "message": "Total is wrong"},
+    {"atSeconds": 3, "do": "action", "name": "remove-item"},
+    {"atSeconds": 4, "do": "error", "type": "CartError", "message": "Total is wrong"},
+    {"atSeconds": 5, "do": "action", "name": "add-item"},
+    {"atSeconds": 6, "do": "action", "name": "apply-discount"},
+    {"atSeconds": 7, "do": "action", "name": "pay"},
+    {"atSeconds": 8, "do": "error", "type": "CartError", "message": "Total is wrong"},
+    {"atSeconds": 9, "do": "action", "name": "open-help"},
+    {"atSeconds": 10, "do": "action", "name": "add-item"},
+    {"atSeconds": 11, "do": "action", "name": "apply-discount"},
+    {"atSeconds": 12, "do": "action", "name": "pay"},
+    {"atSeconds": 13, "do": "error", "type": "CartError", "message": "Total is wrong"},
+    {"atSeconds": 14, "do": "action", "name": "open-help"},
+    {"atSeconds": 15, "do": "action", "name": "apply-discount"},
+    {"atSeconds": 16, "do": "action", "name": "pay"},
+    {"atSeconds": 17, "do": "error", "type": "CartError", "message": "Total is wrong"},
+    {"atSeconds": 20, "do": "background"}
+  ],
+  "entries": [
+    {
+      "severity": "ERROR",
+      "message": "Total is wrong",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.0.0",
+        "errorType": "CartError",
+        "repeatKey": "discount",
+        "screen": "Checkout"
+      },
+      "breadcrumbs": [
+        {"type": "nav", "name": "Checkout", "atSeconds": 0},
+        {"type": "action", "name": "apply-discount", "atSeconds": 1}
+      ],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Total is wrong",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.0.0",
+        "errorType": "CartError",
+        "repeatKey": "discountThenRemove",
+        "screen": "Checkout"
+      },
+      "breadcrumbs": [
+        {"type": "nav", "name": "Checkout", "atSeconds": 0},
+        {"type": "action", "name": "apply-discount", "atSeconds": 1},
+        {"type": "error", "name": "CartError", "atSeconds": 2},
+        {"type": "action", "name": "remove-item", "atSeconds": 3}
+      ],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Total is wrong",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.0.0",
+        "errorType": "CartError",
+        "repeatKey": "lastThreeAreTheSame",
+        "screen": "Checkout"
+      },
+      "breadcrumbs": [
+        {"type": "nav", "name": "Checkout", "atSeconds": 0},
+        {"type": "action", "name": "apply-discount", "atSeconds": 1},
+        {"type": "error", "name": "CartError", "atSeconds": 2},
+        {"type": "action", "name": "remove-item", "atSeconds": 3},
+        {"type": "error", "name": "CartError", "atSeconds": 4},
+        {"type": "action", "name": "add-item", "atSeconds": 5},
+        {"type": "action", "name": "apply-discount", "atSeconds": 6},
+        {"type": "action", "name": "pay", "atSeconds": 7}
+      ],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Total is wrong",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.0.0",
+        "errorType": "CartError",
+        "repeatKey": "lastThreeAreTheSame",
+        "screen": "Checkout"
+      },
+      "breadcrumbs": [
+        {"type": "nav", "name": "Checkout", "atSeconds": 0},
+        {"type": "action", "name": "apply-discount", "atSeconds": 1},
+        {"type": "error", "name": "CartError", "atSeconds": 2},
+        {"type": "action", "name": "remove-item", "atSeconds": 3},
+        {"type": "error", "name": "CartError", "atSeconds": 4},
+        {"type": "action", "name": "add-item", "atSeconds": 5},
+        {"type": "action", "name": "apply-discount", "atSeconds": 6},
+        {"type": "action", "name": "pay", "atSeconds": 7},
+        {"type": "error", "name": "CartError", "atSeconds": 8},
+        {"type": "action", "name": "open-help", "atSeconds": 9},
+        {"type": "action", "name": "add-item", "atSeconds": 10},
+        {"type": "action", "name": "apply-discount", "atSeconds": 11},
+        {"type": "action", "name": "pay", "atSeconds": 12}
+      ],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Total is wrong",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.0.0",
+        "errorType": "CartError",
+        "repeatKey": "thirdFromLastDiffers",
+        "screen": "Checkout"
+      },
+      "breadcrumbs": [
+        {"type": "nav", "name": "Checkout", "atSeconds": 0},
+        {"type": "action", "name": "apply-discount", "atSeconds": 1},
+        {"type": "error", "name": "CartError", "atSeconds": 2},
+        {"type": "action", "name": "remove-item", "atSeconds": 3},
+        {"type": "error", "name": "CartError", "atSeconds": 4},
+        {"type": "action", "name": "add-item", "atSeconds": 5},
+        {"type": "action", "name": "apply-discount", "atSeconds": 6},
+        {"type": "action", "name": "pay", "atSeconds": 7},
+        {"type": "error", "name": "CartError", "atSeconds": 8},
+        {"type": "action", "name": "open-help", "atSeconds": 9},
+        {"type": "action", "name": "add-item", "atSeconds": 10},
+        {"type": "action", "name": "apply-discount", "atSeconds": 11},
+        {"type": "action", "name": "pay", "atSeconds": 12},
+        {"type": "error", "name": "CartError", "atSeconds": 13},
+        {"type": "action", "name": "open-help", "atSeconds": 14},
+        {"type": "action", "name": "apply-discount", "atSeconds": 15},
+        {"type": "action", "name": "pay", "atSeconds": 16}
+      ],
+      "carriesError": true
+    }
+  ]
+}

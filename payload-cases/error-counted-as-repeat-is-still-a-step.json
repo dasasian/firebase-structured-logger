@@ -1,0 +1,39 @@
+{
+  "promise": "An error that is only counted, and not sent, is still a step in the trail.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 1, "do": "error", "type": "SyncError", "message": "Sync failed"},
+    {"atSeconds": 2, "do": "error", "type": "SyncError", "message": "Sync failed"},
+    {"atSeconds": 3, "do": "error", "type": "SyncError", "message": "Sync failed"},
+    {"atSeconds": 400, "do": "error", "type": "SyncError", "message": "Sync failed"},
+    {"atSeconds": 401, "do": "feedback", "text": "My list is out of date"}
+  ],
+  "entries": [
+    {
+      "severity": "ERROR",
+      "message": "Sync failed",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "SyncError", "repeatKey": "sync"},
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Sync failed",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "SyncError", "repeatKey": "sync"},
+      "breadcrumbs": [{"type": "error", "name": "SyncError", "atSeconds": 1}],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Sync failed",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "SyncError", "repeatKey": "sync"},
+      "breadcrumbs": [{"type": "error", "name": "SyncError", "atSeconds": 1}],
+      "carriesError": true
+    },
+    {
+      "severity": "NOTICE",
+      "message": "My list is out of date",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "feedback": "true"},
+      "breadcrumbs": [{"type": "error", "name": "SyncError", "atSeconds": 400}]
+    }
+  ]
+}

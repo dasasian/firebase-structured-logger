@@ -1,0 +1,29 @@
+{
+  "promise": "Each change of the connection or of the app being in front is one step, and sends nothing.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 1, "do": "online"},
+    {"atSeconds": 2, "do": "offline"},
+    {"atSeconds": 3, "do": "offline"},
+    {"atSeconds": 4, "do": "online"},
+    {"atSeconds": 5, "do": "online"},
+    {"atSeconds": 6, "do": "foreground"},
+    {"atSeconds": 7, "do": "background"},
+    {"atSeconds": 8, "do": "background"},
+    {"atSeconds": 9, "do": "foreground"},
+    {"atSeconds": 10, "do": "warning", "message": "Discount not applied"}
+  ],
+  "entries": [
+    {
+      "severity": "WARNING",
+      "message": "Discount not applied",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0"},
+      "breadcrumbs": [
+        {"type": "state", "name": "connection_lost", "atSeconds": 2},
+        {"type": "state", "name": "connection_back", "atSeconds": 4},
+        {"type": "state", "name": "app_background", "atSeconds": 7},
+        {"type": "state", "name": "app_foreground", "atSeconds": 9}
+      ]
+    }
+  ]
+}

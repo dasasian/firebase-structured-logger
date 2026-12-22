@@ -1,0 +1,30 @@
+{
+  "promise": "After a sign-out no entry carries the person's id, labels or steps.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 0, "do": "setUser", "id": "user-1", "labels": {"plan": "pro"}},
+    {"atSeconds": 1, "do": "screen", "name": "Account"},
+    {"atSeconds": 2, "do": "action", "name": "edit-profile"},
+    {"atSeconds": 3, "do": "warning", "message": "Photo is too large"},
+    {"atSeconds": 4, "do": "clearUser"},
+    {"atSeconds": 5, "do": "action", "name": "open-help"},
+    {"atSeconds": 6, "do": "warning", "message": "Help is slow"}
+  ],
+  "entries": [
+    {
+      "severity": "WARNING",
+      "message": "Photo is too large",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "userId": "user-1", "plan": "pro", "screen": "Account"},
+      "breadcrumbs": [
+        {"type": "nav", "name": "Account", "atSeconds": 1},
+        {"type": "action", "name": "edit-profile", "atSeconds": 2}
+      ]
+    },
+    {
+      "severity": "WARNING",
+      "message": "Help is slow",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "screen": "Account"},
+      "breadcrumbs": [{"type": "action", "name": "open-help", "atSeconds": 5}]
+    }
+  ]
+}

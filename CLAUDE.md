@@ -131,6 +131,14 @@ the parent's environment first, so it passes under any `NODE_ENV`.
 `errorPayload` is the parity suite: the client and functions loggers must build an identical
 `ErrorPayload`. They share `src/shared/error.ts` now, but they drifted once before.
 
+`payloadCases` plays the shared cases in `payload-cases/` (its README is the format) through
+the client logger's public API, each case in a process of its own, because the logger reads
+the page and starts its timers when it loads, and a `restart` step is a new process over the
+same `localStorage`. The cases hold fsl's default limits, so changing a default changes
+cases, and that is a change of behaviour in every language. A new payload field fails the
+suite until a case can hold it; a label that only one platform sends goes in the named list
+in `tests/payloadCaseFormat.ts` and in the README.
+
 ## Module-scoped state — the rule
 
 Two bugs came from the same mistake, so it is worth stating plainly:

@@ -1,0 +1,88 @@
+{
+  "promise": "After three full copies an error is only counted, and after an hour the count goes once, with the place of the error.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 0, "do": "screen", "name": "Checkout", "route": "/orders/:id", "ids": {"id": "1001"}},
+    {"atSeconds": 1, "do": "error", "type": "StockError", "message": "Out of stock"},
+    {"atSeconds": 2, "do": "error", "type": "StockError", "message": "Out of stock"},
+    {"atSeconds": 3, "do": "error", "type": "StockError", "message": "Out of stock"},
+    {"atSeconds": 4, "do": "error", "type": "StockError", "message": "Out of stock"},
+    {"atSeconds": 5, "do": "error", "type": "StockError", "message": "Out of stock"},
+    {"atSeconds": 10, "do": "screen", "name": "Home", "route": "/home"},
+    {"atSeconds": 11, "do": "openView", "name": "banner"},
+    {"atSeconds": 7300, "do": "wait"}
+  ],
+  "entries": [
+    {
+      "severity": "ERROR",
+      "message": "Out of stock",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.0.0",
+        "errorType": "StockError",
+        "repeatKey": "stock",
+        "screen": "Checkout",
+        "route": "/orders/:id",
+        "path": "/orders/1001"
+      },
+      "breadcrumbs": [
+        {"type": "nav", "name": "Checkout", "atSeconds": 0, "data": {"route": "/orders/:id", "path": "/orders/1001"}}
+      ],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Out of stock",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.0.0",
+        "errorType": "StockError",
+        "repeatKey": "stock",
+        "screen": "Checkout",
+        "route": "/orders/:id",
+        "path": "/orders/1001"
+      },
+      "breadcrumbs": [
+        {"type": "nav", "name": "Checkout", "atSeconds": 0, "data": {"route": "/orders/:id", "path": "/orders/1001"}},
+        {"type": "error", "name": "StockError", "atSeconds": 1}
+      ],
+      "carriesError": true
+    },
+    {
+      "severity": "ERROR",
+      "message": "Out of stock",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.0.0",
+        "errorType": "StockError",
+        "repeatKey": "stock",
+        "screen": "Checkout",
+        "route": "/orders/:id",
+        "path": "/orders/1001"
+      },
+      "breadcrumbs": [
+        {"type": "nav", "name": "Checkout", "atSeconds": 0, "data": {"route": "/orders/:id", "path": "/orders/1001"}},
+        {"type": "error", "name": "StockError", "atSeconds": 1}
+      ],
+      "carriesError": true
+    },
+    {
+      "severity": "WARNING",
+      "message": "Repeated 2 more times: Out of stock",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.0.0",
+        "screen": "Checkout",
+        "route": "/orders/:id",
+        "path": "/orders/1001",
+        "errorType": "StockError",
+        "repeatOf": "stock",
+        "repeatCount": "2",
+        "firstSeen": 4,
+        "lastSeen": 5
+      },
+      "timeSeconds": 5,
+      "repeat": {"count": 2, "firstSeen": 4, "lastSeen": 5}
+    }
+  ]
+}

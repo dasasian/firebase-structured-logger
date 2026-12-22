@@ -1,0 +1,17 @@
+{
+  "promise": "A trace step that fails leaves its name in the trail, and one that works leaves nothing.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 1, "do": "step", "name": "load_cart", "outcome": "succeeds"},
+    {"atSeconds": 2, "do": "step", "name": "apply_coupon", "outcome": "fails"},
+    {"atSeconds": 3, "do": "warning", "message": "Total not shown"}
+  ],
+  "entries": [
+    {
+      "severity": "WARNING",
+      "message": "Total not shown",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0"},
+      "breadcrumbs": [{"type": "state", "name": "apply_coupon failed", "atSeconds": 2}]
+    }
+  ]
+}

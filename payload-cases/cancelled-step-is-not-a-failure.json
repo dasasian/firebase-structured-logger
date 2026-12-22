@@ -1,0 +1,17 @@
+{
+  "promise": "A trace step that the app cancels leaves nothing in the trail.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 1, "do": "action", "name": "search"},
+    {"atSeconds": 2, "do": "step", "name": "load_results", "outcome": "cancelled"},
+    {"atSeconds": 3, "do": "warning", "message": "No results shown"}
+  ],
+  "entries": [
+    {
+      "severity": "WARNING",
+      "message": "No results shown",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0"},
+      "breadcrumbs": [{"type": "action", "name": "search", "atSeconds": 1}]
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "promise": "Feedback given the labels of where the form was opened from reports that place, and a label it lacked is not taken from the form.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 0, "do": "screen", "name": "Checkout", "route": "/orders/:id", "ids": {"id": "1001"}},
+    {"atSeconds": 1, "do": "openView", "name": "payment"},
+    {"atSeconds": 2, "do": "takePlaceLabels", "as": "checkout"},
+    {"atSeconds": 2, "do": "closeView", "name": "payment"},
+    {"atSeconds": 3, "do": "screen", "name": "Feedback", "route": "/feedback"},
+    {"atSeconds": 4, "do": "openView", "name": "attachment"},
+    {
+      "atSeconds": 5,
+      "do": "feedback",
+      "text": "The discount is gone",
+      "placeLabels": "checkout",
+      "labels": {"topic": "discount"}
+    },
+    {"atSeconds": 6, "do": "closeView", "name": "attachment"},
+    {"atSeconds": 7, "do": "screen", "name": "Home"},
+    {"atSeconds": 8, "do": "takePlaceLabels", "as": "home"},
+    {"atSeconds": 9, "do": "screen", "name": "Feedback", "route": "/feedback"},
+    {"atSeconds": 10, "do": "openView", "name": "attachment"},
+    {"atSeconds": 11, "do": "feedback", "text": "I cannot find my order", "placeLabels": "home"}
+  ],
+  "entries": [
+    {
+      "severity": "NOTICE",
+      "message": "The discount is gone",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.0.0",
+        "feedback": "true",
+        "screen": "Checkout",
+        "route": "/orders/:id",
+        "path": "/orders/1001",
+        "view": "payment",
+        "topic": "discount"
+      },
+      "breadcrumbs": [
+        {"type": "nav", "name": "Checkout", "atSeconds": 0, "data": {"route": "/orders/:id", "path": "/orders/1001"}},
+        {"type": "nav", "name": "Feedback", "atSeconds": 3, "data": {"route": "/feedback", "path": "/feedback"}}
+      ]
+    },
+    {
+      "severity": "NOTICE",
+      "message": "I cannot find my order",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "feedback": "true", "screen": "Home"},
+      "breadcrumbs": [
+        {"type": "nav", "name": "Checkout", "atSeconds": 0, "data": {"route": "/orders/:id", "path": "/orders/1001"}},
+        {"type": "nav", "name": "Feedback", "atSeconds": 3, "data": {"route": "/feedback", "path": "/feedback"}},
+        {"type": "nav", "name": "Home", "atSeconds": 7},
+        {"type": "nav", "name": "Feedback", "atSeconds": 9, "data": {"route": "/feedback", "path": "/feedback"}}
+      ]
+    }
+  ]
+}

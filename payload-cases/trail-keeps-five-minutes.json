@@ -1,0 +1,29 @@
+{
+  "promise": "An entry carries the steps of the five minutes before it, and no older ones.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 0, "do": "screen", "name": "Checkout"},
+    {"atSeconds": 0, "do": "action", "name": "open-cart"},
+    {"atSeconds": 2, "do": "action", "name": "apply-discount"},
+    {"atSeconds": 299, "do": "warning", "message": "Discount is slow"},
+    {"atSeconds": 301, "do": "warning", "message": "Discount is still slow"}
+  ],
+  "entries": [
+    {
+      "severity": "WARNING",
+      "message": "Discount is slow",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "screen": "Checkout"},
+      "breadcrumbs": [
+        {"type": "nav", "name": "Checkout", "atSeconds": 0},
+        {"type": "action", "name": "open-cart", "atSeconds": 0},
+        {"type": "action", "name": "apply-discount", "atSeconds": 2}
+      ]
+    },
+    {
+      "severity": "WARNING",
+      "message": "Discount is still slow",
+      "labels": {"appId": "example-app", "releaseId": "1.0.0", "screen": "Checkout"},
+      "breadcrumbs": [{"type": "action", "name": "apply-discount", "atSeconds": 2}]
+    }
+  ]
+}
