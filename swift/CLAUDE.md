@@ -22,9 +22,11 @@ show `jsonObject`, and the smoke app sends both ways.
 ## Setup
 
 `FSL.configure(appId:releaseId:consent:logFunction:)`, once, at launch. `initLogger` exists only as an
-unavailable, renamed declaration, so a person or an agent who types the web's name is told the
+unavailable, renamed declaration with the web's parameters, so a person or an agent who types the web's name is told the
 right one by the compiler. A second `configure` replaces the first, as a second `initLogger`
 does on the web.
+
+`FSL.sendTestLog()` is the web's: an error, a warning and an info entry, to check a new setup.
 
 `setUser` and `clearUser` are the web's, and `clearUser` empties the trail: the next person's
 report must not carry the last person's steps. Labels win in the web's order: what fsl knows,
@@ -37,7 +39,7 @@ itself, and is not sent, as `undefined` does on the web. A `[String: String]` pa
 and labels is taken before the call returns, and only the send is later. So an action followed by
 an error is in that error's trail, and an error logged just before a crash is not lost.
 
-**`configure` also takes `minSeverity` and `rateLimitOptions`, both optional.** `RateLimitConfig` has
+**`configure` also takes `minSeverity`, `rateLimitOptions` and `maxAttachmentBytes`, all optional.** `RateLimitConfig` has
 the web's five settings with the web's names and defaults: `burstLimit`, `rechargeSecondsPerLog`,
 `reservedForErrors`, `duplicateLimit` and `summaryIntervalMinutes`. The names the web removes in
 2.0 are not here, and neither is `storageKey`, which is about the browser. The budget and the
@@ -114,7 +116,8 @@ and the domain of a private type holds a memory address.
 The error's description is its `errorDescription` when it is a `LocalizedError`, and its
 `errorType` when it is not: Swift's stand-in, "The operation couldn't be completed", says nothing.
 
-The file, the line and the function come from the compiler. They need no symbols and can be
+The file, the line and the function come from the compiler and are in `error.stack`, never in the
+app's `context`. They need no symbols and can be
 read at once. An app's own wrapper around `error` must take them and pass them on, or every
 error seems to come from the wrapper.
 
@@ -137,6 +140,7 @@ This form was tried against Error Reporting, and so were others that failed:
   and not of the file, so two functions called `load` would share one.
 - The function has no brackets or argument labels, and the line has a column, always `1`. With
   `restoreDraft()` and `:41` under a type line, the entry had no group.
+- A description of more than one line is written on one.
 - Nothing follows it. One address line below it, and the entry has no group.
 
 The line number is not part of the group, so a bug keeps its group when the code around it moves.
@@ -208,6 +212,10 @@ The rule is the web's: saved, sent, then removed. A phone has room, so an entry 
 attachments are files in one folder, and an attachment is lost only with its entry. 50 entries,
 50 MB in all, 7 days. The folder is left out of backups.
 
+An entry's attachments may hold 7 MB together, or what `configure` gets as `maxAttachmentBytes`, as
+on the web (#118). One that does not fit is left out and named in `attachmentsFailed`, and the entry
+is sent.
+
 They go after `configure`, when the connection comes back, on the minute timer while the app is
 in front, and when it goes to the background, inside a background task so that iOS lets the send
 finish. An app needs no queue of its own for feedback, so `sendFeedback` sends, as on the web.
@@ -237,7 +245,8 @@ it works on any control that takes one, the app's own too. fsl adds the step and
 value. A change the app makes itself adds nothing, which `.onChange(of:)` cannot tell apart: the
 trail would say that the person moved a switch they never touched. The new value is not recorded.
 
-Not on a `Slider`, which sets its value many times in one drag and would fill the trail. There is
+Only for a value that changes once for each choice. A `Slider`, a `Stepper` or a `TextField` sets its
+value many times and would fill the trail. There is
 no second way that names the value where it is declared: it saves a few characters, and works only
 for a value the view owns.
 
@@ -257,7 +266,9 @@ or a link that opened the app has no mark of its own, and gets none: a mark for 
 miss one.
 
 **A step's name is a `StaticString`, and a step carries no data** but a `nav` step's route and
-path. The compiler then refuses a name with an email or an id in it. The web cannot check that.
+path. The compiler then refuses a name with an email or an id in it. The web cannot check that. The
+shared cases read names from files, so their runner uses an entry with `package` access that takes a
+`String`.
 
 `FSL.currentPlaceLabels()` returns the labels of where the person is now, as on the web. The
 feedback form is a screen too, and without them every report comes from `Feedback`. The app takes
@@ -284,14 +295,15 @@ phone's date does not move. A run during which the app went to the background is
 ## Labels only a phone has
 
 `platform` is `ios`, which Safari on an iPhone also sends; an entry with `browser` came from a
-web page. `deviceModel` (`iPhone18,1`), `deviceKind` (`iPhone`) and `osVersion` are fields of
+web page. `deviceModel` (`iPhone18,1`) and `osVersion` are fields of
 `BaseLabels`, so `fsl logs` knows them.
 
 ## Tests
 
 `FirebaseStructuredLoggerTesting` is a second product, for an app's tests. `captureEntries()`
-gives the entries that were really sent, `settled()` waits for the sends, and the test moves the
-clock. It is not in the main product, so an app does not ship it.
+gives the entries that were really sent, `settled()` waits for the sends, and `resetSession()` empties
+the trail, the counts and the waiting entries, as on the web. What the shared cases need beyond that
+(the clock, the connection, the background, a restart) has `package` access. It is not in the main product, so an app does not ship it.
 
 The package's own tests need no phone and no cloud, and the shared cases run among them.
 
@@ -301,3 +313,51 @@ is in no test command, as the smoke run of the npm package is not. It sends with
 so it needs no Firebase, and it has one button for each thing to prove. The address of the log
 function and the signing team are in a local settings file that git ignores, beside an example
 file with empty values. A clone without that file builds for the Simulator and sends nowhere.
+
+## Every public name
+
+These signatures compile together in Swift 6 mode for iOS 17, called from a view, a model on the main
+actor and an actor. A name that is not here is not public, and a test pins the list.
+
+```swift
+enum Consent { case pending, granted, notGranted }
+typealias FSL.Labels = [String: String?]
+
+FSL.configure(appId: String, releaseId: String, consent: Consent,
+              minSeverity: LogSeverity? = nil, rateLimitOptions: RateLimitConfig = RateLimitConfig(),
+              maxAttachmentBytes: Int = 7_000_000,
+              logFunction: @escaping @Sendable (LogPayload) async throws -> Void)
+FSL.setConsent(_: Consent)
+FSL.setUser(_: String, labels: Labels = [:])
+FSL.clearUser()
+
+FSL.error(_ message: String, _ error: (any Error)? = nil, labels: Labels = [:],
+          context: [String: any Encodable & Sendable] = [:], attachments: [String: Data] = [:],
+          file: String = #fileID, line: Int = #line, function: String = #function)
+FSL.warning(_ message: String, labels:, context:, attachments:)     // info and debug are the same
+FSL.sendFeedback(_ text: String, labels:, attachments:)
+FSL.sendTestLog()
+FSL.enableCrashReports(hangSeverity: LogSeverity = .warning)
+
+FSL.bc.action(_: StaticString)
+FSL.bc.state(_: StaticString)
+FSL.bc.handledError(_: any Error)
+FSL.navigatedTo(_ screen: StaticString, route: StaticString? = nil, ids: [String] = [])
+FSL.currentPlaceLabels() -> Labels
+
+FSL.configureTraces(_: [String: TraceLimits])
+FSL.trace(_ name: StaticString, _ body: (Trace) async throws -> T) async rethrows -> T
+FSL.startTrace(_ name: StaticString) -> Trace
+Trace.step(_ name: StaticString, _ body: () async throws -> T) async rethrows -> T
+Trace.end()
+
+View.fslScreen(_: StaticString, route: StaticString? = nil, ids: [String] = [])
+View.fslView(_: StaticString)
+Button(…, fslAction: StaticString, …)
+Binding.fslAction(_: StaticString)                                   // where Value: Sendable
+```
+
+`trace` and `step` also take `isolation: isolated (any Actor)? = #isolation`, which the caller never
+writes: it is what lets their closures use the caller's own state. `path` is `route` with each `:key`
+replaced, in order, by the next of `ids`. Public too: `LogPayload`, `LogSeverity`, `RateLimitConfig` and
+`TraceLimits`; and in the testing product `captureEntries()`, `settled()` and `resetSession()`.
