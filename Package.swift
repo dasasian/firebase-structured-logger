@@ -6,9 +6,20 @@ let package = Package(
     platforms: [.iOS(.v17)],
     products: [
         .library(name: "FirebaseStructuredLogger", targets: ["FirebaseStructuredLogger"]),
+        .library(name: "FirebaseStructuredLoggerTesting", targets: ["FirebaseStructuredLoggerTesting"]),
     ],
     targets: [
         .target(name: "FirebaseStructuredLogger", path: "swift/Sources/FirebaseStructuredLogger"),
+        .target(
+            name: "FirebaseStructuredLoggerTesting",
+            dependencies: ["FirebaseStructuredLogger"],
+            path: "swift/Sources/FirebaseStructuredLoggerTesting"
+        ),
+        .testTarget(
+            name: "FirebaseStructuredLoggerTests",
+            dependencies: ["FirebaseStructuredLogger", "FirebaseStructuredLoggerTesting"],
+            path: "swift/Tests/FirebaseStructuredLoggerTests"
+        ),
     ],
     swiftLanguageModes: [.v6]
 )

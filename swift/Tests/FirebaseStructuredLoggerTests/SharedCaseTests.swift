@@ -1,0 +1,397 @@
+@testable import FirebaseStructuredLogger
+import Foundation
+import XCTest
+
+private enum CaseErrors {
+    struct PaymentError: Error {}
+    struct TimeoutError: Error {}
+    struct ParseError: Error {}
+    struct SyncError: Error {}
+    struct SaveError: Error {}
+    struct ExportError: Error {}
+    struct StockError: Error {}
+    struct CartError: Error {}
+
+    static let byType: [String: any Error] = [
+        "PaymentError": PaymentError(),
+        "TimeoutError": TimeoutError(),
+        "ParseError": ParseError(),
+        "SyncError": SyncError(),
+        "SaveError": SaveError(),
+        "ExportError": ExportError(),
+        "StockError": StockError(),
+        "CartError": CartError(),
+    ]
+}
+
+private struct CaseFailure: Error {
+    let reason: String
+}
+
+private typealias JSON = [String: Any]
+
+private let casesThatPass = [
+    "budget-keeps-a-part-for-errors.json",
+    "connection-and-background-are-steps.json",
+    "error-counted-as-repeat-is-still-a-step.json",
+    "error-is-a-step-in-later-trails.json",
+    "error-step-never-twice-in-a-row.json",
+    "feedback-passes-every-limit.json",
+    "user-labels-are-on-every-entry.json",
+]
+
+private let casesForALaterPart = [
+    "cancelled-step-is-not-a-failure.json": "part 2: traces",
+    "failed-step-is-in-the-trail.json": "part 2: traces",
+    "feedback-takes-the-place-it-was-opened-from.json": "part 2: screens, views and currentPlaceLabels",
+    "repeats-become-one-summary.json": "part 2: screens",
+    "sign-out-forgets-the-person.json": "part 2: screens",
+    "trail-keeps-five-minutes.json": "part 2: screens",
+    "two-paths-to-one-error-are-two-errors.json": "part 2: screens",
+    "view-is-a-label-and-no-step.json": "part 2: screens and views",
+    "unsent-entry-goes-later-as-written.json": "part 3: waiting on disk",
+    "unsent-entry-goes-on-the-next-start.json": "part 3: waiting on disk",
+    "waiting-entry-goes-when-the-connection-comes-back.json": "part 3: waiting on disk",
+]
+
+private let casesFolder = URL(filePath: #filePath)
+    .deletingLastPathComponent().appending(path: "../../../payload-cases").standardized
+
+private enum CaseFormat {
+    enum Kind { case text, seconds, count, flag, object, list, textMap, outcome }
+
+    static let steps: [String: [String: (Kind, optional: Bool)]] = [
+        "screen": ["name": (.text, false), "route": (.text, true), "ids": (.textMap, true)],
+        "openView": ["name": (.text, false)],
+        "closeView": ["name": (.text, false)],
+        "action": ["name": (.text, false)],
+        "setUser": ["id": (.text, false), "labels": (.textMap, true)],
+        "clearUser": [:],
+        "error": ["type": (.text, false), "message": (.text, false), "labels": (.textMap, true), "times": (.count, true)],
+        "warning": ["message": (.text, false), "labels": (.textMap, true), "times": (.count, true)],
+        "feedback": ["text": (.text, false), "labels": (.textMap, true), "placeLabels": (.text, true), "times": (.count, true)],
+        "takePlaceLabels": ["as": (.text, false)],
+        "step": ["name": (.text, false), "outcome": (.outcome, false)],
+        "offline": [:], "online": [:], "background": [:], "foreground": [:], "wait": [:],
+        "sends": ["work": (.flag, false)],
+        "restart": ["releaseId": (.text, true)],
+    ]
+
+    static func fits(_ value: Any, _ kind: Kind) -> Bool {
+        let number = value as? NSNumber
+        let isFlag = number.map { CFGetTypeID($0) == CFBooleanGetTypeID() } ?? false
+        switch kind {
+        case .text: return (value as? String)?.isEmpty == false
+        case .seconds: return !isFlag && (number?.doubleValue ?? -1) >= 0
+        case .count: return !isFlag && (number?.doubleValue ?? 0) > 0 && number?.doubleValue.rounded() == number?.doubleValue
+        case .flag: return isFlag
+        case .object: return value is JSON
+        case .list: return value is [Any]
+        case .textMap: return value is [String: String]
+        case .outcome: return ["succeeds", "fails", "cancelled"].contains(value as? String)
+        }
+    }
+
+    static func check(_ value: Any, _ fields: [String: (Kind, optional: Bool)], _ place: String) throws -> JSON {
+        guard let object = value as? JSON else { throw CaseFailure(reason: "\(place) is not an object") }
+        for key in object.keys where fields[key] == nil {
+            throw CaseFailure(reason: "\(place) has an unknown field \"\(key)\"")
+        }
+        for (key, (kind, optional)) in fields {
+            if let found = object[key] {
+                if !fits(found, kind) { throw CaseFailure(reason: "\(place) has a wrong field \"\(key)\"") }
+            } else if !optional {
+                throw CaseFailure(reason: "\(place) lacks the field \"\(key)\"")
+            }
+        }
+        return object
+    }
+
+    static func checkCase(_ value: Any) throws -> JSON {
+        let found = try check(value, ["promise": (.text, false), "setup": (.object, false), "steps": (.list, false), "entries": (.list, false)], "the case")
+        _ = try check(found["setup"]!, ["appId": (.text, false), "releaseId": (.text, false)], "setup")
+        let allSteps = found["steps"] as! [Any]
+        if allSteps.isEmpty { throw CaseFailure(reason: "the case has no steps") }
+        var earlier = 0.0
+        for (index, step) in allSteps.enumerated() {
+            let place = "step \(index + 1)"
+            guard let name = (step as? JSON)?["do"] as? String, let fields = steps[name] else {
+                throw CaseFailure(reason: "\(place) has an unknown step")
+            }
+            let checked = try check(step, fields.merging(["atSeconds": (.seconds, false), "do": (.text, false)]) { $1 }, "\(place) (\(name))")
+            let time = (checked["atSeconds"] as! NSNumber).doubleValue
+            if time < earlier { throw CaseFailure(reason: "\(place) goes back in time") }
+            earlier = time
+        }
+        for (index, entry) in (found["entries"] as! [Any]).enumerated() {
+            let place = "expected entry \(index + 1)"
+            let checked = try check(entry, [
+                "severity": (.text, false), "message": (.text, false), "labels": (.object, false), "breadcrumbs": (.list, true),
+                "carriesError": (.flag, true), "timeSeconds": (.seconds, true), "repeat": (.object, true),
+                "refusedFirst": (.flag, true), "times": (.count, true),
+            ], place)
+            for (key, label) in checked["labels"] as! JSON {
+                let platformLabels = ["platform", "browser", "routeSource", "deviceModel", "deviceKind", "osVersion", "clientEntryId"]
+                if platformLabels.contains(key) { throw CaseFailure(reason: "\(place) names the label \"\(key)\"") }
+                let kind: Kind = ["firstSeen", "lastSeen"].contains(key) ? .seconds : .text
+                if !(label is String && kind == .text) && !fits(label, kind) { throw CaseFailure(reason: "\(place) has a wrong label \"\(key)\"") }
+            }
+            for crumb in checked["breadcrumbs"] as? [Any] ?? [] {
+                _ = try check(crumb, ["type": (.text, false), "name": (.text, false), "atSeconds": (.seconds, false), "data": (.object, true)], "\(place), a breadcrumb")
+            }
+            if let repeated = checked["repeat"] {
+                _ = try check(repeated, ["count": (.count, false), "firstSeen": (.seconds, false), "lastSeen": (.seconds, false)], "\(place), repeat")
+            }
+        }
+        return found
+    }
+}
+
+private final class Session {
+    let clock = TestClock()
+    let outbox = Outbox()
+    private let appId: String
+    private var releaseId: String
+    private var client = FSLClient()
+    private var second = 0
+
+    init(appId: String, releaseId: String) {
+        self.appId = appId
+        self.releaseId = releaseId
+        launch()
+    }
+
+    private func launch() {
+        client = FSLClient(now: { [clock] in clock.now }, environment: [:])
+        FSLClient.replaceShared(with: client)
+        client.connectionStartsAs(isOnline: true)
+        client.appStartsInFront()
+        FSL.configure(appId: appId, releaseId: releaseId, consent: .granted, minSeverity: .warning) { [outbox] in
+            try await outbox.send($0)
+        }
+    }
+
+    func moveClock(to target: Double) async {
+        while Double(second + 1) <= target {
+            second += 1
+            clock.set(Double(second))
+            if second.isMultiple(of: 60) { client.minutePassed() }
+            await client.settled()
+        }
+        clock.set(target)
+    }
+
+    func play(_ step: JSON) async throws {
+        let name = step["do"] as! String
+        let labels = FSL.Labels(uniqueKeysWithValues: (step["labels"] as? [String: String] ?? [:]).map { (FSL.LabelKey($0), $1) })
+        let times = (step["times"] as? NSNumber)?.intValue ?? 1
+        if step["placeLabels"] != nil { throw CaseFailure(reason: "the runner cannot play placeLabels yet") }
+        switch name {
+        case "action": client.addStep(action: step["name"] as! String)
+        case "setUser": FSL.setUser(step["id"] as! String, labels: labels)
+        case "clearUser": FSL.clearUser()
+        case "error":
+            let type = step["type"] as! String
+            guard let error = CaseErrors.byType[type] else { throw CaseFailure(reason: "the runner has no error of type \(type)") }
+            for _ in 0..<times { FSL.error(step["message"] as! String, error, labels: labels) }
+        case "warning":
+            for _ in 0..<times { FSL.warning(step["message"] as! String, labels: labels) }
+        case "feedback":
+            for _ in 0..<times { FSL.sendFeedback(step["text"] as! String, labels: labels) }
+        case "offline": client.connectionChanged(isOnline: false)
+        case "online": client.connectionChanged(isOnline: true)
+        case "background": client.enteredBackground()
+        case "foreground": client.enteredForeground()
+        case "wait": break
+        case "sends": outbox.works = step["work"] as! Bool
+        case "restart":
+            releaseId = step["releaseId"] as? String ?? releaseId
+            launch()
+        default:
+            throw CaseFailure(reason: "the runner cannot play the step \(name) yet")
+        }
+        await client.settled()
+    }
+}
+
+private struct Comparison {
+    var mismatches: [String] = []
+    private var idsByName: [String: String] = [:]
+    private var entryIds: Set<String> = []
+
+    mutating func field(_ entry: Int, _ name: String, _ expected: Any?, _ actual: Any?) {
+        if (expected as? NSObject) == (actual as? NSObject) { return }
+        mismatches.append("entry \(entry): \(name): expected \(expected ?? "nothing"), actual \(actual ?? "nothing")")
+    }
+
+    static func seconds(_ time: Any?) -> Any? {
+        guard let text = time as? String else { return time }
+        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        guard text.hasSuffix("Z"), let date = try? format.parse(text) else { return "not an ISO 8601 UTC time: \(text)" }
+        return date.timeIntervalSince(TestClock.sessionStart)
+    }
+
+    mutating func entry(_ number: Int, _ expected: JSON, _ sent: JSON) {
+        for key in sent.keys where !["message", "severity", "labels", "jsonPayload", "timestamp"].contains(key) {
+            field(number, key, nil, sent[key])
+        }
+        let jsonPayload = sent["jsonPayload"] as? JSON ?? [:]
+        for key in jsonPayload.keys where !["breadcrumbs", "context", "error"].contains(key) {
+            field(number, "jsonPayload.\(key)", nil, jsonPayload[key])
+        }
+        field(number, "severity", expected["severity"], sent["severity"])
+        field(number, "message", expected["message"], sent["message"])
+        labels(number, expected["labels"] as! JSON, sent["labels"] as! [String: String])
+
+        let actualCrumbs = (jsonPayload["breadcrumbs"] as? [JSON] ?? []).map { crumb -> JSON in
+            var relative = crumb
+            let milliseconds = (relative.removeValue(forKey: "timestamp") as! NSNumber).doubleValue
+            relative["atSeconds"] = milliseconds / 1000 - TestClock.sessionStart.timeIntervalSince1970
+            return relative
+        }
+        let wantedCrumbs = expected["breadcrumbs"] as? [JSON] ?? []
+        for index in 0..<max(wantedCrumbs.count, actualCrumbs.count) {
+            field(
+                number, "breadcrumbs[\(index)]",
+                index < wantedCrumbs.count ? wantedCrumbs[index] : nil,
+                index < actualCrumbs.count ? actualCrumbs[index] : nil
+            )
+        }
+        field(number, "carriesError", expected["carriesError"] as? Bool ?? false, jsonPayload["error"] != nil)
+        field(number, "timeSeconds", expected["timeSeconds"], Self.seconds(sent["timestamp"]))
+
+        var context = jsonPayload["context"] as? JSON
+        if var repeated = context?["repeat"] as? JSON {
+            repeated["firstSeen"] = Self.seconds(repeated["firstSeen"])
+            repeated["lastSeen"] = Self.seconds(repeated["lastSeen"])
+            context?["repeat"] = repeated
+        }
+        field(number, "context", expected["repeat"].map { ["repeat": $0] }, context)
+    }
+
+    private mutating func labels(_ number: Int, _ expected: JSON, _ sent: [String: String]) {
+        if let id = sent["clientEntryId"], !entryIds.contains(id) {
+            entryIds.insert(id)
+        } else {
+            mismatches.append("entry \(number): labels.clientEntryId: expected an id of its own")
+        }
+        let platformLabels = ["clientEntryId", "platform", "browser", "routeSource", "deviceModel", "deviceKind", "osVersion"]
+        for name in Set(expected.keys).union(sent.keys) where !platformLabels.contains(name) {
+            let want = expected[name]
+            if ["repeatKey", "repeatOf"].contains(name), let wanted = want as? String {
+                id(number, "labels.\(name)", wanted, sent[name])
+            } else {
+                field(number, "labels.\(name)", want, ["firstSeen", "lastSeen"].contains(name) ? Self.seconds(sent[name]) : sent[name])
+            }
+        }
+    }
+
+    private mutating func id(_ number: Int, _ name: String, _ wanted: String, _ actual: String?) {
+        guard let actual else {
+            mismatches.append("entry \(number): \(name): expected the id \(wanted), actual nothing")
+            return
+        }
+        if let bound = idsByName[wanted] {
+            if bound != actual { mismatches.append("entry \(number): \(name): expected the id \(wanted) again") }
+            return
+        }
+        if let other = idsByName.first(where: { $0.value == actual })?.key {
+            mismatches.append("entry \(number): \(name): expected a new id \(wanted), actual the id \(other)")
+        }
+        idsByName[wanted] = actual
+    }
+}
+
+private func encoded(_ payload: LogPayload) throws -> JSON {
+    try JSONSerialization.jsonObject(with: JSONEncoder().encode(payload)) as! JSON
+}
+
+private func mismatches(playing found: JSON) async throws -> [String] {
+    let setup = found["setup"] as! [String: String]
+    let session = Session(appId: setup["appId"]!, releaseId: setup["releaseId"]!)
+    for step in found["steps"] as! [JSON] {
+        await session.moveClock(to: (step["atSeconds"] as! NSNumber).doubleValue)
+        try await session.play(step)
+    }
+
+    let expected = (found["entries"] as! [JSON]).flatMap { entry -> [JSON] in
+        var one = entry
+        let times = (one.removeValue(forKey: "times") as? NSNumber)?.intValue ?? 1
+        return Array(repeating: one, count: times)
+    }
+    let delivered = try session.outbox.delivered.map(encoded)
+    var comparison = Comparison()
+    for index in 0..<max(expected.count, delivered.count) {
+        if index >= delivered.count {
+            comparison.mismatches.append("entry \(index + 1): missing: \(expected[index]["message"]!)")
+        } else if index >= expected.count {
+            comparison.mismatches.append("entry \(index + 1): not expected: \(delivered[index]["message"]!)")
+        } else {
+            comparison.entry(index + 1, expected[index], delivered[index])
+        }
+    }
+
+    var refusedIds = Set(session.outbox.refused.compactMap { $0.labels["clientEntryId"] })
+    for (index, payload) in session.outbox.delivered.enumerated() {
+        let wasRefused = refusedIds.remove(payload.labels["clientEntryId"]!) != nil
+        comparison.field(index + 1, "refusedFirst", index < expected.count ? expected[index]["refusedFirst"] as? Bool ?? false : false, wasRefused)
+    }
+    if !refusedIds.isEmpty { comparison.mismatches.append("a refused entry was never delivered") }
+    return comparison.mismatches
+}
+
+final class SharedCaseTests: XCTestCase {
+    private func caseFiles() throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: casesFolder.path())
+            .filter { $0.hasSuffix(".json") }.sorted()
+    }
+
+    private func load(_ file: String) throws -> JSON {
+        try CaseFormat.checkCase(JSONSerialization.jsonObject(with: Data(contentsOf: casesFolder.appending(path: file))))
+    }
+
+    func testEveryFileIsInExactlyOneList() throws {
+        let files = try caseFiles()
+        XCTAssertFalse(files.isEmpty)
+        XCTAssertEqual(files, (casesThatPass + casesForALaterPart.keys).sorted())
+    }
+
+    func testTheSharedCases() async throws {
+        for file in casesThatPass {
+            do {
+                let found = try load(file)
+                let wrong = try await mismatches(playing: found)
+                XCTAssertTrue(wrong.isEmpty, "\(file): \(found["promise"]!)\n\(wrong.joined(separator: "\n"))")
+            } catch let failure as CaseFailure {
+                XCTFail("\(file): \(failure.reason)")
+            }
+        }
+    }
+
+    func testACaseListedForLaterDoesNotPassYet() async throws {
+        for (file, reason) in casesForALaterPart.sorted(by: { $0.key < $1.key }) {
+            let found = try load(file)
+            do {
+                let wrong = try await mismatches(playing: found)
+                XCTAssertFalse(wrong.isEmpty, "\(file) passes, so it no longer waits for \(reason)")
+                print("later \(file) (\(reason)): \(wrong.first ?? "")")
+            } catch let failure as CaseFailure {
+                print("later \(file) (\(reason)): \(failure.reason)")
+            }
+        }
+    }
+
+    func testTheFormatCheckRefusesWhatItDoesNotKnow() throws {
+        let good: JSON = ["promise": "p", "setup": ["appId": "a", "releaseId": "r"], "steps": [["atSeconds": 0, "do": "wait"]], "entries": [Any]()]
+        XCTAssertNoThrow(try CaseFormat.checkCase(good))
+        var unknownStep = good
+        unknownStep["steps"] = [["atSeconds": 0, "do": "teleport"]]
+        var unknownField = good
+        unknownField["steps"] = [["atSeconds": 0, "do": "wait", "forever": true]]
+        var unknownInEntry = good
+        unknownInEntry["entries"] = [["severity": "ERROR", "message": "m", "labels": [String: String](), "colour": "red"]]
+        for bad in [unknownStep, unknownField, unknownInEntry] {
+            XCTAssertThrowsError(try CaseFormat.checkCase(bad))
+        }
+    }
+}

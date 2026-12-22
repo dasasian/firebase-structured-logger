@@ -1,0 +1,116 @@
+@testable import FirebaseStructuredLogger
+import Foundation
+import os
+import XCTest
+
+final class TestClock: Sendable {
+    static let sessionStart = Date(timeIntervalSince1970: 1_893_456_000)
+    private let seconds = OSAllocatedUnfairLock(initialState: 0.0)
+
+    var now: Date { Self.sessionStart.addingTimeInterval(seconds.withLock { $0 }) }
+
+    func set(_ value: Double) { seconds.withLock { $0 = value } }
+    func advance(_ value: Double) { seconds.withLock { $0 += value } }
+}
+
+final class Outbox: Sendable {
+    struct Refused: Error {}
+
+    private struct State {
+        var delivered: [LogPayload] = []
+        var refused: [LogPayload] = []
+        var works = true
+        var holds = false
+        var held: [CheckedContinuation<Void, Never>] = []
+        var started = 0
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    var delivered: [LogPayload] { state.withLock { $0.delivered } }
+    var refused: [LogPayload] { state.withLock { $0.refused } }
+    var messages: [String] { delivered.map(\.message) }
+    var started: Int { state.withLock { $0.started } }
+
+    var works: Bool {
+        get { state.withLock { $0.works } }
+        set { state.withLock { $0.works = newValue } }
+    }
+
+    func hold() { state.withLock { $0.holds = true } }
+
+    func release() {
+        let held = state.withLock { state in
+            state.holds = false
+            defer { state.held = [] }
+            return state.held
+        }
+        held.forEach { $0.resume() }
+    }
+
+    func waitUntilStarted(_ count: Int) async {
+        while started < count { await Task.yield() }
+    }
+
+    func send(_ payload: LogPayload) async throws {
+        await withCheckedContinuation { continuation in
+            let goesOn = state.withLock { state in
+                state.started += 1
+                if state.holds { state.held.append(continuation) }
+                return !state.holds
+            }
+            if goesOn { continuation.resume() }
+        }
+        try state.withLock { state in
+            if state.works {
+                state.delivered.append(payload)
+            } else {
+                state.refused.append(payload)
+                throw Refused()
+            }
+        }
+    }
+}
+
+extension LogPayload {
+    var trail: [String] { (breadcrumbs ?? []).map { "\($0.type.rawValue):\($0.name)" } }
+}
+
+class FSLTestCase: XCTestCase {
+    var clock = TestClock()
+    var outbox = Outbox()
+    var client = FSLClient()
+
+    override func setUp() {
+        super.setUp()
+        clock = TestClock()
+        outbox = Outbox()
+        startNewClient()
+    }
+
+    @discardableResult
+    func startNewClient(environment: [String: String] = [:]) -> FSLClient {
+        client = FSLClient(now: { [clock] in clock.now }, environment: environment)
+        FSLClient.replaceShared(with: client)
+        return client
+    }
+
+    func configure(
+        _ consent: Consent = .granted,
+        minSeverity: LogSeverity? = nil,
+        limits: RateLimitConfig = RateLimitConfig(),
+        maxAttachmentBytes: Int = 7_000_000,
+        releaseId: String = "1.0.0"
+    ) {
+        FSL.configure(
+            appId: "example-app", releaseId: releaseId, consent: consent, minSeverity: minSeverity,
+            rateLimitOptions: limits, maxAttachmentBytes: maxAttachmentBytes
+        ) { [outbox] in try await outbox.send($0) }
+    }
+
+    @discardableResult
+    func sent() async -> [LogPayload] {
+        await client.settled()
+        return outbox.delivered
+    }
+}
