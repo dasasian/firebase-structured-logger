@@ -58,7 +58,7 @@ needs no way to change one, and the defaults are held to be the same everywhere:
 | a count of repeats is sent | 60 minutes after the first counted one, or when the app goes to the background |
 | entries that can go at once | 50, the last 10 only for errors |
 | one more entry can go | every 60 seconds |
-| a waiting entry is sent again | at the next start, and at least once a minute |
+| a waiting entry is sent again | at the next start, when the connection comes back, and at least once a minute |
 
 **Control the clock.** `atSeconds` counts from the start of the session, when the logger is
 set up. Steps are in time order. Before a step, move the clock to its time and let every

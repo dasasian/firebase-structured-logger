@@ -241,10 +241,15 @@ a client's time only for those two, and only from 8 days back to 5 minutes ahead
 attempt sends no time and gets the server's: a user's clock can be wrong, and there it would
 buy nothing.
 
-**When the waiting entries go.** After `initLogger`, on the minute timer, and when the tab
+**When the waiting entries go.** After `initLogger`, on the minute timer, when the browser says
+that the connection is back (its `online` event), and when the tab
 goes hidden. They go one at a time, and a pass stops at the first that fails, so a user who
 is offline makes one request a minute and not fifty. The one that failed goes to the back:
 an entry the log function will never accept cannot hold up the rest.
+
+The `online` event is there because the minute after a reconnect is when a person closes the
+tab. It is a hint that a send can work now and no proof, so it starts the same pass as the timer:
+if the first send fails, the pass ends and nothing is lost.
 
 **The limits are fixed: 50 entries, 1 MB in all, 7 days.** Past the first two the oldest is
 dropped; past the third an entry is deleted, not sent. The megabyte is for the app: the 5 MB
