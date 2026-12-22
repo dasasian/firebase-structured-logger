@@ -3,7 +3,7 @@
 What `/functions` is on Node, for a server written in Go. The rules for every language are in the
 root `CLAUDE.md`, "One product in several languages". This file holds what is different in Go.
 
-It is the design, written before the code. Lines marked **to be tried** are not known yet.
+It is the design, written before the code.
 
 ## What comes first, and what waits
 
@@ -97,12 +97,11 @@ fsl's own on top every error would be one group.
 An error returned to `WithLogging` has no useful line left, since every call returned through the
 same place. The message and `errorType` are then the evidence.
 
-**To be tried** against Error Reporting, before the code that writes it, as the Swift stack was:
-
-- which form of a Go stack it reads and groups. Google's page asks for what `runtime.Stack`
-  returns.
-- whether two different errors returned to `WithLogging` are two groups. If not, the first line
-  must hold what tells them apart.
+**`stack_trace` is the message, then what `runtime.Stack` gives:** the line `goroutine N [running]:`
+and the frames. It was tried against Error Reporting. Two errors with different messages in one
+function are two groups, and an error stays in its group when its line moves. So `order not found`
+and `card declined`, both made with `errors.New` and both of type `error`, stay apart, returned to
+`WithLogging` or logged. Written as a web stack, the two were one group.
 
 ## The line
 
