@@ -12,6 +12,13 @@ use it, and nobody's build gains a second copy of an SDK.
 
 iOS 17 or later, in Swift 6 language mode.
 
+`logFunction` is `@Sendable (LogPayload) async throws -> Void`, and a send failed when it throws.
+`LogPayload` is `Encodable` and `Sendable`, for an app that sends JSON, and has `jsonObject`, the
+same content as dictionaries, for a callable:
+`{ _ = try await functions.httpsCallable("log").call($0.jsonObject) }`. Firebase's `call` takes `Any`,
+so it accepts the struct itself when the app compiles and then refuses it on every send. The docs
+show `jsonObject`, and the smoke app sends both ways.
+
 ## Setup
 
 `FSL.configure(appId:releaseId:consent:logFunction:)`, once, at launch. `initLogger` exists only as an
@@ -22,6 +29,13 @@ does on the web.
 `setUser` and `clearUser` are the web's, and `clearUser` empties the trail: the next person's
 report must not carry the last person's steps. Labels win in the web's order: what fsl knows,
 then the user's, then the call's own.
+
+**Labels are `[String: String?]` everywhere.** `nil` means "no value", replaces a label fsl set
+itself, and is not sent, as `undefined` does on the web. A `[String: String]` passes as it is.
+
+**Every call works from any thread, returns at once and keeps its order.** The entry with its trail
+and labels is taken before the call returns, and only the send is later. So an action followed by
+an error is in that error's trail, and an error logged just before a crash is not lost.
 
 `info` and `debug` exist, with `minSeverity`. The default floor is `DEBUG` in a debug build and
 `WARNING` in a release build.
@@ -205,7 +219,15 @@ Not on a `Slider`, which sets its value many times in one drag and would fill th
 no second way that names the value where it is declared: it saves a few characters, and works only
 for a value the view owns.
 
-A screen shown by UIKit is named with calls instead of a modifier.
+When a sheet or a pushed screen closes, the one beneath is in front again: it names the entries
+that follow and adds a `nav` step. Screens that change places in one update leave one step, for the
+one that stays.
+
+A screen shown by UIKit is named with the web's call, `FSL.navigatedTo("Checkout", route:ids:)`:
+the person is here now. It is made again when a sheet over that screen closes, because UIKit often
+does not tell the screen beneath. A pair of calls, shown and hidden, was left out: one forgotten
+"hidden" puts the wrong screen on every later entry. In an app with both, the screen named last is
+in front. There is no `bc.nav` and no `setScreen`; the web removes both in 2.0.
 
 **Anything else is a step from code**, with the web's names: `FSL.bc.action("refresh_menu")`,
 `FSL.bc.state("cart_emptied")` and `FSL.bc.handledError(error)`. A pull to refresh, a tap gesture
@@ -224,7 +246,8 @@ passes replace fsl's own on every call.
 
 A `step` whose call throws adds a `state` step to the trail, `<name> failed`, before the error
 reaches the caller, and passes the error on unchanged. One that works adds nothing, and neither
-does a `CancellationError`. The web does the same.
+does a cancelled call: a `CancellationError`, a `URLError` with the code `cancelled`, which is what
+a cancelled network call throws, or `NSUserCancelledError`. The web does the same for its own.
 
 As on the web: one warning for a slow run, nothing for one in time, and the warning spends the
 budget like any other. Limits are a `Duration`. Time is measured on a clock that a change of the
