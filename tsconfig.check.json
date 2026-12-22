@@ -10,6 +10,6 @@
     "types": ["node"],
     "lib": ["ES2023", "DOM"]
   },
-  "include": ["src/**/*", "tests/**/*", "smoke/**/*"],
+  "include": ["src/**/*", "tests/**/*", "smoke/**/*", "scripts/**/*"],
   "exclude": ["node_modules", "dist", "smoke/functions", "smoke/node_modules", "tests/fixtures"]
 }
