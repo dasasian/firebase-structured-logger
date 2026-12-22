@@ -71,7 +71,27 @@ A repeat is recognised as on the web, with the error's code added: type, code, s
 and the last 3 actions. The error's own description is not in it, because it can change each
 time.
 
-**The call stack goes too, as raw addresses.** Each line holds the binary's name, the build's
+**`error.stack` is one line, written as JavaScript writes a stack.** Error Reporting reads the
+stack formats of a few languages, and Swift is not one. It gives an entry with another format no
+group, so nobody sees it there. So the client writes:
+
+```
+PermissionError: Not allowed.
+    at DraftStore.restoreDraft (MyApp/DraftStore.swift:41:1)
+```
+
+This form was tried against Error Reporting, and so were others that failed:
+
+- The first line starts with `errorType`. It keeps two errors of one function in two groups.
+- The function has its file's name in front. The group is made of the error type and the function
+  and not of the file, so two functions called `load` would share one.
+- The function has no brackets or argument labels, and the line has a column, always `1`. With
+  `restoreDraft()` and `:41` under a type line, the entry had no group.
+- Nothing follows it. One address line below it, and the entry has no group.
+
+The line number is not part of the group, so a bug keeps its group when the code around it moves.
+
+**The call stack goes too, as raw addresses, in `error.nativeStack`.** Each line holds the binary's name, the build's
 UUID and the offset in it. With those three, any entry can be read later, by `fsl logs` on a
 Mac that has the build's symbols, or one day by the backend. An entry sent without them can
 never be read, so they are in the format from the first release.
@@ -104,6 +124,18 @@ the release from the report itself, the end of the report's time range, and no t
 
 The record holds a user id, so its folder is left out of backups. With crash reports off, no
 record is written.
+
+A crash has no function name until someone reads it with the build's symbols, so its `stack` names
+the place, the first line of the call stack that is in the app's own binary:
+
+```
+EXC_BREAKPOINT: crash
+    at MyApp+0x45dc (MyApp:1:1)
+```
+
+Each place that crashes is then a group of its own, and a new crash is never hidden in an old
+group. The offset changes with each build, so the same crash starts a new group in the next
+version. That was chosen over one group for each kind of crash, which puts many bugs in one.
 
 Crashlytics was considered and left out. It covers crashes and logged errors, sends at the next
 launch, and takes no feedback, warnings, files or traces. An app can use it beside fsl.
