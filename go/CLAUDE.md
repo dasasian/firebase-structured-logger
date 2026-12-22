@@ -34,7 +34,7 @@ request is passed as `ctx`. So every call takes it first.
 
 ```go
 err := fsl.WithLogging(ctx, fsl.Request{FunctionName: "team", UserID: uid}, func(ctx context.Context) error {
-    fsl.LogWarn(ctx, "Invite not found", fsl.Labels{"inviteId": id}, nil)
+    fsl.LogWarn(ctx, "Invite not found", fsl.Labels{"inviteId": id})
     return invite(ctx)
 })
 ```
@@ -48,6 +48,12 @@ trace of the request's headers in the `ctx`; without it the lines are written an
 
 A label with an empty value is not written. Go cannot tell a value that was never set from an
 empty one, and Node leaves out a label that was never set.
+
+**A call takes only what it needs, as on Node.** After the message or the error come `fsl.Labels` and
+`fsl.Context`, each left out when there is none, and later `fsl.Attachments`. Go has no optional
+arguments, so these are the types of one last, repeatable parameter; anything else there does not
+compile. With a fixed place for each, most calls would end in `nil, nil`, and attachments would break
+every call already written.
 
 ## An error that a call returns
 
