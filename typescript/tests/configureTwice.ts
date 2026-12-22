@@ -36,7 +36,7 @@ import { enableViews } from '../src/client/views.js'
 import { enableActions } from '../src/client/actions.js'
 import { getCurrentRoute, getActiveView, getLastBreadcrumbs, clearBreadcrumbs } from '../src/client/breadcrumbs.js'
 import { captureEntries } from '../src/testing.js'
-import { initLogger as initClientLogger } from '../src/client/logger.js'
+import { initLogger as initClientLogger, sendFeedback } from '../src/client/logger.js'
 import { configureTraces as configureClientTraces, startTrace as startClientTrace } from '../src/client/timing.js'
 import { initLogger as initFunctionsLogger } from '../src/functions/logger.js'
 import { configureTraces as configureServerTraces, startTrace as startServerTrace } from '../src/functions/trace.js'
@@ -367,6 +367,35 @@ function testInitLoggerTwiceAddsOneStepPerChange() {
   clearBreadcrumbs()
 }
 
+/**
+ * initLogger — `maxAttachmentBytes` belongs to the one logger, so a second call replaces it
+ * whole: left out, it is the default again, not the first call's value. #118.
+ */
+async function testInitLoggerTwiceReplacesTheAttachmentLimit() {
+  console.log('\nTest: initLogger twice — the second attachment limit is the one in force')
+  resetRateLimiter()
+  const realWarn = console.warn
+  console.warn = () => {}
+  const sent: LogPayload[] = []
+  const config = { appId: 'cfg-test', releaseId: 'r1', logFunction: async (data: LogPayload) => void sent.push(data) }
+  const attachFiveBytes = async () => {
+    sendFeedback('file', { attachments: { file: 'aGVsbG8=' } })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    return sent.at(-1)
+  }
+  try {
+    initClientLogger({ ...config, maxAttachmentBytes: 100 })
+    initClientLogger({ ...config, maxAttachmentBytes: 4 })
+    const lowered = await attachFiveBytes()
+    assert('the newer, smaller limit is in force', lowered?.labels.attachmentsFailed === 'file', JSON.stringify(lowered))
+    initClientLogger(config)
+    const unset = await attachFiveBytes()
+    assert('a call with no limit goes back to the default', unset?.attachments?.file === 'aGVsbG8=', JSON.stringify(unset))
+  } finally {
+    console.warn = realWarn
+  }
+}
+
 async function run() {
   testConfigureRateLimiterTwice()
   testWaitingListLimitsSetTwice()
@@ -382,6 +411,7 @@ async function run() {
   await testCaptureEntriesTwiceGivesIndependentCaptures()
   await testCaptureEntriesTwiceBothSettleWaitForSends()
   testInitLoggerTwiceAddsOneStepPerChange()
+  await testInitLoggerTwiceReplacesTheAttachmentLimit()
   fs.rmSync(LOG_DIR, { recursive: true, force: true })
   reportResults()
 }

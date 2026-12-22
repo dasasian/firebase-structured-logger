@@ -253,6 +253,42 @@ async function testAnEntryPastSevenDaysIsDeletedNotSent() {
   assert('no file is left', (await fileKeys()).length === 0)
 }
 
+async function testAFileTooLargeIsNamedAtTheFirstSendAndLater() {
+  console.log('\nTest: a file too large is named on the saved entry, the first send and the later one')
+  freshBrowser()
+  const first = offline()
+  await visit(first.logFunction, { maxAttachmentBytes: 20 })
+  sendFeedback('look', { attachments: { recording: new Blob(['x'.repeat(21)]), screenshot: screenshot() } })
+  const savedBeforeTheNextLine = waiting()[0]?.payload.labels.attachmentsFailed
+  await wait()
+  assert('saved with the label before the next line runs', savedBeforeTheNextLine === 'recording', savedBeforeTheNextLine)
+  assert('the first send names it', first.attempts[0]?.labels.attachmentsFailed === 'recording', first.attempts[0]?.labels.attachmentsFailed)
+  newTab()
+  const second = sender()
+  await visit(second.logFunction)
+  await wait()
+  const later = second.delivered[0]
+  assert('the later send has the file that fitted', later?.attachments?.screenshot === PNG_BASE64, JSON.stringify(later))
+  assert('and only that one', Object.keys(later?.attachments ?? {}).join(',') === 'screenshot')
+  assert('and names the other once, whatever limit the later visit has', later?.labels.attachmentsFailed === 'recording', later?.labels.attachmentsFailed)
+}
+
+async function testTooLargeAndNotKeptAreBothNamed() {
+  console.log('\nTest: one file too large and one IndexedDB could not keep are both named, once each')
+  freshBrowser()
+  globals.indexedDB = { open: () => { throw new Error('broken') }, databases: async () => [] }
+  await visit(offline().logFunction, { maxAttachmentBytes: 20 })
+  sendFeedback('look', { attachments: { recording: new Blob(['x'.repeat(21)]), screenshot: screenshot() } })
+  await wait()
+  newTab()
+  const second = sender()
+  await visit(second.logFunction)
+  await wait()
+  const later = second.delivered[0]
+  assert('the entry arrives without files', second.delivered.length === 1 && later.attachments === undefined, JSON.stringify(later))
+  assert('naming both', later?.labels.attachmentsFailed === 'recording,screenshot', later?.labels.attachmentsFailed)
+}
+
 async function testAFileWithNoEntryIsDeletedAtTheStart() {
   console.log('\nTest: at the start of a visit a file whose entry is gone is deleted')
   freshBrowser()
@@ -273,9 +309,10 @@ async function testAnEntryWithNoAttachmentNeverOpensIndexedDB() {
     return open(...args)
   }
   globals.indexedDB = factory
-  const logger = await visit(offline().logFunction)
+  const logger = await visit(offline().logFunction, { minSeverity: 'INFO' })
   logger.error(new Error('no files'))
   sendFeedback('no files either')
+  logger.info('every file left out', undefined, undefined, { big: new Blob(['x'.repeat(8_000_000)]) })
   await wait()
   newTab()
   await visit(sender().logFunction)
@@ -717,6 +754,8 @@ async function main() {
   await testFeedbackWithAScreenshot()
   await testTheFiftyFirstDropsTheOldestAndItsFile()
   await testAnEntryPastSevenDaysIsDeletedNotSent()
+  await testAFileTooLargeIsNamedAtTheFirstSendAndLater()
+  await testTooLargeAndNotKeptAreBothNamed()
   await testAFileWithNoEntryIsDeletedAtTheStart()
   await testAnEntryWithNoAttachmentNeverOpensIndexedDB()
   await testTheSendNeverWaitsForIndexedDB()

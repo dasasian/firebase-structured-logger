@@ -68,7 +68,10 @@ export interface BaseLabels {
    * to send it, so an entry that arrived twice can be recognised. Client entries only.
    */
   clientEntryId?: string
-  /** The names of attachments the entry was sent without, joined with `,`. Client entries only. */
+  /**
+   * The names of attachments the entry was sent without, joined with `,`: larger than
+   * `maxAttachmentBytes` allows, unreadable, or not kept for a later send. Client entries only.
+   */
   attachmentsFailed?: string
 }
 

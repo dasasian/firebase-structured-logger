@@ -36,6 +36,7 @@ import { deleteAttachmentsLeftBehind, keepWaitingAttachments, readWaitingAttachm
 export type { RateLimitConfig }
 
 const ACTIONS_IN_SIGNATURE = 3
+const DEFAULT_MAX_ATTACHMENT_BYTES = 7_000_000
 
 type LogCallable = (data: LogPayload) => Promise<unknown>
 
@@ -69,6 +70,14 @@ export interface InitLoggerConfig<
   logFunction: LogCallable
   minSeverity?: LogSeverity
   rateLimitOptions?: RateLimitConfig
+  /**
+   * The most that all the attachments of one entry may hold together, in bytes before base64.
+   * Default 7,000,000. They are taken in the order given; one that does not fit is left out, with
+   * one console warning, and named in the label `attachmentsFailed`, and a smaller one after it
+   * still goes. The entry is always sent. A string counts as the bytes it decodes to from base64.
+   * Raise it only as far as the server behind `logFunction` accepts: base64 adds a third.
+   */
+  maxAttachmentBytes?: number
   /** @deprecated Use `minSeverity`. */
   minLogLevel?: LogSeverity
 }
@@ -132,6 +141,31 @@ async function blobToBase64(blob: Blob): Promise<string> {
 async function assetToBase64(asset: Blob | File | string): Promise<string> {
   if (typeof asset === 'string') return asset
   return blobToBase64(asset)
+}
+
+function bytesBeforeBase64(attachment: Blob | File | string): number {
+  if (typeof attachment !== 'string') return attachment?.size ?? 0
+  const paddingCharacters = attachment.endsWith('==') ? 2 : attachment.endsWith('=') ? 1 : 0
+  return Math.floor((new Blob([attachment]).size * 3) / 4) - paddingCharacters
+}
+
+function splitAtTheSizeLimit(
+  attachments: Record<string, Blob | File | string>,
+  maxBytes: number,
+): { fitting: Record<string, Blob | File | string>; tooLargeNames: string[] } {
+  const fitting: Record<string, Blob | File | string> = {}
+  const tooLargeNames: string[] = []
+  let bytesLeft = maxBytes
+  for (const [name, attachment] of Object.entries(attachments)) {
+    const bytes = bytesBeforeBase64(attachment)
+    if (bytes <= bytesLeft) {
+      fitting[name] = attachment
+      bytesLeft -= bytes
+    } else {
+      tooLargeNames.push(name)
+    }
+  }
+  return { fitting, tooLargeNames }
 }
 
 async function convertReadableAttachmentsKeepingTheEntry(
@@ -349,6 +383,15 @@ export class Logger<
     const clientEntryId = newEntryId()
     allLabels.clientEntryId = clientEntryId
 
+    const { fitting, tooLargeNames } = splitAtTheSizeLimit(
+      attachments ?? {},
+      this.config.maxAttachmentBytes ?? DEFAULT_MAX_ATTACHMENT_BYTES,
+    )
+    if (tooLargeNames.length > 0) {
+      allLabels.attachmentsFailed = tooLargeNames.join(',')
+      console.warn(`[fsl] Too large for maxAttachmentBytes, sending the log without: ${tooLargeNames.join(', ')}`)
+    }
+
     const payload: LogPayload = {
       message,
       severity,
@@ -360,7 +403,7 @@ export class Logger<
       },
     }
 
-    const attachmentNames = Object.keys(attachments ?? {})
+    const attachmentNames = Object.keys(fitting)
     keepWaiting({
       id: clientEntryId,
       writtenAt: Date.now(),
@@ -369,11 +412,11 @@ export class Logger<
     })
 
     await sendThenStopWaiting(clientEntryId, async () => {
-      if (!attachments || attachmentNames.length === 0) return this.attempt(payload)
+      if (attachmentNames.length === 0) return this.attempt(payload)
 
-      const { converted, failedNames } = await convertReadableAttachmentsKeepingTheEntry(attachments)
+      const { converted, failedNames } = await convertReadableAttachmentsKeepingTheEntry(fitting)
       if (converted && isStillWaiting(clientEntryId)) keepWaitingAttachments(clientEntryId, converted)
-      if (failedNames.length > 0) allLabels.attachmentsFailed = failedNames.join(',')
+      if (failedNames.length > 0) allLabels.attachmentsFailed = [...tooLargeNames, ...failedNames].join(',')
       return this.attempt({ ...payload, ...(converted ? { attachments: converted } : {}) })
     })
   }
@@ -393,13 +436,14 @@ export class Logger<
     const stored = names.length > 0 ? await readWaitingAttachments(entry.id) : undefined
     const found = names.filter((name) => stored?.[name] !== undefined)
     const missing = names.filter((name) => !found.includes(name))
+    const sentWithout = [entry.payload.labels.attachmentsFailed, ...missing].filter(Boolean)
 
     return this.attempt({
       ...entry.payload,
       labels: {
         ...entry.payload.labels,
         sentLate: 'true',
-        ...(missing.length > 0 ? { attachmentsFailed: missing.join(',') } : {}),
+        ...(sentWithout.length > 0 ? { attachmentsFailed: sentWithout.join(',') } : {}),
       },
       timestamp: entry.payload.timestamp ?? new Date(entry.writtenAt).toISOString(),
       ...(found.length > 0 ? { attachments: stored } : {}),
