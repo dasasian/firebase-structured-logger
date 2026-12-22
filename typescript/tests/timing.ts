@@ -277,6 +277,33 @@ async function testStepAfterEndAndDoubleEndAreIgnored() {
   assert('a second end() does not throw', !threw)
 }
 
+async function testStepStillRunningAtEndKeepsItsOutcome() {
+  console.log('\nTest: a step still running when its trace ends gives the caller its own result or error')
+  configureTraces({})
+
+  const resolving = startTrace('late_resolve_demo')
+  const { promise, resolve } = pending()
+  const resultPromise = resolving.step('s', () => promise.then(() => 'value'))
+  resolving.end()
+  resolve()
+  const result = await resultPromise.catch((err: unknown) => err)
+  assert('the result comes back', result === 'value', String(result))
+
+  const rejecting = startTrace('late_reject_demo')
+  const own = new Error('mine')
+  const { promise: gate, resolve: open } = pending()
+  const errorPromise = rejecting.step('s', () => gate.then(() => Promise.reject(own)))
+  rejecting.end()
+  open()
+  const caught = await errorPromise.catch((err: unknown) => err)
+  assert('the same error comes back', caught === own, String(caught))
+
+  assert(
+    'no mark was left behind',
+    (performance.getEntriesByType('mark') as { name: string }[]).filter((e) => e.name.includes('late_')).length === 0,
+  )
+}
+
 // --- Marks ---
 
 async function testMarksAndMeasuresAreClearedOnEnd() {
@@ -355,6 +382,7 @@ async function run() {
   await testOverlappingRunsDoNotMix()
   await testCallbackFormEndsOnResolveAndReject()
   await testStepAfterEndAndDoubleEndAreIgnored()
+  await testStepStillRunningAtEndKeepsItsOutcome()
   await testMarksAndMeasuresAreClearedOnEnd()
   await testWarningPassesTheProductionFloor()
   await testTimingCodeIsNotInTheCoreBundle()

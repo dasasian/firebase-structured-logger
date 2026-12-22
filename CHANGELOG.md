@@ -23,6 +23,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - **A repeat summary describes its own error.** It carried the `route`, `path` and breadcrumbs of the moment it was sent, so a Checkout error's summary could say `route: /home`. It now carries the `screen`, `route` and `path` of the last repeat it counts, no `view` and no breadcrumbs, and the `setUser` labels only while that user is still signed in.
+- **A trace step that settles after its trace has ended keeps its result.** In the browser, `step` rejected with a `SyntaxError` about a missing performance mark, in place of the function's result or error.
 
 ## [1.5.0] — 2026-10-14
 

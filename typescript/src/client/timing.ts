@@ -111,9 +111,11 @@ async function runStep<T>(run: TraceRun, active: ActiveRun, name: string, fn: ()
   try {
     return await fn()
   } finally {
-    run.endStep(name)
-    performance.mark(endMark)
-    performance.measure(measureName, startMark, endMark)
+    if (!run.isEnded) {
+      run.endStep(name)
+      performance.mark(endMark)
+      performance.measure(measureName, startMark, endMark)
+    }
   }
 }
 
