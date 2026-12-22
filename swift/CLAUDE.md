@@ -152,8 +152,10 @@ A screen shown by UIKit is named with calls instead of a modifier.
 **A step's name is a `StaticString`, and a step carries no data** but a `nav` step's route and
 path. The compiler then refuses a name with an email or an id in it. The web cannot check that.
 
-Feedback can take the screen labels of where it was opened from. The feedback form is a screen
-too, and without them every report comes from `Feedback`.
+`FSL.currentPlaceLabels()` returns the labels of where the person is now, as on the web. The
+feedback form is a screen too, and without them every report comes from `Feedback`. The app takes
+them when the form opens and passes them as `labels` to `FSL.sendFeedback`: labels the app
+passes replace fsl's own on every call.
 
 ## Traces
 
