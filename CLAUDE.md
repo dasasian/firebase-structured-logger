@@ -263,6 +263,15 @@ the next start. There is no option: `maxPendingSummaries` and `summaryMaxAgeDays
 only summaries waited, are deprecated and until 2.0 set the limits of the whole list.
 Summaries that an earlier version left under its own key are taken into the list once.
 
+**Attachments too large for the app's server are left out, and the entry goes without them.** A
+server refuses a request over its limit every time, so an entry with a 40 MB recording would be
+tried for 7 days and then deleted, and the person's words with it. `maxAttachmentBytes` in
+`initLogger` is the most that the attachments of one entry may hold together, counted before
+base64. The default is 7 MB, which is under 10 MB when it is encoded, the smallest limit a Google
+function has. Only the app knows what its server takes, so it can change it. They are taken in the
+order given; one that does not fit is named in `attachmentsFailed`, with one warning, and a smaller
+one after it still goes. It is decided when the entry is written.
+
 **A repeat summary describes its own error, not the moment it is written.** It is written when
 the tab goes hidden or the hour is up, and by then the user can be on another page. So it
 carries the `screen`, `route` and `path` of the last repeat it counts, no `view` and no trail,
