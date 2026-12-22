@@ -468,7 +468,6 @@ export function triggerTestLog(): void {
   sendTestLog()
 }
 
-// Module-level singleton
 let instance: Logger<Record<string, string | undefined>> | null = null
 
 function sendPreviousVisitSummariesOnceInitHasFinished(): void {

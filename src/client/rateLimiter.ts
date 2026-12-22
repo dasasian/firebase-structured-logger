@@ -361,20 +361,6 @@ export interface AllowOptions {
 }
 
 /**
- * Decide whether one log may be sent, and consume its budget if so.
- *
- * Check and consume are one operation on purpose. They used to be separate
- * exports called from two different layers, which meant an error was checked
- * against the session limit twice and counted against it twice — a configured
- * limit of 50 was really 25 for errors. A single call cannot double-count, and
- * cannot be checked without consuming.
- *
- * Pass a `signature` to opt this log into duplicate suppression. Any severity
- * may do so; it is not reserved for errors. Once `duplicateLimit` full copies
- * have gone out, further occurrences are neither sent nor refused outright —
- * they are counted here, toward the next repeat summary, and cost no budget.
- */
-/**
  * Keep `state.signatures` at or under `MAX_SIGNATURES`. Evicts the oldest
  * (by `lastTouched`) signatures that have no pending repeat count first;
  * a signature with an unsent `repeatCount` is never dropped, even if that
@@ -397,6 +383,20 @@ function pruneSignatures(state: RateLimitState): void {
   }
 }
 
+/**
+ * Decide whether one log may be sent, and consume its budget if so.
+ *
+ * Check and consume are one operation on purpose. They used to be separate
+ * exports called from two different layers, which meant an error was checked
+ * against the session limit twice and counted against it twice — a configured
+ * limit of 50 was really 25 for errors. A single call cannot double-count, and
+ * cannot be checked without consuming.
+ *
+ * Pass a `signature` to opt this log into duplicate suppression. Any severity
+ * may do so; it is not reserved for errors. Once `duplicateLimit` full copies
+ * have gone out, further occurrences are neither sent nor refused outright —
+ * they are counted here, toward the next repeat summary, and cost no budget.
+ */
 export function allow(options: AllowOptions): RateLimitDecision {
   const now = Date.now()
   const state = readState()
