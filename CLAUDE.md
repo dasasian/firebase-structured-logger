@@ -16,6 +16,10 @@ this file to the package's own files (`src/`, `tests/`, `smoke/`, `scripts/`, `s
 
 `npm run build` (tsc) · `npm run typecheck` · `npm test`.
 
+The Swift package is `Package.swift` at the repo root, with its code under `swift/`.
+`swift/test.sh`, from anywhere, runs its tests on an iOS simulator and holds its public
+names against `swift/public-names.txt`; it needs a Mac with Xcode, and `npm test` does not.
+
 **TypeScript 6, not 7, on purpose.** Both were tried against this repo: the emitted `.js`
 is byte-identical across 5.9, 6.0 and 7.0, and 7 changes only quote style in one `.d.ts`.
 6 is chosen because 7.0 has no programmatic compiler API until 7.1, and tools this
