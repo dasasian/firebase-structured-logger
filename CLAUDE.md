@@ -266,6 +266,52 @@ not a breaking change. `npm run smoke:install` installs each major and pushes an
 attachment through it, so both keep working rather than merely loading. Keep the
 range covering every major a supported `firebase-admin` uses.
 
+## One product in several languages
+
+fsl has clients and receivers in more than one language, in this one repo, and one version
+number covers them all: 1.8 on iOS does what 1.8 on the web does. Each language has one
+folder, made when its code arrives and not before. `Package.swift` is the exception, at the
+top, because Swift finds a package only there. A Swift release is the git tag; there is no
+upload.
+
+**The same name for the same thing.** An API, a parameter or a label starts from the web's
+name. Another name is right only where the thing itself differs, and then it is the word the
+platform uses: iOS sets up with `FSL.configure`, as Firebase does there, and has
+`enableCrashReports()` where the web has `setupGlobalErrorHandler()`, because it hears less.
+One thing never has two working names.
+
+**When in doubt, work as the web client does.** Where a platform's way is better, it changes
+for every platform. An improvement kept to one is how they drift apart.
+
+**fsl gives the tools and keeps their meaning; the app decides what to mark.** Whether a
+sheet is a screen or a view is the app's choice. That a screen is a step in the trail and a
+view is only a label is fsl's, and is the same everywhere.
+
+**On by default is what sends nothing by itself**: the trail, the rate limiter, the waiting
+entries, and `state` steps for the connection lost and back and for the app going out of
+sight and returning. An app that uses fsl for feedback alone gains from each of them. What
+makes entries of its own, uncaught errors and crash reports, is one call the app makes.
+
+**The payload grows and never shrinks within a major version.** People keep an old app on a
+phone for months, so a receiver accepts what every earlier version sent. A field can be
+added; none is renamed, removed or given another meaning.
+
+### The shared cases
+
+`payload-cases/` holds the behaviour every client must have, as data: each case is a session,
+what happened and when, and every entry that must be sent. Each language has a small runner
+that plays the cases through its real logger. A client is released only when it passes all of
+them.
+
+A session and not a single entry, because most of what goes wrong needs more than one event:
+two paths to one crash are two errors, a sign-out must clear the last person's steps, an
+entry written offline goes out later with its own time.
+
+The web client is the reference. A case goes in when the web passes it, or with the change
+that makes the web pass it. A case names only what every platform has. What one platform has
+alone, `browser` or `deviceModel`, React's errors or MetricKit's, is tested in that
+platform's own suite. A runner fails on a step it does not know, and never skips a case.
+
 ## Optional peers — never at module load
 
 `firebase`, `firebase-functions` and `firebase-admin` are optional peers, and the package
