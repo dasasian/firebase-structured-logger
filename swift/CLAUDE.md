@@ -82,7 +82,10 @@ The offset counts from the binary's load address and is what `atos -offset` take
 inlined calls (`atos -i`). A crash report from a real iPhone fits this format as it arrives.
 
 The stack shows where the error was logged, not where it was thrown: a function that threw has
-already returned. So the sentence, the file and the line are the first evidence.
+already returned. So the sentence, the file and the line are the first evidence, and a trace's
+`step` that fails leaves its name in the trail ("Traces"). The Swift runtime can call a handler on
+each throw, but only through a private slot, and App Review allows public API only (2.5.1). So
+the package does not use it (#112).
 
 An error thrown in a `Task` that nobody awaits is dropped by Swift. No hook hears it, and the
 docs say so.
@@ -132,6 +135,10 @@ Feedback can take the screen labels of where it was opened from. The feedback fo
 too, and without them every report comes from `Feedback`.
 
 ## Traces
+
+A `step` whose call throws adds a `state` step to the trail, `<name> failed`, before the error
+reaches the caller, and passes the error on unchanged. One that works adds nothing, and neither
+does a `CancellationError`. The web does the same.
 
 As on the web: one warning for a slow run, nothing for one in time, and the warning spends the
 budget like any other. Limits are a `Duration`. Time is measured on a clock that a change of the
