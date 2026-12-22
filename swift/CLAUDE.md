@@ -172,6 +172,12 @@ So a crash of 1.0 reported after the update to 1.1 is labelled 1.0, and its `tim
 record's last change, the nearest time anyone knows, with `sentLate`. With no record it takes
 the release from the report itself, the end of the report's time range, and no trail.
 
+A crash is an `ERROR`, with `errorCategory` `crash` as on the web. A freeze that the app came back
+from is a `WARNING` with its length, as a slow run is, and **the app can say otherwise**:
+`FSL.enableCrashReports(hangSeverity: .error)`. It is an option because fsl writes this entry
+itself, so the app has no other place to say how much a freeze matters to it. A level below
+`minSeverity` sends none.
+
 The record holds a user id, so its folder is left out of backups. With crash reports off, no
 record is written.
 
