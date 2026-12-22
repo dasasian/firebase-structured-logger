@@ -13,11 +13,17 @@ import { sessionStorageStub, localStorageStub, setVisibility } from './browserSt
 
 import { initLogger } from '../src/client/logger.js'
 import { captureEntries, resetSession } from '../src/testing.js'
+import type { LogPayload } from '../src/shared/types.js'
 import { assert, reportResults } from './testHelpers.js'
 
 const globals = globalThis as Record<string, unknown>
 const STATE_KEY = 'fsl_ratelimit'
-const SUMMARY_KEY = 'fsl_pending_summaries'
+const WAITING_KEY = 'fsl_waiting_entries'
+
+function waitingSummaryCounts(): (string | undefined)[] {
+  const waiting = JSON.parse(localStorageStub.peek(WAITING_KEY) ?? '[]') as { payload: LogPayload }[]
+  return waiting.map((entry) => entry.payload.labels.repeatCount).filter((count) => count !== undefined)
+}
 
 const unavailable = (): never => {
   throw new Error('storage unavailable')
@@ -102,8 +108,8 @@ async function testOneStoreFailingDoesNotMoveTheOther() {
     for (let i = 0; i < 20; i++) logger.error(new TypeError('same crash'))
     setVisibility('hidden')
     setVisibility('visible')
-    const queued = JSON.parse(localStorageStub.peek(SUMMARY_KEY) ?? '[]') as { repeatCount: number }[]
-    assert('the unsent summary is in localStorage', queued.length === 1 && queued[0].repeatCount === 17, JSON.stringify(queued))
+    const counts = waitingSummaryCounts()
+    assert('the unsent summary is in localStorage', JSON.stringify(counts) === '["17"]', JSON.stringify(counts))
   })
 }
 
@@ -130,15 +136,15 @@ async function testDamagedStoredValueIsReplacedInStorage() {
   console.log('\nTest: a stored value that is not JSON starts a fresh state in storage, not in memory')
   resetSession()
   sessionStorageStub.setItem(STATE_KEY, '{not json')
-  localStorageStub.setItem(SUMMARY_KEY, '{not json')
+  localStorageStub.setItem(WAITING_KEY, '{not json')
   const logger = initLogger({ appId: 'test', releaseId: 'r1', logFunction: () => Promise.reject(new Error('offline')) })
   for (let i = 0; i < 20; i++) logger.error(new TypeError('same crash'))
   setVisibility('hidden')
   setVisibility('visible')
   const stored = sessionStorageStub.peek(STATE_KEY) ?? ''
-  const queued = localStorageStub.peek(SUMMARY_KEY) ?? ''
+  const counts = waitingSummaryCounts()
   assert('sessionStorage holds the new state', stored.startsWith('{"'), stored)
-  assert('localStorage holds the unsent summary', queued.includes('"repeatCount":17'), queued)
+  assert('localStorage holds the unsent summary', JSON.stringify(counts) === '["17"]', JSON.stringify(counts))
   resetSession()
 }
 

@@ -261,6 +261,10 @@ async function testRepeatSignatureUsesTheSameScreenAsTheLabelWithNavigationOn() 
  * otherwise the "next visit sends them" promise is false.
  */
 async function testFailedSummarySendKeepsItQueued() {
+  const waitingSummaries = () =>
+    (JSON.parse(localStorageStub.peek('fsl_waiting_entries') ?? '[]') as { payload: LogPayload }[]).filter(
+      (entry) => entry.payload.labels.repeatOf !== undefined,
+    )
   console.log('\nTest: a summary stays queued until its send succeeds, and is not sent twice')
   configureRateLimiter({ burstLimit: 500, duplicateLimit: 1, storageKey: 'fsl_ratelimit', summaryIntervalMinutes: 60 })
   resetRateLimiter()
@@ -301,7 +305,7 @@ async function testFailedSummarySendKeepsItQueued() {
   })
   await settle()
 
-  const afterFailure = JSON.parse(localStorageStub.peek('fsl_pending_summaries') ?? '[]') as unknown[]
+  const afterFailure = waitingSummaries()
   assert('the summary is still queued after a failed send', afterFailure.length === 1, `got: ${afterFailure.length}`)
   assert('nothing was recorded as sent yet', summariesSent.length === 0, `got: ${summariesSent.length}`)
 
@@ -310,7 +314,7 @@ async function testFailedSummarySendKeepsItQueued() {
   setVisibility('hidden')
   await settle()
 
-  const afterRetry = JSON.parse(localStorageStub.peek('fsl_pending_summaries') ?? '[]') as unknown[]
+  const afterRetry = waitingSummaries()
   assert('the queue is empty once the retry succeeds', afterRetry.length === 0, `got: ${afterRetry.length}`)
   assert('the summary was sent exactly once', summariesSent.length === 1, `got: ${summariesSent.length}`)
   setVisibility('visible')

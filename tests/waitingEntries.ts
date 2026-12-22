@@ -342,6 +342,43 @@ async function testAPassStopsAtTheFirstFailure() {
   assert('and only the refused one waits', waiting().length === 1 && waiting()[0].payload.message === 'poison')
 }
 
+function loadLoggerCollectingItsTimer(): { module: typeof import('../src/client/logger.js'); everyMinute: () => void } {
+  const callbacks: { run: () => void; everyMs?: number }[] = []
+  const realSetInterval = globalThis.setInterval
+  globals.setInterval = (run: () => void, everyMs?: number) => {
+    callbacks.push({ run, everyMs })
+    return {}
+  }
+  try {
+    const modulePath = require.resolve('../src/client/logger.ts')
+    delete require.cache[modulePath]
+    const module = require(modulePath) as typeof import('../src/client/logger.js')
+    const minute = callbacks.find((callback) => callback.everyMs === 60_000)
+    if (!minute) throw new Error('the logger started no minute timer')
+    return { module, everyMinute: minute.run }
+  } finally {
+    globals.setInterval = realSetInterval
+  }
+}
+
+async function testTheMinuteTimerSendsWhatWaits() {
+  console.log('\nTest: an entry that failed goes out on the minute timer, in the same visit')
+  freshBrowser()
+  let online = false
+  const to = sender(() => !online)
+  const { module, everyMinute } = loadLoggerCollectingItsTimer()
+  const logger = module.initLogger({ appId: 'test', releaseId: 'r1', logFunction: to.logFunction })
+  await wait()
+  logger.error(new Error('no signal'))
+  await wait()
+  assert('it failed and waits', to.delivered.length === 0 && waiting().length === 1, listText())
+  online = true
+  everyMinute()
+  await wait()
+  assert('the timer sent it once, marked late', to.delivered.length === 1 && to.delivered[0]?.labels.sentLate === 'true', JSON.stringify(to.delivered.map((p) => p.labels)))
+  assert('nothing waits any more', waiting().length === 0, listText())
+}
+
 async function testAPassSendsOneAtATime() {
   console.log('\nTest: a pass sends one entry at a time')
   freshBrowser()
@@ -581,6 +618,7 @@ async function main() {
   await testAnEntryWithNoAttachmentNeverOpensIndexedDB()
   await testTheSendNeverWaitsForIndexedDB()
   await testAPassStopsAtTheFirstFailure()
+  await testTheMinuteTimerSendsWhatWaits()
   await testAPassSendsOneAtATime()
   await testARunningFirstSendIsNotSentAgain()
   await testASummaryDescribesItsOwnError()
