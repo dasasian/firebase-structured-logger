@@ -1,10 +1,7 @@
 /**
- * Client attachment tests — the Blob → base64 path.
- *
- * `logger.ts` turns a Blob/File into base64 via FileReader.readAsDataURL before
- * sending. Nothing covered it: there was no Blob or FileReader in the test
- * environment until browserStubs moved to jsdom. This is the path a feedback
- * screenshot will ride (#9), so it should not stay unverified.
+ * Attachment tests: what the client sends, and what is stored after the receiver or the
+ * backend logger. A string is text, saved as UTF-8; a Blob, a File or a Buffer is its bytes.
+ * The payload carries each as base64.
  *
  * Run: npx tsx tests/attachments.ts
  */
@@ -12,8 +9,11 @@
 // Must come first — supplies Blob/FileReader, and the logger reads navigator
 // at module load.
 import './browserStubs.js'
+import Module from 'module'
 
 import { initLogger } from '../src/client/logger.js'
+import { createClientLogHandler } from '../src/functions/logHandler.js'
+import { createLogWriter } from '../src/functions/logger.js'
 import { configureRateLimiter, resetRateLimiter } from '../src/client/rateLimiter.js'
 import type { LogPayload } from '../src/shared/types.js'
 import { assert, reportResults } from './testHelpers.js'
@@ -68,16 +68,43 @@ async function testFileIsTreatedAsABlob() {
   assert('the File converted', last()?.attachments?.shot === b64('screenshot bytes'), `got: ${last()?.attachments?.shot}`)
 }
 
-async function testStringPassesThroughUntouched() {
-  console.log('\nTest: a string attachment short-circuits FileReader')
+async function testAStringIsTextEvenWhenItLooksEncoded() {
+  console.log('\nTest: a string that looks like base64 or a data URL is text')
   const { send, last } = makeLogger()
 
-  // assetToBase64 returns strings as-is — the caller is expected to have
-  // encoded them already.
-  send({ preencoded: 'YWxyZWFkeSBiYXNlNjQ=' })
+  send({ looksEncoded: 'YWxyZWFkeSBiYXNlNjQ=', dataUrl: 'data:text/plain;base64,aGk=' })
   await flush()
 
-  assert('the string is passed through unchanged', last()?.attachments?.preencoded === 'YWxyZWFkeSBiYXNlNjQ=')
+  const got = last()?.attachments
+  assert('base64-looking text is encoded like any text', got?.looksEncoded === b64('YWxyZWFkeSBiYXNlNjQ='), got?.looksEncoded)
+  assert('a data URL is encoded whole', got?.dataUrl === b64('data:text/plain;base64,aGk='), got?.dataUrl)
+}
+
+async function testLargeTextIsEncodedWhole() {
+  console.log('\nTest: text of several megabytes with emoji is encoded whole')
+  const { send, last } = makeLogger()
+  const text = 'line 😀\n'.repeat(400_000)
+
+  send({ large: text })
+  await flush()
+
+  const got = last()?.attachments?.large
+  assert('every byte is there', got === b64(text), `length ${got?.length}, label ${last()?.labels.attachmentsFailed}`)
+}
+
+async function testAStringNeedsNoDom() {
+  console.log('\nTest: a string is encoded where there is no FileReader, as in plain Node')
+  const globals = globalThis as Record<string, unknown>
+  const realFileReader = globals.FileReader
+  delete globals.FileReader
+  try {
+    const { send, last } = makeLogger()
+    send({ state: '{"items":3}' })
+    await flush()
+    assert('the text is sent', last()?.attachments?.state === b64('{"items":3}'), JSON.stringify(last()))
+  } finally {
+    globals.FileReader = realFileReader
+  }
 }
 
 async function testBinaryContentSurvives() {
@@ -121,7 +148,7 @@ async function testSeveralAttachments() {
   send({
     a: new Blob(['first']),
     b: new Blob(['second']),
-    c: 'third-already-encoded',
+    c: 'third, as text',
   })
   await flush()
 
@@ -129,7 +156,7 @@ async function testSeveralAttachments() {
   assert('all three are present', got !== undefined && Object.keys(got).length === 3, `got: ${JSON.stringify(got && Object.keys(got))}`)
   assert('first converted', got?.a === b64('first'), `got: ${got?.a}`)
   assert('second converted', got?.b === b64('second'), `got: ${got?.b}`)
-  assert('the string passed through', got?.c === 'third-already-encoded')
+  assert('the string converted', got?.c === b64('third, as text'), got?.c)
 }
 
 // --- Absence ---
@@ -178,14 +205,14 @@ async function testPartialAttachmentFailure() {
   send({
     good: new Blob(['keep me']),
     bad: { not: 'a blob' } as unknown as Blob,
-    alsoGood: 'already-encoded',
+    alsoGood: 'plain text',
   })
   await flush()
 
   const p = last()
   assert('the log was sent', !!p)
   assert('the good Blob converted', p?.attachments?.good === b64('keep me'), `got: ${p?.attachments?.good}`)
-  assert('the string passed through', p?.attachments?.alsoGood === 'already-encoded')
+  assert('the string converted', p?.attachments?.alsoGood === b64('plain text'), p?.attachments?.alsoGood)
   assert('the bad one is absent', p?.attachments?.bad === undefined)
   assert('only the bad one is named', p?.labels.attachmentsFailed === 'bad', `got: ${p?.labels.attachmentsFailed}`)
 }
@@ -265,21 +292,78 @@ async function testTheDefaultLimit() {
   console.log('\nTest: the default limit is 7,000,000 bytes')
   const over = await sendCapturingWarnings({ over: new Blob([new Uint8Array(7_000_001)]) })
   assert('one byte more is left out', over.entry?.attachments === undefined && leftOut(over.entry) === 'over', leftOut(over.entry))
-  const atIt = await sendCapturingWarnings({ atIt: 'A'.repeat(9_333_334) + '==' })
+  const atIt = await sendCapturingWarnings({ atIt: 'A'.repeat(7_000_000) })
   assert('7,000,000 bytes go', sentNames(atIt.entry) === 'atIt' && leftOut(atIt.entry) === undefined, leftOut(atIt.entry))
 }
 
-async function testAStringCountsAsTheBytesItDecodesTo() {
-  console.log('\nTest: a string counts as the bytes it decodes to from base64')
-  for (const text of ['hell', 'hello', 'hello!']) {
-    const encoded = b64(text)
-    const fits = await sendCapturingWarnings({ encoded }, text.length)
-    assert(`${encoded} fits in ${text.length}`, sentNames(fits.entry) === 'encoded', leftOut(fits.entry))
-    const over = await sendCapturingWarnings({ encoded }, text.length - 1)
-    assert(`${encoded} does not fit in ${text.length - 1}`, leftOut(over.entry) === 'encoded', sentNames(over.entry))
+async function testAStringCountsAsItsUtf8Bytes() {
+  console.log('\nTest: a string counts as its UTF-8 bytes')
+  for (const text of ['hello', 'aGVsbG8=', 'é'.repeat(8), 'ok 😀\n']) {
+    const bytes = Buffer.byteLength(text, 'utf-8')
+    const fits = await sendCapturingWarnings({ text }, bytes)
+    assert(`${JSON.stringify(text)} fits in ${bytes}`, sentNames(fits.entry) === 'text', leftOut(fits.entry))
+    const over = await sendCapturingWarnings({ text }, bytes - 1)
+    assert(`${JSON.stringify(text)} does not fit in ${bytes - 1}`, leftOut(over.entry) === 'text', sentNames(over.entry))
   }
-  const accented = await sendCapturingWarnings({ text: 'é'.repeat(8) }, 11)
-  assert('text outside ASCII counts by its bytes, not its characters', leftOut(accented.entry) === 'text', sentNames(accented.entry))
+}
+
+// --- What is stored ---
+
+type Load = (request: string, parent: unknown, isMain: boolean) => unknown
+const loader = Module as unknown as { _load: Load }
+const realLoad = loader._load
+const storedFiles = new Map<string, Buffer>()
+const storingBucket = {
+  file: (objectPath: string) => ({
+    save: async (bytes: Buffer) => void storedFiles.set(objectPath.split('/').pop()!, bytes),
+  }),
+}
+loader._load = function (request, parent, isMain) {
+  if (request === 'firebase-admin/storage') return { getStorage: () => ({ bucket: () => storingBucket }) }
+  return realLoad.call(this, request, parent, isMain)
+}
+
+const TEXT_WITH_EMOJI_AND_LINE_BREAK = '{"items":3}\nthank you 😀 é'
+const BYTES_THAT_ARE_NOT_TEXT = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x00, 0xff, 0xfe]
+
+async function testTheReceiverStoresWhatTheClientWasGiven() {
+  console.log('\nTest: client to receiver, the stored files are the text and the bytes given')
+  storedFiles.clear()
+  const receive = createClientLogHandler()
+  const logger = initLogger({
+    appId: 'acme',
+    releaseId: 'r1',
+    minSeverity: 'DEBUG',
+    logFunction: async (data) => receive({ data: JSON.parse(JSON.stringify(data)) }),
+  })
+  logger.warning('stored', undefined, undefined, {
+    state: TEXT_WITH_EMOJI_AND_LINE_BREAK,
+    shot: new Blob([new Uint8Array(BYTES_THAT_ARE_NOT_TEXT)]),
+  })
+  await flush()
+
+  const text = storedFiles.get('state')?.toString('utf-8')
+  assert('the same text is read back', text === TEXT_WITH_EMOJI_AND_LINE_BREAK, JSON.stringify(text))
+  const shot = storedFiles.get('shot')
+  assert('a Blob arrives byte for byte', shot?.equals(Buffer.from(BYTES_THAT_ARE_NOT_TEXT)) === true, shot?.toString('hex'))
+}
+
+async function testTheBackendLoggerStoresWhatItWasGiven() {
+  console.log('\nTest: the backend logger stores the text and the bytes given')
+  storedFiles.clear()
+  createLogWriter({ appId: 'acme' }).warning('stored', undefined, undefined, {
+    state: TEXT_WITH_EMOJI_AND_LINE_BREAK,
+    shot: Buffer.from(BYTES_THAT_ARE_NOT_TEXT),
+  })
+  createLogWriter({ appId: 'acme' }).error(new Error('boom'), undefined, undefined, { errorState: 'aGVsbG8=' })
+  await flush()
+
+  const text = storedFiles.get('state')?.toString('utf-8')
+  assert('the same text is read back', text === TEXT_WITH_EMOJI_AND_LINE_BREAK, JSON.stringify(text))
+  const shot = storedFiles.get('shot')
+  assert('a Buffer arrives byte for byte', shot?.equals(Buffer.from(BYTES_THAT_ARE_NOT_TEXT)) === true, shot?.toString('hex'))
+  const errorState = storedFiles.get('errorState')?.toString('utf-8')
+  assert('error() stores base64-looking text as its letters', errorState === 'aGVsbG8=', JSON.stringify(errorState))
 }
 
 async function testALimitThatIsNotAPositiveNumber() {
@@ -313,7 +397,9 @@ async function testALeftOutAndAnUnreadableFileAreBothNamed() {
 async function run() {
   await testBlobRoundTrip()
   await testFileIsTreatedAsABlob()
-  await testStringPassesThroughUntouched()
+  await testAStringIsTextEvenWhenItLooksEncoded()
+  await testLargeTextIsEncodedWhole()
+  await testAStringNeedsNoDom()
   await testBinaryContentSurvives()
   await testEmptyBlob()
   await testSeveralAttachments()
@@ -324,10 +410,12 @@ async function run() {
   await testAFileOverTheLimitIsLeftOutUnread()
   await testTheLimitIsForAllOfOneEntryInOrder()
   await testTheDefaultLimit()
-  await testAStringCountsAsTheBytesItDecodesTo()
+  await testAStringCountsAsItsUtf8Bytes()
   await testALimitThatIsNotAPositiveNumber()
   await testAMissingFileDoesNotDropTheLog()
   await testALeftOutAndAnUnreadableFileAreBothNamed()
+  await testTheReceiverStoresWhatTheClientWasGiven()
+  await testTheBackendLoggerStoresWhatItWasGiven()
   reportResults()
 }
 

@@ -379,7 +379,7 @@ async function testInitLoggerTwiceReplacesTheAttachmentLimit() {
   const sent: LogPayload[] = []
   const config = { appId: 'cfg-test', releaseId: 'r1', logFunction: async (data: LogPayload) => void sent.push(data) }
   const attachFiveBytes = async () => {
-    sendFeedback('file', { attachments: { file: 'aGVsbG8=' } })
+    sendFeedback('file', { attachments: { file: 'hello' } })
     await new Promise((resolve) => setTimeout(resolve, 10))
     return sent.at(-1)
   }

@@ -229,7 +229,7 @@ async function testSettledWaitsForAnAttachmentSend() {
   const capture = captureEntries()
   const logger = initLogger({ appId: 'test', releaseId: 'r1', logFunction: slowLogFunction(capture) })
 
-  logger.info('with-file', undefined, undefined, { note: 'YQ==' })
+  logger.info('with-file', undefined, undefined, { note: 'a' })
   assert('the entry is not there yet', capture.entries.length === 0, JSON.stringify(capture.entries))
   await capture.settled()
 

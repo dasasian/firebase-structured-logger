@@ -565,7 +565,8 @@ function logAttachmentsToBase64(
   if (!logAttachments) return undefined;
   const result: Record<string, string> = {};
   for (const [k, v] of Object.entries(logAttachments)) {
-    result[k] = v instanceof Buffer ? v.toString("base64") : (v as string);
+    if (typeof v === "string") result[k] = Buffer.from(v, "utf-8").toString("base64");
+    else result[k] = Buffer.isBuffer(v) ? v.toString("base64") : v;
   }
   return result;
 }
@@ -643,6 +644,10 @@ export function createLogWriter(
   };
 }
 
+/**
+ * The logger of one request. In `attachments` a string is text, stored as UTF-8, also when
+ * it looks like base64 or a data URL. Give bytes as a `Buffer`.
+ */
 export type LogWriter = ReturnType<typeof createLogWriter>;
 
 // Re-export severity type for consumers

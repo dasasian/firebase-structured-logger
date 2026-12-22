@@ -323,6 +323,7 @@ The Vite config needs `build: { sourcemap: true }`.
 ### Gives
 - A final `attachments` argument on every log method. Files go to Cloud Storage under `logAttachments/{logId}/{name}`, not into the entry. Entry labels `logId` and `hasAttachments="true"` locate them.
 - Client types: `Record<string, Blob | File | string>`. Backend types: `Record<string, string | Buffer>`.
+- A string is text, stored as UTF-8, also when it looks like base64 or a data URL. A `Blob`, a `File` or a `Buffer` is stored as its bytes.
 - On the client, `initLogger({ maxAttachmentBytes })` is the most the attachments of one entry hold together, before base64; default 7,000,000. They are taken in the order given; one that does not fit is left out, with one console warning, and named in `labels.attachmentsFailed`. The entry is still sent.
 
 ### Fits when
@@ -354,6 +355,7 @@ configureAttachments({ bucket: 'my-app-user-content', prefix: 'evidence' })
 
 ### Mistakes
 - `maxAttachmentBytes` raised past what the server takes, counting the third base64 adds → every send is refused and the entry is deleted after 7 days, its message too → keep it under three quarters of the server's request limit.
+- Base64 or a data URL passed as an attachment string (`toDataURL(`, `readAsDataURL(`, `.toString('base64')`) → it is stored as its letters, not as the file → pass the `Blob` or the `Buffer`.
 - A large payload placed in `context` or a label → a Cloud Logging entry over 256 KB fails to write → pass it as an attachment.
 - `configureAttachments(` inside a request handler or passed per handler → it is global → call it once at module load.
 - No bucket and no `firebase-admin` installed → attachments are dropped and the log says so once → name a `bucket` on the handler.

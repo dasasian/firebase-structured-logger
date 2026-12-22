@@ -320,6 +320,24 @@ async function testAnEntryWithNoAttachmentNeverOpensIndexedDB() {
   assert('open was never called', opens === 0, String(opens))
 }
 
+async function testTextGoesLaterAsTheSameText() {
+  console.log('\nTest: a waiting entry with text goes later with that text, encoded once')
+  freshBrowser()
+  const text = '{"items":3}\n😀'
+  const first = offline()
+  await visit(first.logFunction)
+  sendFeedback('with text', { attachments: { state: text } })
+  await wait()
+  newTab()
+  const second = sender()
+  await visit(second.logFunction)
+  await wait()
+  const later = second.delivered[0]?.attachments?.state
+  assert('it arrives once', second.delivered.length === 1, JSON.stringify(second.attempts))
+  assert('decoding it once gives the text', Buffer.from(later ?? '', 'base64').toString('utf-8') === text, later)
+  assert('it is what the first attempt carried', later !== undefined && later === first.attempts[0]?.attachments?.state, later)
+}
+
 async function testTheSendNeverWaitsForIndexedDB() {
   console.log('\nTest: with a store that never answers, entries still go out')
   freshBrowser()
@@ -758,6 +776,7 @@ async function main() {
   await testTooLargeAndNotKeptAreBothNamed()
   await testAFileWithNoEntryIsDeletedAtTheStart()
   await testAnEntryWithNoAttachmentNeverOpensIndexedDB()
+  await testTextGoesLaterAsTheSameText()
   await testTheSendNeverWaitsForIndexedDB()
   await testAPassStopsAtTheFirstFailure()
   await testAHiddenTabDoesNotSendOnReconnect()

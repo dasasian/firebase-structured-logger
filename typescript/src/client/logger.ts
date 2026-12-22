@@ -37,6 +37,7 @@ export type { RateLimitConfig }
 
 const ACTIONS_IN_SIGNATURE = 3
 const DEFAULT_MAX_ATTACHMENT_BYTES = 7_000_000
+const BYTES_PER_CALL_THAT_FITS_THE_STACK = 0x8000
 
 type LogCallable = (data: LogPayload) => Promise<unknown>
 
@@ -56,7 +57,10 @@ export function setSendWatcher(watcher: SendWatcher | undefined): void {
 export interface FeedbackOptions<
   AppLabels extends Record<string, string | undefined> = Record<string, string | undefined>,
 > {
-  /** A screenshot or any file. Rides the same GCS path as error attachments. */
+  /**
+   * A screenshot or any file. Rides the same GCS path as error attachments. A string is text,
+   * stored as UTF-8, also when it looks like base64 or a data URL; give bytes as a `Blob`.
+   */
   attachments?: Record<string, Blob | File | string>
   /** Anything the app wants to tag — which widget, which flow, its own ticket id. */
   labels?: Partial<AppLabels & BaseLabels>
@@ -74,7 +78,7 @@ export interface InitLoggerConfig<
    * The most that all the attachments of one entry may hold together, in bytes before base64.
    * Default 7,000,000. They are taken in the order given; one that does not fit is left out, with
    * one console warning, and named in the label `attachmentsFailed`, and a smaller one after it
-   * still goes. The entry is always sent. A string counts as the bytes it decodes to from base64.
+   * still goes. The entry is always sent. A string counts as its UTF-8 bytes.
    * Raise it only as far as the server behind `logFunction` accepts: base64 adds a third.
    */
   maxAttachmentBytes?: number
@@ -138,15 +142,22 @@ async function blobToBase64(blob: Blob): Promise<string> {
   })
 }
 
+function textToUtf8Base64(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  let oneCharacterPerByte = ''
+  for (let start = 0; start < bytes.length; start += BYTES_PER_CALL_THAT_FITS_THE_STACK) {
+    oneCharacterPerByte += String.fromCharCode(...bytes.subarray(start, start + BYTES_PER_CALL_THAT_FITS_THE_STACK))
+  }
+  return btoa(oneCharacterPerByte)
+}
+
 async function assetToBase64(asset: Blob | File | string): Promise<string> {
-  if (typeof asset === 'string') return asset
-  return blobToBase64(asset)
+  return typeof asset === 'string' ? textToUtf8Base64(asset) : blobToBase64(asset)
 }
 
 function bytesBeforeBase64(attachment: Blob | File | string): number {
   if (typeof attachment !== 'string') return attachment?.size ?? 0
-  const paddingCharacters = attachment.endsWith('==') ? 2 : attachment.endsWith('=') ? 1 : 0
-  return Math.floor((new Blob([attachment]).size * 3) / 4) - paddingCharacters
+  return new Blob([attachment]).size
 }
 
 function splitAtTheSizeLimit(
@@ -236,6 +247,9 @@ export class Logger<
    * with its `errorType`, with no data, so the trail of every later entry shows it. That holds
    * when the rate limiter counts the error as a duplicate or refuses it. Nothing is added when the
    * newest breadcrumb is already an `error` with the same name.
+   *
+   * In `attachments`, here and on every log method, a string is text, stored as UTF-8, also
+   * when it looks like base64 or a data URL. Give bytes as a `Blob` or a `File`.
    */
   error(
     raw: unknown,
