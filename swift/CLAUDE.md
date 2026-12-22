@@ -14,7 +14,7 @@ iOS 17 or later, in Swift 6 language mode.
 
 ## Setup
 
-`FSL.configure(appId:releaseId:logFunction:)`, once, at launch. `initLogger` exists only as an
+`FSL.configure(appId:releaseId:consent:logFunction:)`, once, at launch. `initLogger` exists only as an
 unavailable, renamed declaration, so a person or an agent who types the web's name is told the
 right one by the compiler. A second `configure` replaces the first, as a second `initLogger`
 does on the web.
@@ -28,6 +28,33 @@ then the user's, then the call's own.
 
 A send that fails is written to `os.Logger`, once for an entry. An app whose log function
 refuses everything must not look as if it had no errors.
+
+## The app says whether the person agreed
+
+Apple's review rules ask an app for the person's consent before it collects usage data, even
+anonymous data, and an easy way to withdraw it (5.1.1), and for consent before it records what
+the person does (2.5.14). The app answers for its SDKs. So `consent` has no default: a developer
+who has not thought about it cannot compile. The app can change it at any time.
+
+| `consent` | Trail | Errors, warnings, crashes, traces | Feedback |
+|---|---|---|---|
+| `.pending`, not asked yet | kept on the phone | wait on the phone, within the limits of the waiting entries | sent, without the trail |
+| `.granted` | recorded | sent, with those that waited | sent, with the trail |
+| `.notGranted` | not recorded, and emptied | not sent; those that waited are deleted, and so are the crash records | sent, without the trail |
+
+Feedback is sent in every case, because the person wrote it and pressed Send. The trail is not
+part of what they wrote, so it goes only with consent.
+
+fsl never asks the person. The question, its words and the switch in the app's settings belong
+to the app. An app that relies on its privacy policy passes `.granted`, and its code says so.
+The iPhone's own analytics settings cover what Apple collects; an app cannot read them.
+
+**The package holds a privacy manifest**, `PrivacyInfo.xcprivacy`, which Xcode joins with the
+others into one report. It lists the most fsl can collect: crash data, other diagnostic data,
+product interaction (the trail), user id and customer support (feedback), linked to the person,
+never for tracking, and the reason for each restricted Apple call the package makes. A new kind
+of data or a new restricted call changes this file in the same commit. A page of the site says
+which boxes of the App Store's privacy section each part of fsl means; the answers are the app's.
 
 ## An error is the app's sentence, the error, and the line that logged it
 
@@ -48,6 +75,14 @@ time.
 UUID and the offset in it. With those three, any entry can be read later, by `fsl logs` on a
 Mac that has the build's symbols, or one day by the backend. An entry sent without them can
 never be read, so they are in the format from the first release.
+
+A line is `<binary> <UUID> 0x<offset>`, with ` pc` after it for the instruction that was running.
+The offset counts from the binary's load address and is what `atos -offset` takes. A line without
+` pc` is where a call returns to, so a reader looks up one byte earlier. A reader also expands
+inlined calls (`atos -i`). A crash report from a real iPhone fits this format as it arrives.
+
+The stack shows where the error was logged, not where it was thrown: a function that threw has
+already returned. So the sentence, the file and the line are the first evidence.
 
 An error thrown in a `Task` that nobody awaits is dropped by Swift. No hook hears it, and the
 docs say so.
