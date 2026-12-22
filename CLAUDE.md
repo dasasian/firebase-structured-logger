@@ -153,6 +153,7 @@ What is legitimately module-scoped here, and why:
 |---|---|
 | breadcrumbs, current screen, active activity | one user, one session, one path |
 | the client `Logger` singleton | see below |
+| the last connection and visibility state | one tab on one device |
 | source-map and TraceMap caches | pure caches, keyed by content |
 | `AsyncLocalStorage` in `requestLogger` | per-request by design, not global |
 | the set of errors a backend logger has written | a `WeakSet` keyed by the error object itself: no config, no size, gone with the error |
