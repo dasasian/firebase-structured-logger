@@ -34,7 +34,8 @@ refuses everything must not look as if it had no errors.
 Apple's review rules ask an app for the person's consent before it collects usage data, even
 anonymous data, and an easy way to withdraw it (5.1.1), and for consent before it records what
 the person does (2.5.14). The app answers for its SDKs. So `consent` has no default: a developer
-who has not thought about it cannot compile. The app can change it at any time, with `FSL.setConsent(.granted)`.
+who has not thought about it cannot compile. The app can change it at any time, with
+`FSL.setConsent(.granted)`.
 
 | `consent` | Trail | Errors, warnings, crashes, traces | Feedback |
 |---|---|---|---|
@@ -49,8 +50,17 @@ it says where the report was written, and is no record of what the person did.
 Consent is read again when an entry is sent. Feedback that was written with a trail and still
 waits when the person says no is sent without it.
 
-fsl never asks the person. The question, its words and the switch in the app's settings belong
-to the app. An app that relies on its privacy policy passes `.granted`, and its code says so.
+**fsl makes the app choose, keeps the meaning of each value, and has no opinion on the answer.**
+It never asks the person: whether to ask, when and in which words belongs to the app, and so does
+the switch in its settings. An app that relies on its privacy policy passes `.granted` at launch.
+One that takes Send as a yes calls `setConsent(.granted)` when the person presses it, and the
+trail kept while `.pending` goes with that report; from then on it is a yes to everything. One
+that asks starts with `.pending`. `sendFeedback` has no option for the trail: that would be a
+second kind of consent.
+
+The docs say what each value does and name Apple's two rules. They recommend no wording and no
+answer.
+
 The iPhone's own analytics settings cover what Apple collects; an app cannot read them.
 
 **The package holds a privacy manifest**, `PrivacyInfo.xcprivacy`, which Xcode joins with the
