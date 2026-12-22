@@ -164,9 +164,15 @@ docs say so.
 
 `enableCrashReports()` asks MetricKit for crashes and for hangs, which is Apple's word for a
 freeze. The report arrives at a later launch, so it must describe the run that crashed and not
-the one that sends it. That run left a record on disk: its trail, screen, labels, release and
-newest log lines, written as they change, because a run that is killed gets no last word. The
+the one that sends it. That run left a record on disk: its trail, screen, labels and
+release, written as they change, because a run that is killed gets no last word. The
 last 5 are kept, and the report finds its own by the process id.
+
+An app's own log lines are not in the record. They are free text and can hold a name or an email,
+where a step's name is fixed in the code; an app adds detail with `bc.state`.
+
+Reports are read with one of Apple's two interfaces and never both, or a crash arrives twice:
+`MetricManager` from iOS 27, and `MXMetricManager` before it.
 
 So a crash of 1.0 reported after the update to 1.1 is labelled 1.0, and its `timestamp` is the
 record's last change, the nearest time anyone knows, with `sentLate`. With no record it takes
