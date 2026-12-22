@@ -24,7 +24,8 @@ show `jsonObject`, and the smoke app sends both ways.
 `FSL.configure(appId:releaseId:consent:logFunction:)`, once, at launch. `initLogger` exists only as an
 unavailable, renamed declaration with the web's parameters, so a person or an agent who types the web's name is told the
 right one by the compiler. A second `configure` replaces the first, as a second `initLogger`
-does on the web.
+does on the web. The trail, the counts and the waiting entries stay, and
+the user is set again.
 
 `FSL.sendTestLog()` is the web's: an error, a warning and an info entry, to check a new setup.
 
@@ -37,7 +38,9 @@ itself, and is not sent, as `undefined` does on the web. A `[String: String]` pa
 
 **Every call works from any thread, returns at once and keeps its order.** The entry with its trail
 and labels is taken before the call returns, and only the send is later. So an action followed by
-an error is in that error's trail, and an error logged just before a crash is not lost.
+an error is in that error's trail, and an error logged just before a crash is not lost: the entry is on
+disk before the call returns. Its attachments are written after, and one that did not get there is
+named in `attachmentsFailed`.
 
 **`configure` also takes `minSeverity`, `rateLimitOptions` and `maxAttachmentBytes`, all optional.** `RateLimitConfig` has
 the web's five settings with the web's names and defaults: `burstLimit`, `rechargeSecondsPerLog`,
@@ -50,7 +53,8 @@ never crashes because it logged too early. In an Xcode preview nothing is sent. 
 is not supported yet.
 
 `info` and `debug` exist, with `minSeverity`. The default floor is `DEBUG` in a debug build and
-`WARNING` in a release build.
+`WARNING` in a release build, as Xcode built the package; an app with build configurations of its
+own names passes `minSeverity`.
 
 A send that fails is written to `os.Logger`, once for an entry. An app whose log function
 refuses everything must not look as if it had no errors.
@@ -63,7 +67,7 @@ the person does (2.5.14). The app answers for its SDKs. So `consent` has no defa
 who has not thought about it cannot compile. The app can change it at any time, with
 `FSL.setConsent(.granted)`.
 
-| `consent` | Trail | Errors, warnings, crashes, traces | Feedback |
+| `consent` | Trail | Every other entry | Feedback |
 |---|---|---|---|
 | `.pending`, not asked yet | kept on the phone | wait on the phone, within the limits of the waiting entries | sent, without the trail |
 | `.granted` | recorded | sent, with those that waited | sent, with the trail |
@@ -74,7 +78,8 @@ part of what they wrote, so it goes only with consent. The screen it came from g
 it says where the report was written, and is no record of what the person did.
 
 Consent is read again when an entry is sent. Feedback that was written with a trail and still
-waits when the person says no is sent without it.
+waits when the person says no is sent without it. A send that has already started is not called
+back. The counts of repeats are entries that wait, so a no deletes them too.
 
 **fsl makes the app choose, keeps the meaning of each value, and has no opinion on the answer.**
 It never asks the person: whether to ask, when and in which words belongs to the app, and so does
@@ -188,6 +193,14 @@ from is a `WARNING` with its length, as a slow run is, and **the app can say oth
 itself, so the app has no other place to say how much a freeze matters to it. A level below
 `minSeverity` sends none.
 
+Their messages are fixed, `The app crashed` and `The app froze for 6.2 s`, with the kind of crash as
+`errorType`. They spend no budget and are not counted as repeats: iOS sends each once. With no
+process id in the report, the newest record of an earlier run with the same release is taken, and
+with none of the same release, no trail.
+
+`nativeStack` holds the thread that crashed or logged, its newest 100 lines, so an endless recursion
+cannot make an entry too large.
+
 The record holds a user id, so its folder is left out of backups. With crash reports off, no
 record is written.
 
@@ -210,7 +223,7 @@ launch, and takes no feedback, warnings, files or traces. An app can use it besi
 
 The rule is the web's: saved, sent, then removed. A phone has room, so
 the size is the one limit that differs, and an entry and its
-attachments are files in one folder, and an attachment is lost only with its entry. 50 entries,
+attachments are files in one folder. 50 entries,
 50 MB in all, 7 days. The folder is left out of backups.
 
 An entry's attachments may hold 7 MB together, or what `configure` gets as `maxAttachmentBytes`, as
@@ -225,7 +238,9 @@ finish. An app needs no queue of its own for feedback, so `sendFeedback` sends, 
 
 `.fslScreen(_:route:ids:)` is a place the person is in: the `screen`, `route` and `path` labels
 and one `nav` step. The one in front names the entry. `.fslView(_:)` is a label only, joined in
-`view`, and holds only what the app marked as a view.
+`view` in the order they appeared, and holds only what the app marked as a view. A view leaves the
+label when it disappears. SwiftUI does not say that a sheet covers a view, so a view under a sheet
+stays in it.
 
 **A button's action is named inside the button:** `Button("Pay", fslAction: "tap_pay") { pay() }`.
 fsl adds the `action` step and then runs the app's action, so an error that action throws has the
@@ -252,7 +267,8 @@ no second way that names the value where it is declared: it saves a few characte
 for a value the view owns.
 
 When a sheet or a pushed screen closes, the one beneath is in front again: it names the entries
-that follow and adds a `nav` step. Screens that change places in one update leave one step, for the
+that follow and adds a `nav` step. Two windows on an iPad share one trail, and the screen shown last
+in either is in front. Screens that change places in one update leave one step, for the
 one that stays.
 
 A screen shown by UIKit is named with the web's call, `FSL.navigatedTo("Checkout", route:ids:)`:
