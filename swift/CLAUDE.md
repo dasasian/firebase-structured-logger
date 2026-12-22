@@ -37,6 +37,16 @@ itself, and is not sent, as `undefined` does on the web. A `[String: String]` pa
 and labels is taken before the call returns, and only the send is later. So an action followed by
 an error is in that error's trail, and an error logged just before a crash is not lost.
 
+**`configure` also takes `minSeverity` and `rateLimitOptions`, both optional.** `RateLimitConfig` has
+the web's five settings with the web's names and defaults: `burstLimit`, `rechargeSecondsPerLog`,
+`reservedForErrors`, `duplicateLimit` and `summaryIntervalMinutes`. The names the web removes in
+2.0 are not here, and neither is `storageKey`, which is about the browser. The budget and the
+counts are of one run of the app, as they are of one tab.
+
+**Before `configure`, a step is kept and an entry is dropped,** with one line in `os.Logger`. An app
+never crashes because it logged too early. In an Xcode preview nothing is sent. An app extension
+is not supported yet.
+
 `info` and `debug` exist, with `minSeverity`. The default floor is `DEBUG` in a debug build and
 `WARNING` in a release build.
 
@@ -248,6 +258,12 @@ A `step` whose call throws adds a `state` step to the trail, `<name> failed`, be
 reaches the caller, and passes the error on unchanged. One that works adds nothing, and neither
 does a cancelled call: a `CancellationError`, a `URLError` with the code `cancelled`, which is what
 a cancelled network call throws, or `NSUserCancelledError`. The web does the same for its own.
+
+The names are the web's: `FSL.configureTraces(["load_menu": TraceLimits(warnAfter: .seconds(3), steps:
+["fetch": .seconds(1)])])`, `FSL.trace("load_menu") { t in try await t.step("fetch") { … } }`, and
+`FSL.startTrace("load_menu")` for a run that begins in one place and ends in another. `trace` and
+`step` pass on the result and the error, and run their closure where the caller runs, so a view
+model on the main actor needs nothing extra.
 
 As on the web: one warning for a slow run, nothing for one in time, and the warning spends the
 budget like any other. Limits are a `Duration`. Time is measured on a clock that a change of the
