@@ -64,7 +64,9 @@ final class ConsentTests: FSLTestCase {
         configure(.pending)
         FSL.bc.action("pay")
         FSL.warning("waiting")
+        XCTAssertEqual(client.waitingEntryCount, 1)
         FSL.setConsent(.notGranted)
+        XCTAssertEqual(client.waitingEntryCount, 0, "deleted at the no, not only left unsent")
         FSL.setConsent(.granted)
         FSL.warning("after")
         let entries = await sent()
@@ -130,6 +132,20 @@ final class ConsentTests: FSLTestCase {
         entries = await sent()
         XCTAssertEqual(entries.map(\.message), ["in flight", "queued feedback", "queued"])
         XCTAssertEqual(entries[2].labels["sentLate"], "true")
+    }
+
+    func testFeedbackWrittenWhilePendingGoesWithoutTheTrailEvenIfTheYesComesBeforeItsSend() async {
+        configure(.pending)
+        FSL.bc.action("pay")
+        outbox.hold()
+        FSL.sendFeedback("in flight")
+        FSL.sendFeedback("queued")
+        await outbox.waitUntilStarted(1)
+        FSL.setConsent(.granted)
+        outbox.release()
+        let entries = await sent()
+        XCTAssertEqual(entries.map(\.message), ["in flight", "queued"])
+        XCTAssertNil(entries[1].breadcrumbs)
     }
 
     func testTheTrailKeptWhilePendingGoesWithFeedbackSentAfterTheYes() async {

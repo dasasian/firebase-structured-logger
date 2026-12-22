@@ -29,6 +29,8 @@ struct WaitingEntries {
 
     private var entries: [(entry: Entry, bytes: Int)] = []
 
+    var count: Int { entries.count }
+
     mutating func add(_ entry: Entry, at now: Date) {
         entries.append((entry, entry.approximateBytes))
         keepWithinLimits(at: now)

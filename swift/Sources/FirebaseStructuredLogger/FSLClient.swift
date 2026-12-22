@@ -93,6 +93,10 @@ package final class FSLClient: Sendable {
         state.withLockUnchecked { apply(consent, to: &$0) }
     }
 
+    var waitingEntryCount: Int {
+        state.withLockUnchecked { $0.waiting.count }
+    }
+
     func setUser(_ userId: String, labels: FSL.Labels) {
         state.withLockUnchecked { state in
             state.userId = userId

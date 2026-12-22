@@ -58,6 +58,7 @@ final class LimitTests: FSLTestCase {
         failAfter("x", "a", "b", "c")
         failAfter("x", "d", "b", "c")
         let keys = await sent().map { $0.labels["repeatKey"] ?? "" }
+        guard keys.count == 5 else { return XCTFail("five errors on five paths are all sent in full: \(keys.count)") }
         XCTAssertEqual(Set(keys).count, 4)
         XCTAssertEqual(keys[2], keys[3])
     }
