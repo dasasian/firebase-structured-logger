@@ -1,13 +1,17 @@
+enum ServerFailure {
+    case ownError, network, decoding
+}
+
 @MainActor
-func startAsyncTrial() async {
+func startAsyncTrial(_ failure: ServerFailure, sentence: String) async {
     do {
-        try await refreshAccount()
+        print(try await refreshAccount(failure))
     } catch {
-        logError("smoke: async refresh failed", error)
+        logError(sentence, error)
     }
 }
 
 @MainActor
 func startDeepAsyncTrial() async {
-    await refreshAccountAndLogInside()
+    print(await refreshAccountAndLogInside())
 }

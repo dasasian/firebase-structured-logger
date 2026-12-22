@@ -48,6 +48,7 @@ func logError(
             ReportLocation(filePath: file, lineNumber: line, functionName: function)
         payload.jsonPayload.nativeStack = addressStack
     }
+    detail.thrownStack = thrownStackLines(of: error)
     payload.jsonPayload.error = detail
     RecordStore.shared.log(payload)
 }

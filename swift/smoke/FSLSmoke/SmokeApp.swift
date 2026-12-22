@@ -6,6 +6,8 @@ struct SmokeApp: App {
     private let reports = ReportReceiver()
 
     init() {
+        UserDefaults.standard.register(defaults: [throwHookSetting: true])
+        applyThrowHookSetting()
         reports.start()
     }
 
