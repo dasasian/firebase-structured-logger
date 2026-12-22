@@ -49,7 +49,7 @@ import {
   resetAttachmentConfig,
 } from '../src/functions/sourceMapCache.js'
 import { assert, reportResults, readLastEntry, clearLog } from './testHelpers.js'
-import { installFakeClock, uninstallFakeClock, advanceFakeTime, jsdomWindow } from './browserStubs.js'
+import { installFakeClock, uninstallFakeClock, advanceFakeTime, jsdomWindow, setOnline } from './browserStubs.js'
 import type { LogPayload } from '../src/shared/types.js'
 
 initializeApp({ projectId: 'demo-project' })
@@ -350,6 +350,23 @@ async function testCaptureEntriesTwiceBothSettleWaitForSends() {
   assert('the second capture\'s settled() waited for the send', first.entries.length === 1, JSON.stringify(first.entries))
 }
 
+/**
+ * initLogger — a second call adds no second set of connection and visibility steps. #109.
+ */
+function testInitLoggerTwiceAddsOneStepPerChange() {
+  console.log('\nTest: initLogger twice — one change of the connection is one step')
+  const config = { appId: 'cfg-test', releaseId: 'r1', logFunction: async () => {} }
+  initClientLogger(config)
+  initClientLogger(config)
+  clearBreadcrumbs()
+
+  setOnline(false)
+  setOnline(true)
+  const names = getLastBreadcrumbs(50).map((crumb) => crumb.name)
+  assert('each change is one step', names.join(',') === 'connection_lost,connection_back', names.join(','))
+  clearBreadcrumbs()
+}
+
 async function run() {
   testConfigureRateLimiterTwice()
   testWaitingListLimitsSetTwice()
@@ -364,6 +381,7 @@ async function run() {
   testEnableActionsTwiceRecordsOneCrumbPerClick()
   await testCaptureEntriesTwiceGivesIndependentCaptures()
   await testCaptureEntriesTwiceBothSettleWaitForSends()
+  testInitLoggerTwiceAddsOneStepPerChange()
   fs.rmSync(LOG_DIR, { recursive: true, force: true })
   reportResults()
 }

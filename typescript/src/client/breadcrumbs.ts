@@ -1,4 +1,4 @@
-import type { BreadcrumbEntry, NavigationLabels } from '../shared/types'
+import type { BaseLabels, BreadcrumbEntry, NavigationLabels } from '../shared/types'
 import { warnDeprecated } from '../shared/deprecate'
 
 /**
@@ -123,6 +123,24 @@ export function getActiveView(): string | undefined {
  */
 export function getActiveScreen(): string | undefined {
   return currentRoute?.screen ?? currentScreen
+}
+
+/**
+ * The labels that say where the user is now, each with the value an entry written at this
+ * moment would get. For a feedback form that is a page of its own: take them when the user
+ * asks for the form, before that page is shown, and give them to
+ * `sendFeedback(text, { labels })`. Every key is in the result; one with no value holds
+ * `undefined`, so it replaces the form page's value too. Works before `initLogger()` and
+ * outside a browser.
+ */
+export function currentPlaceLabels(): { [Label in 'screen' | 'view' | 'route' | 'path' | 'routeSource']: BaseLabels[Label] } {
+  return {
+    screen: getActiveScreen(),
+    view: getActiveView(),
+    route: currentRoute?.route,
+    path: currentRoute?.path,
+    routeSource: currentRoute?.routeSource,
+  }
 }
 
 /**

@@ -66,6 +66,7 @@ The receiving end is `createClientLogFunction` or `createHttpLogHandler` from `@
 ### Gives
 - A trail of the last 50 steps (at most 5 minutes old), attached to every error and every piece of feedback. Held in memory only.
 - `bc.action`, `bc.state`, `bc.handledError`.
+- Four `state` breadcrumbs with no code, from `initLogger` on: `connection_lost` and `connection_back` (the browser's `offline` and `online` events), `app_background` and `app_foreground` (the tab hidden or shown). Only a change is a step, and a step never sends an entry. `online` means the device has a network, not that the internet can be reached.
 - An `error` breadcrumb, named with the entry's `errorType`, for every error that reaches the client logger, from `logger.error(`, the global handler, `handleReactError`, `handleVueError` and the router adapters. No data. It is added whether the rate limiter sends the error, counts it as a duplicate or refuses it, and not again while the newest breadcrumb is an `error` with the same name.
 
 ### Fits when
@@ -89,6 +90,7 @@ bc.handledError('draft_save_failed', { attempt: 1 })
 - `bc.action(` in the handler of an element that also has `data-fsl-action` → the mark records an `action` breadcrumb before the handler runs and the call records another, so one click leaves two breadcrumbs, with the same name or not → keep one: delete the call, or take the mark off and keep the call when it carries data.
 - `bc.action('x', { email, token, card })` → breadcrumb `data` is written to the logs verbatim → record the step, not the data.
 - `bc.nav(` anywhere → deprecated, removed in 2.0; ignored when navigation is on → `enableNavigation()`, or `navigatedTo()` without URL routing.
+- `bc.state(` or `bc.action(` in an `offline`, `online` or `visibilitychange` listener to record the connection or the tab being hidden → `initLogger` already records these steps, so the trail shows each twice → delete the breadcrumb call.
 
 ## Navigation
 
@@ -360,22 +362,31 @@ configureAttachments({ bucket: 'my-app-user-content', prefix: 'evidence' })
 - `sendFeedback(text, options)` writes a `NOTICE` entry with the breadcrumb trail, which shows the errors that reached the logger before it as `error` breadcrumbs, `screen`, `userId`, `releaseId`, `platform`, `browser`, and optional attachments and labels. Marked `labels.feedback="true"`.
 - Feedback that could not be sent waits in the browser with its attachments and is sent later. An attachment the browser could not keep is named in `labels.attachmentsFailed`.
 - No UI, returns nothing, exempt from the rate limiter and the severity floor, not sent to Error Reporting.
+- `currentPlaceLabels()` returns `screen`, `route`, `path`, `routeSource` and `view` as they are now, for a form that is a page of its own. Passed in `labels`, they replace the form page's; one with no value is `undefined` and replaces too.
 
 ### Fits when
 - A "report a problem", "send feedback" or "contact support" form or button.
 - A `mailto:` link or a third-party widget used for bug reports.
+- A feedback form that is a route or screen of its own: `/feedback`, `/support`, `FeedbackPage`, `navigatedTo('Feedback')`.
 
 ### Add
 ```ts
-import { sendFeedback } from '@dasasian/firebase-structured-logger/client'
+import { sendFeedback, currentPlaceLabels } from '@dasasian/firebase-structured-logger/client'
 
 sendFeedback(text, { attachments: { screenshot }, labels: { orderId } })
+
+// A form that is a page of its own: in the control that opens it, before the page changes.
+const openedFrom = currentPlaceLabels()
+// On send, on the form page.
+sendFeedback(text, { labels: { ...openedFrom, orderId } })
 ```
 
 ### Mistakes
 - `logger.error(` or `logger.info(` used for what a person typed → feedback needs its own severity and exemptions → `sendFeedback(`.
 - UI that waits for a reference id from `sendFeedback` → it returns nothing → show a thank-you and pass the app's own id as a label if correlation is needed.
 - An alert on `labels.feedback` expecting it to fire at `WARNING` → feedback is `NOTICE`, below `WARNING` → query it by label.
+- `sendFeedback(` on a feedback page with no place labels → the entry gets the screen of the moment it is sent, so every report says the form's page → call `currentPlaceLabels()` in the control that opens the form, keep the result, and pass it in `labels`.
+- `currentPlaceLabels()` called by the form page itself, on mount or on send → the page has already changed, so it returns the form's own place → call it before the app shows the form.
 
 ## Timing traces
 

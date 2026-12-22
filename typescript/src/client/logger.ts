@@ -8,9 +8,8 @@ import {
   MAX_BREADCRUMBS,
   setCurrentScreen,
   clearBreadcrumbs,
-  getCurrentRoute,
   getActiveScreen,
-  getActiveView,
+  currentPlaceLabels,
   getActionNamesSinceLastNav,
 } from './breadcrumbs'
 import {
@@ -309,16 +308,10 @@ export class Logger<
   ): Promise<void> {
     if (!isFeedback && this.isBelowFloor(severity)) return
 
-    const nav = getCurrentRoute()
-
     const allLabels: LogPayload['labels'] = {
       appId: this.config.appId,
       releaseId: this.config.releaseId,
-      screen: getActiveScreen(),
-      view: getActiveView(),
-      route: nav?.route,
-      path: nav?.path,
-      routeSource: nav?.routeSource,
+      ...currentPlaceLabels(),
       userId: this.userId,
       platform: PLATFORM,
       browser: BROWSER,
@@ -518,6 +511,13 @@ function sendWhatIsWaitingOnceInitHasFinished(): void {
   }
 }
 
+/**
+ * Sets up the session's one client logger. A later call replaces its config.
+ *
+ * From the first call on, a change of the connection or of the tab's visibility adds a `state`
+ * breadcrumb: `connection_lost`, `connection_back`, `app_background` or `app_foreground`. It
+ * goes with the next entry and never sends one.
+ */
 export function initLogger<
   AppLabels extends Record<string, string | undefined> = Record<string, string | undefined>,
 >(config: InitLoggerConfig<AppLabels>): Logger<AppLabels> {
@@ -552,8 +552,37 @@ export function getClientLogger<
   return instance as Logger<AppLabels>
 }
 
+type ConnectionStep = 'connection_lost' | 'connection_back'
+type VisibilityStep = 'app_background' | 'app_foreground'
+
+const lastKnownState: { connection?: ConnectionStep; visibility?: VisibilityStep } = {}
+
+function addStateBreadcrumbOnChange<Kind extends keyof typeof lastKnownState>(
+  kind: Kind,
+  step: NonNullable<(typeof lastKnownState)[Kind]>,
+): void {
+  if (lastKnownState[kind] === step) return
+  lastKnownState[kind] = step
+  if (instance) addBreadcrumb('state', step)
+}
+
+function visibilityStep(): VisibilityStep {
+  return document.visibilityState === 'hidden' ? 'app_background' : 'app_foreground'
+}
+
+/**
+ * For `resetSession()` in `/testing`: the next connection or visibility event counts as a
+ * change, whatever the last one was. Not exported from any entry point.
+ */
+export function forgetLastKnownConnectionAndVisibility(): void {
+  delete lastKnownState.connection
+  delete lastKnownState.visibility
+}
+
 if (typeof document !== 'undefined') {
+  lastKnownState.visibility = visibilityStep()
   document.addEventListener('visibilitychange', () => {
+    addStateBreadcrumbOnChange('visibility', visibilityStep())
     if (document.visibilityState !== 'hidden') return
     flushDueSummaries(true)
     instance?.['sendWaiting']()
@@ -561,6 +590,10 @@ if (typeof document !== 'undefined') {
 }
 
 if (typeof window !== 'undefined') {
+  lastKnownState.connection = typeof navigator !== 'undefined' && navigator.onLine === false ? 'connection_lost' : 'connection_back'
+  window.addEventListener?.('offline', () => addStateBreadcrumbOnChange('connection', 'connection_lost'))
+  window.addEventListener?.('online', () => addStateBreadcrumbOnChange('connection', 'connection_back'))
+
   const interval = setInterval(() => {
     flushDueSummaries()
     instance?.['sendWaiting']()

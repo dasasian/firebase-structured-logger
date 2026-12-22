@@ -476,7 +476,7 @@ async function testHiddenRunStillNotesAFailedStep() {
   setVisibility('visible')
   t.end()
 
-  assert('the breadcrumb is there', trailAtCatch.join() === 'call failed', JSON.stringify(trailAtCatch))
+  assert('the breadcrumb is there', trailAtCatch.join() === 'app_background,call failed', JSON.stringify(trailAtCatch))
 }
 
 async function testFailureAroundTheEndOfATrace() {

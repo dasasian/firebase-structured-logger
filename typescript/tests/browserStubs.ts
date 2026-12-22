@@ -268,6 +268,16 @@ export function setVisibility(state: 'visible' | 'hidden'): void {
   win.document.dispatchEvent(new win.Event('visibilitychange'))
 }
 
+/**
+ * The browser losing or finding a network: sets `navigator.onLine` and dispatches `offline` or
+ * `online`. The `navigator` a module under test reads is Node's own, which has no setter on
+ * `globalThis` for the loop above to replace, so the value goes there.
+ */
+export function setOnline(online: boolean): void {
+  Object.defineProperty(navigator, 'onLine', { value: online, configurable: true })
+  win.dispatchEvent(new win.Event(online ? 'online' : 'offline'))
+}
+
 const registeredTypes = new Map<string, number>()
 const realAddEventListener = win.addEventListener.bind(win)
 win.addEventListener = ((type: string, ...rest: unknown[]) => {
