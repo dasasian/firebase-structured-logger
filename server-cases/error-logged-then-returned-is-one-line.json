@@ -32,6 +32,7 @@
       "severity": "ERROR",
       "message": "Card reader gone",
       "labels": {
+        "appId": "example-app",
         "functionName": "orders",
         "userId": "u1",
         "errorType": "PaymentError",

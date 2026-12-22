@@ -53,6 +53,7 @@
       "severity": "WARNING",
       "message": "One",
       "labels": {
+        "appId": "example-app",
         "functionName": "orders",
         "userId": "u1"
       }
@@ -61,6 +62,7 @@
       "severity": "WARNING",
       "message": "Two",
       "labels": {
+        "appId": "example-app",
         "functionName": "stock",
         "userId": "u2"
       }
@@ -68,12 +70,13 @@
     {
       "severity": "WARNING",
       "message": "Three",
-      "labels": {}
+      "labels": {"appId": "example-app"}
     },
     {
       "severity": "WARNING",
       "message": "Four",
       "labels": {
+        "appId": "example-app",
         "functionName": "orders",
         "userId": "u1"
       }
@@ -81,7 +84,7 @@
     {
       "severity": "WARNING",
       "message": "Five",
-      "labels": {}
+      "labels": {"appId": "example-app"}
     }
   ]
 }

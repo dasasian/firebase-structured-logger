@@ -1,0 +1,12 @@
+{
+  "promise": "A DEBUG line is written when the app lowers the floor to DEBUG.",
+  "setup": {"appId": "example-app", "minSeverity": "DEBUG"},
+  "steps": [
+    {"do": "request", "as": "a", "functionName": "orders", "userId": "u1"},
+    {"do": "debug", "in": "a", "message": "Cart read", "context": {"items": 2}},
+    {"do": "returns", "in": "a"}
+  ],
+  "lines": [
+    {"severity": "DEBUG", "message": "Cart read", "labels": {"appId": "example-app", "functionName": "orders", "userId": "u1"}, "context": {"items": 2}}
+  ]
+}

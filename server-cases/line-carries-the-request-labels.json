@@ -36,6 +36,7 @@
       "severity": "INFO",
       "message": "Order placed",
       "labels": {
+        "appId": "example-app",
         "functionName": "orders",
         "userId": "u1",
         "storeId": "s1",

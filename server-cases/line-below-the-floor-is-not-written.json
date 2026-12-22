@@ -30,6 +30,7 @@
       "severity": "WARNING",
       "message": "Stock is low",
       "labels": {
+        "appId": "example-app",
         "functionName": "orders",
         "userId": "u1"
       }

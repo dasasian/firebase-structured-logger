@@ -5,22 +5,23 @@
  * Run: npx tsx tests/serverCases.ts
  */
 
+import { AsyncLocalStorage } from 'async_hooks'
 import fs from 'fs'
 import path from 'path'
 import { isDeepStrictEqual } from 'util'
 import { HttpsError, type CallableRequest, type FunctionsErrorCode } from 'firebase-functions/v2/https'
-import { initLogger, withLogging, logError, logInfo, logWarn } from '../src/functions/index.js'
+import { initLogger, withLogging, logError, logInfo, logWarn, logDebug } from '../src/functions/index.js'
 import { runWithTrace, traceIdFromHeaders } from '../src/functions/traceContext.js'
 import type { LogSeverity } from '../src/shared/types.js'
 import { assert, reportResults } from './testHelpers.js'
 
 type Labels = Record<string, string>
 type Text = string | { repeat: string; times: number; then?: string }
-interface RequestStep { do: 'request'; as: string; functionName: string; userId?: string; labels?: Labels; headers?: Labels }
+interface RequestStep { do: 'request'; as: string; in?: string; functionName: string; userId?: string; labels?: Labels; headers?: Labels }
 type HandlerStep =
-  | { do: 'info' | 'warning'; in?: string; message: Text; labels?: Labels; context?: Record<string, unknown> }
+  | { do: 'debug' | 'info' | 'warning'; in?: string; message: Text; labels?: Labels; context?: Record<string, unknown> }
   | { do: 'error'; in?: string; type: string; message: Text; cause?: string; labels?: Labels; context?: Record<string, unknown> }
-  | { do: 'returns' | 'failsWithLoggedError'; in: string }
+  | { do: 'returns' | 'failsWithLoggedError' | 'failsWithInnerError'; in: string }
   | { do: 'refuses'; in: string; code: FunctionsErrorCode; status: number; message: string }
   | { do: 'fails'; in: string; type: string; message: string }
 
@@ -29,7 +30,7 @@ interface ExpectedLine {
   message: Text
   labels: Labels
   context?: Record<string, unknown>
-  error?: { message: string; cause?: string }
+  error?: { message: Text; cause?: string }
   trace?: string
   reportedAs?: { service: string; version?: string }
 }
@@ -43,6 +44,8 @@ interface ServerCase {
 
 interface OpenRequest {
   play(step: HandlerStep): Promise<void>
+  openInside(request: RequestStep): OpenRequest
+  endedWith(): Error | undefined
   outcome: Promise<unknown>
 }
 
@@ -55,7 +58,8 @@ const SETUP_FIELDS = ['appId', 'minSeverity', 'project']
 const EXPECTED_FIELDS = ['severity', 'message', 'labels', 'context', 'error', 'trace', 'reportedAs']
 const WRITTEN_FIELDS = ['severity', 'message', LABELS, TRACE, 'stack_trace', 'serviceContext', 'error', 'context']
 const STEP_FIELDS: Record<string, string[]> = {
-  request: ['as', 'functionName', 'userId', 'labels', 'headers'],
+  request: ['as', 'in', 'functionName', 'userId', 'labels', 'headers'],
+  debug: ['in', 'message', 'labels', 'context'],
   info: ['in', 'message', 'labels', 'context'],
   warning: ['in', 'message', 'labels', 'context'],
   error: ['in', 'type', 'message', 'cause', 'labels', 'context'],
@@ -63,8 +67,9 @@ const STEP_FIELDS: Record<string, string[]> = {
   refuses: ['in', 'code', 'status', 'message'],
   fails: ['in', 'type', 'message'],
   failsWithLoggedError: ['in'],
+  failsWithInnerError: ['in'],
 }
-const ENDS_A_REQUEST = ['returns', 'refuses', 'fails', 'failsWithLoggedError']
+const ENDS_A_REQUEST = ['returns', 'refuses', 'fails', 'failsWithLoggedError', 'failsWithInnerError']
 
 if (process.env.FUNCTIONS_EMULATOR === 'true') {
   console.error('Run without FUNCTIONS_EMULATOR: the emulator prints lines in another form')
@@ -82,16 +87,19 @@ function refuseUnknownFields(found: object, known: string[], where: string): voi
 function checkCase(found: ServerCase): void {
   refuseUnknownFields(found, CASE_FIELDS, 'the case')
   refuseUnknownFields(found.setup, SETUP_FIELDS, 'setup')
-  const open = new Set<string>()
+  const open = new Map<string, string | undefined>()
   for (const step of found.steps) {
     const fields = STEP_FIELDS[step.do]
     if (!fields) throw new Error(`unknown step ${step.do}`)
     refuseUnknownFields(step, ['do', ...fields], step.do)
-    if (step.do === 'request') open.add(step.as)
-    else if (step.in !== undefined && !open.has(step.in)) throw new Error(`${step.do} is in the request ${step.in}, which is not open`)
-    if (ENDS_A_REQUEST.includes(step.do)) open.delete((step as { in: string }).in)
+    if (step.in !== undefined && !open.has(step.in)) throw new Error(`${step.do} is in the request ${step.in}, which is not open`)
+    if (step.do === 'request') open.set(step.as, step.in)
+    if (!ENDS_A_REQUEST.includes(step.do)) continue
+    const ending = (step as { in: string }).in
+    if ([...open.values()].includes(ending)) throw new Error(`the request ${ending} ends while one inside it is open`)
+    open.delete(ending)
   }
-  if (open.size > 0) throw new Error(`the request ${[...open].join(', ')} never ends`)
+  if (open.size > 0) throw new Error(`the request ${[...open.keys()].join(', ')} never ends`)
   for (const line of found.lines) refuseUnknownFields(line, EXPECTED_FIELDS, 'a line')
 }
 
@@ -102,6 +110,7 @@ function errorOfType(type: string, message: string, cause?: string): Error {
 }
 
 function log(step: HandlerStep): Error | undefined {
+  if (step.do === 'debug') logDebug(textOf(step.message), step.labels, step.context)
   if (step.do === 'info') logInfo(textOf(step.message), step.labels, step.context)
   if (step.do === 'warning') logWarn(textOf(step.message), step.labels, step.context)
   if (step.do !== 'error') return undefined
@@ -110,8 +119,9 @@ function log(step: HandlerStep): Error | undefined {
   return error
 }
 
-function errorThatEnds(step: HandlerStep, lastLogged: Error | undefined): Error | undefined {
+function errorThatEnds(step: HandlerStep, lastLogged: Error | undefined, inner: Error | undefined): Error | undefined {
   if (step.do === 'failsWithLoggedError') return lastLogged
+  if (step.do === 'failsWithInnerError') return inner
   if (step.do === 'fails') return errorOfType(step.type, step.message)
   if (step.do !== 'refuses') return undefined
   const refusal = new HttpsError(step.code, step.message)
@@ -123,16 +133,19 @@ function openRequest(request: RequestStep): OpenRequest {
   let giveNext: (step: HandlerStep) => void = () => {}
   let nextStep = new Promise<HandlerStep>((resolve) => (giveNext = resolve))
   let thrown: Error | undefined
+  let lastInside: OpenRequest | undefined
+  let openInside: (inner: RequestStep) => OpenRequest
 
   const handler = withLogging(
     { functionName: request.functionName, labels: request.labels },
     async () => {
       let lastLogged: Error | undefined
+      openInside = AsyncLocalStorage.bind((inner: RequestStep) => (lastInside = openRequest(inner)))
       for (;;) {
         const step = await nextStep
         nextStep = new Promise((resolve) => (giveNext = resolve))
         if (ENDS_A_REQUEST.includes(step.do)) {
-          thrown = errorThatEnds(step, lastLogged)
+          thrown = errorThatEnds(step, lastLogged, lastInside?.endedWith())
           if (thrown) throw thrown
           return
         }
@@ -148,6 +161,8 @@ function openRequest(request: RequestStep): OpenRequest {
   outcome.catch(() => {})
   return {
     outcome,
+    openInside: (inner) => openInside(inner),
+    endedWith: () => thrown,
     async play(step) {
       giveNext(step)
       await new Promise((resolve) => setImmediate(resolve))
@@ -171,7 +186,7 @@ async function writtenWhile(run: () => Promise<void>): Promise<string[]> {
 async function play(found: ServerCase): Promise<void> {
   const requests = new Map<string, OpenRequest>()
   for (const step of found.steps) {
-    if (step.do === 'request') requests.set(step.as, openRequest(step))
+    if (step.do === 'request') requests.set(step.as, step.in === undefined ? openRequest(step) : requests.get(step.in)!.openInside(step))
     else if (step.in === undefined) log(step)
     else await requests.get(step.in)!.play(step)
   }
@@ -179,7 +194,8 @@ async function play(found: ServerCase): Promise<void> {
 }
 
 function comparable(expected: ExpectedLine): Record<string, unknown> {
-  return { ...expected, message: textOf(expected.message) }
+  const { error } = expected
+  return { ...expected, message: textOf(expected.message), ...(error ? { error: { ...error, message: textOf(error.message) } } : {}) }
 }
 
 function asExpectedLine(written: Record<string, unknown>, expected: ExpectedLine | undefined): Record<string, unknown> {
@@ -222,7 +238,7 @@ function compare(found: ServerCase, raw: string[]): void {
   const written = lines.map((line, i) => asExpectedLine(line, found.lines[i]))
   const expected = found.lines.map(comparable)
   if (!isDeepStrictEqual(written, expected)) {
-    throw new Error(`\n    written:  ${JSON.stringify(written).slice(0, 1500)}\n    expected: ${JSON.stringify(expected).slice(0, 1500)}`)
+    throw new Error(`\n    written:  ${JSON.stringify(written).replace(/x{20,}/g, (run) => `x*${run.length}`).slice(0, 1500)}\n    expected: ${JSON.stringify(expected).replace(/x{20,}/g, (run) => `x*${run.length}`).slice(0, 1500)}`)
   }
 }
 

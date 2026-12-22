@@ -1,0 +1,19 @@
+{
+  "promise": "A call inside a call has its own labels in place of the outer ones, and an error that ends both is written once.",
+  "setup": {"appId": "example-app"},
+  "steps": [
+    {"do": "request", "as": "a", "functionName": "orders", "userId": "u1", "labels": {"storeId": "s1"}},
+    {"do": "warning", "in": "a", "message": "Before"},
+    {"do": "request", "as": "b", "in": "a", "functionName": "stock", "userId": "u1"},
+    {"do": "warning", "in": "b", "message": "Inside"},
+    {"do": "fails", "in": "b", "type": "StockError", "message": "No stock"},
+    {"do": "warning", "in": "a", "message": "After"},
+    {"do": "failsWithInnerError", "in": "a"}
+  ],
+  "lines": [
+    {"severity": "WARNING", "message": "Before", "labels": {"appId": "example-app", "functionName": "orders", "userId": "u1", "storeId": "s1"}},
+    {"severity": "WARNING", "message": "Inside", "labels": {"appId": "example-app", "functionName": "stock", "userId": "u1"}},
+    {"severity": "ERROR", "message": "No stock", "labels": {"appId": "example-app", "functionName": "stock", "userId": "u1", "errorType": "StockError"}, "error": {"message": "No stock"}, "reportedAs": {"service": "example-app"}},
+    {"severity": "WARNING", "message": "After", "labels": {"appId": "example-app", "functionName": "orders", "userId": "u1", "storeId": "s1"}}
+  ]
+}

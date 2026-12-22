@@ -23,6 +23,7 @@
       "severity": "WARNING",
       "message": "Only a manager can do this",
       "labels": {
+        "appId": "example-app",
         "functionName": "orders",
         "userId": "u1"
       },

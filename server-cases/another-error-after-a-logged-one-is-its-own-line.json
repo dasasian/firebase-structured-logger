@@ -28,6 +28,7 @@
       "severity": "ERROR",
       "message": "Card reader gone",
       "labels": {
+        "appId": "example-app",
         "functionName": "orders",
         "userId": "u1",
         "errorType": "PaymentError"
@@ -43,6 +44,7 @@
       "severity": "ERROR",
       "message": "No stock",
       "labels": {
+        "appId": "example-app",
         "functionName": "orders",
         "userId": "u1",
         "errorType": "StockError"

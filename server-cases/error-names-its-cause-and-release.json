@@ -30,6 +30,7 @@
       "severity": "ERROR",
       "message": "Not paid",
       "labels": {
+        "appId": "example-app",
         "functionName": "orders",
         "userId": "u1",
         "releaseId": "1.2.0",

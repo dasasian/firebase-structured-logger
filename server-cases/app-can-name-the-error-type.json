@@ -1,0 +1,13 @@
+{
+  "promise": "An app names the errorType of an error it logs, and a refused call has one without the app naming it.",
+  "setup": {"appId": "example-app"},
+  "steps": [
+    {"do": "request", "as": "a", "functionName": "orders", "userId": "u1"},
+    {"do": "error", "in": "a", "type": "PaymentError", "message": "Card declined", "labels": {"errorType": "CardDeclined"}},
+    {"do": "refuses", "in": "a", "code": "not-found", "status": 404, "message": "No such order"}
+  ],
+  "lines": [
+    {"severity": "ERROR", "message": "Card declined", "labels": {"appId": "example-app", "functionName": "orders", "userId": "u1", "errorType": "CardDeclined"}, "error": {"message": "Card declined"}, "reportedAs": {"service": "example-app"}},
+    {"severity": "WARNING", "message": "No such order", "labels": {"appId": "example-app", "functionName": "orders", "userId": "u1"}, "context": {"code": "not-found", "status": 404}}
+  ]
+}

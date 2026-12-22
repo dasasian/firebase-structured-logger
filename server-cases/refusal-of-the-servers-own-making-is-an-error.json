@@ -23,6 +23,7 @@
       "severity": "ERROR",
       "message": "Could not save",
       "labels": {
+        "appId": "example-app",
         "functionName": "orders",
         "userId": "u1"
       },

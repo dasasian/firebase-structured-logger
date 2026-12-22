@@ -1,0 +1,10 @@
+{
+  "promise": "An error logged outside every request is reported under the app's name, with its type and no request labels.",
+  "setup": {"appId": "example-app"},
+  "steps": [
+    {"do": "error", "type": "StockError", "message": "Count job stopped"}
+  ],
+  "lines": [
+    {"severity": "ERROR", "message": "Count job stopped", "labels": {"appId": "example-app", "errorType": "StockError"}, "error": {"message": "Count job stopped"}, "reportedAs": {"service": "example-app"}}
+  ]
+}

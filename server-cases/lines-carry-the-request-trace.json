@@ -66,6 +66,7 @@
       "severity": "WARNING",
       "message": "Both",
       "labels": {
+        "appId": "example-app",
         "functionName": "orders",
         "userId": "u1"
       },
@@ -75,6 +76,7 @@
       "severity": "WARNING",
       "message": "Standard",
       "labels": {
+        "appId": "example-app",
         "functionName": "orders",
         "userId": "u1"
       },
@@ -84,6 +86,7 @@
       "severity": "WARNING",
       "message": "Broken",
       "labels": {
+        "appId": "example-app",
         "functionName": "orders",
         "userId": "u1"
       }

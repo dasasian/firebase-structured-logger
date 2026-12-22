@@ -1,0 +1,12 @@
+{
+  "promise": "An error too long for Cloud Run is shortened and loses its context, and is still reported with its type and a stack.",
+  "setup": {"appId": "example-app"},
+  "steps": [
+    {"do": "request", "as": "a", "functionName": "orders", "userId": "u1"},
+    {"do": "error", "in": "a", "type": "PaymentError", "message": {"repeat": "x", "times": 120000}, "context": {"tries": 3}},
+    {"do": "returns", "in": "a"}
+  ],
+  "lines": [
+    {"severity": "ERROR", "message": {"repeat": "x", "times": 8189, "then": "…"}, "labels": {"appId": "example-app", "functionName": "orders", "userId": "u1", "errorType": "PaymentError", "truncated": "true"}, "error": {"message": {"repeat": "x", "times": 8189, "then": "…"}}, "reportedAs": {"service": "example-app"}}
+  ]
+}

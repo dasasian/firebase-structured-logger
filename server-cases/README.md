@@ -39,15 +39,17 @@ step happens in. Without `in`, it happens outside every request.
 
 | `do` | Fields | What happens |
 |---|---|---|
-| `request` | `as`, `functionName`, `userId?`, `labels?`, `headers?` | A call arrives and its handler starts. |
-| `info`, `warning` | `in?`, `message`, `labels?`, `context?` | The app logs a line. |
+| `request` | `as`, `in?`, `functionName`, `userId?`, `labels?`, `headers?` | A call arrives and its handler starts. With `in`, the handler of that request makes the call. |
+| `debug`, `info`, `warning` | `in?`, `message`, `labels?`, `context?` | The app logs a line. |
 | `error` | `in?`, `type`, `message`, `cause?`, `labels?`, `context?` | The app logs an error of this type. |
 | `returns` | `in` | The handler ends well. |
 | `refuses` | `in`, `code`, `status`, `message` | The handler ends with the platform's error for a refused call. |
 | `fails` | `in`, `type`, `message` | The handler ends with an error of this type. |
 | `failsWithLoggedError` | `in` | The handler ends with the error it logged last. |
+| `failsWithInnerError` | `in` | The handler ends with the error that ended the last request made inside it. |
 
-An error that ends a handler must reach the caller unchanged. Every request must end.
+An error that ends a handler must reach the caller unchanged. Every request must end, one made inside
+another before that one.
 
 A message can be `{"repeat": "x", "times": 9, "then": "…"}` in place of a text.
 
