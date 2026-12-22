@@ -27,7 +27,8 @@ const LOG_DIR = './test-configuretwice-output'
 import { initializeApp } from 'firebase-admin/app'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createMemoryRouter as createMemoryRouter6 } from 'react-router-6'
-import { configureRateLimiter, allow, resetRateLimiter } from '../src/client/rateLimiter.js'
+import { configureRateLimiter, allow, resetRateLimiter, clearPendingSummaries } from '../src/client/rateLimiter.js'
+import { keepWaiting, readWaitingEntries } from '../src/client/waitingEntries.js'
 import { enableNavigation } from '../src/client/navigation.js'
 import { enableVueRouterNavigation } from '../src/client/navigation/vue-router.js'
 import { enableReactRouterNavigation } from '../src/client/navigation/react-router.js'
@@ -73,6 +74,24 @@ function testConfigureRateLimiterTwice() {
   // This is process-wide by design: one browser session, one budget. It is not
   // per-Logger, which is why Logger is not exported as a constructible class.
   assert('rate-limit config is session-scoped, not per-instance', true)
+}
+
+function testWaitingListLimitsSetTwice() {
+  console.log('\nTest: the waiting list limits — a second call replaces the field it names and keeps the other')
+  resetRateLimiter()
+  clearPendingSummaries()
+  configureRateLimiter({ maxPendingSummaries: 1, summaryMaxAgeDays: 1 })
+  configureRateLimiter({ maxPendingSummaries: 2 })
+
+  const now = Date.now()
+  const payload: LogPayload = { message: 'm', severity: 'INFO', labels: { appId: 'cfg-test' } }
+  keepWaiting({ id: 'old', writtenAt: now - 2 * 24 * 60 * 60 * 1000, payload })
+  assert('the untouched age survived', readWaitingEntries().length === 0, JSON.stringify(readWaitingEntries()))
+  for (const id of ['a', 'b', 'c']) keepWaiting({ id, writtenAt: now, payload })
+  assert('the newer count is in force', readWaitingEntries().length === 2, String(readWaitingEntries().length))
+
+  configureRateLimiter({ maxPendingSummaries: 50, summaryMaxAgeDays: 7 })
+  clearPendingSummaries()
 }
 
 function testConfigureSourceMapBucketTwice() {
@@ -333,6 +352,7 @@ async function testCaptureEntriesTwiceBothSettleWaitForSends() {
 
 async function run() {
   testConfigureRateLimiterTwice()
+  testWaitingListLimitsSetTwice()
   testConfigureSourceMapBucketTwice()
   testConfigureAttachmentsTwice()
   testEnableNavigationTwice()

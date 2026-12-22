@@ -2,6 +2,7 @@ import type { LogPayload } from './shared/types'
 import { setSendWatcher } from './client/logger'
 import { resetBreadcrumbSession } from './client/breadcrumbs'
 import { resetRateLimiter, clearPendingSummaries } from './client/rateLimiter'
+import { clearWaitingEntries } from './client/waitingEntries'
 
 export interface Capture {
   /** Pass this as `initLogger({ logFunction })`. */
@@ -45,11 +46,12 @@ export function captureEntries(): Capture {
 
 /**
  * Clears the breadcrumb trail, the current page, the rate-limit budget, duplicate
- * counts and pending repeat summaries. Leaves configuration — `enableNavigation()`/a
+ * counts, and every entry waiting to be sent with its attachments. Leaves configuration — `enableNavigation()`/a
  * router adapter, `enableViews()`'s reader — in place.
  */
 export function resetSession(): void {
   resetBreadcrumbSession()
   resetRateLimiter()
   clearPendingSummaries()
+  clearWaitingEntries()
 }

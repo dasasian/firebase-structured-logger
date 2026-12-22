@@ -11,6 +11,7 @@ Each section below has the same four headings: Gives, Fits when, Add, Mistakes. 
 - Errors React or Vue catch, which never reach `window`: `onCaughtError: handleReactError` on `createRoot` and `app.config.errorHandler = handleVueError`, each logged once as an `ERROR`.
 - Labels on every entry: `appId`, `releaseId`, `screen`, `platform`, `browser`, `errorType`, `userId` (after `setUser`), the last 50 breadcrumbs.
 - Rate limits: 50-log burst per tab, 3 full copies of a repeated error, then a counted summary.
+- An entry that could not be sent (offline, a closed tab, a `logFunction` that rejects) waits in the browser and is sent later, in this visit or the next, with its own time, labels and breadcrumbs, marked `labels.sentLate="true"`. At most 50 entries, 1 MB, 7 days. `labels.clientEntryId` is the same on every attempt.
 
 ### Fits when
 - The app imports from `firebase/functions` or has a `fetch` to its own backend, and has no `initLogger(` call.
@@ -26,7 +27,8 @@ export const logger = initLogger({
   appId: 'my-app',
   releaseId: import.meta.env.VITE_RELEASE_ID ?? 'dev',
   logFunction: async (payload) => {
-    await fetch('/log', { method: 'POST', body: JSON.stringify(payload) })
+    const response = await fetch('/log', { method: 'POST', body: JSON.stringify(payload) })
+    if (!response.ok) throw new Error(`log refused: ${response.status}`)
   },
 })
 
@@ -53,6 +55,9 @@ The receiving end is `createClientLogFunction` or `createHttpLogHandler` from `@
 - `sessionLimit:` in `rateLimitOptions` → deprecated, removed in 2.0 → `burstLimit`.
 - `refillPerMinute:` in `rateLimitOptions` → deprecated, removed in 2.0 → `rechargeSecondsPerLog` (`60 / refillPerMinute`).
 - `errorReserve:` in `rateLimitOptions` → deprecated, removed in 2.0 → `reservedForErrors`, a count rather than a share (`Math.round(errorReserve * burstLimit)`).
+- `summaryMaxAgeDays:` in `rateLimitOptions` → deprecated, removed in 2.0 → remove the option; a waiting entry is deleted after 7 days.
+- `maxPendingSummaries:` in `rateLimitOptions` → deprecated, removed in 2.0 → remove the option; 50 entries and 1 MB wait at most.
+- A `logFunction` that resolves when the server refused the entry, such as a `fetch` with no check of `response.ok` → the entry counts as sent and is not tried again → throw when the response is not ok.
 - `triggerTestLog(` → deprecated, removed in 2.0 → `sendTestLog`.
 - No call to `sendTestLog` ever made → nothing proves the round trip → wire `sendTestLog()` to a dev-only button and look for `labels.errorType="fsl-verify"`.
 
@@ -256,7 +261,8 @@ const logger = initLogger<MyAppLabels>({
   appId: 'my-app',
   releaseId: import.meta.env.VITE_RELEASE_ID ?? 'dev',
   logFunction: async (payload) => {
-    await fetch('/log', { method: 'POST', body: JSON.stringify(payload) })
+    const response = await fetch('/log', { method: 'POST', body: JSON.stringify(payload) })
+    if (!response.ok) throw new Error(`log refused: ${response.status}`)
   },
 })
 
@@ -292,7 +298,8 @@ initLogger({
   appId: 'my-app',
   releaseId: import.meta.env.VITE_RELEASE_ID ?? 'dev',
   logFunction: async (payload) => {
-    await fetch('/log', { method: 'POST', body: JSON.stringify(payload) })
+    const response = await fetch('/log', { method: 'POST', body: JSON.stringify(payload) })
+    if (!response.ok) throw new Error(`log refused: ${response.status}`)
   },
 })
 ```
@@ -327,7 +334,8 @@ const logger = initLogger({
   appId: 'my-app',
   releaseId: import.meta.env.VITE_RELEASE_ID ?? 'dev',
   logFunction: async (payload) => {
-    await fetch('/log', { method: 'POST', body: JSON.stringify(payload) })
+    const response = await fetch('/log', { method: 'POST', body: JSON.stringify(payload) })
+    if (!response.ok) throw new Error(`log refused: ${response.status}`)
   },
 })
 
@@ -350,6 +358,7 @@ configureAttachments({ bucket: 'my-app-user-content', prefix: 'evidence' })
 
 ### Gives
 - `sendFeedback(text, options)` writes a `NOTICE` entry with the breadcrumb trail, which shows the errors that reached the logger before it as `error` breadcrumbs, `screen`, `userId`, `releaseId`, `platform`, `browser`, and optional attachments and labels. Marked `labels.feedback="true"`.
+- Feedback that could not be sent waits in the browser with its attachments and is sent later. An attachment the browser could not keep is named in `labels.attachmentsFailed`.
 - No UI, returns nothing, exempt from the rate limiter and the severity floor, not sent to Error Reporting.
 
 ### Fits when
@@ -406,7 +415,7 @@ For a flow spanning functions: `startTrace(name)`, then `.step(...)`, then `.end
 
 ### Gives
 - `captureEntries()` returns `{ logFunction, entries, clear(), settled() }`; `entries` are what the logger sends, after cleaning, size limits and the rate limiter.
-- `resetSession()` empties the trail, current page, rate-limit budget, duplicate counts and pending summaries. Navigation and views stay enabled.
+- `resetSession()` empties the trail, current page, rate-limit budget, duplicate counts and the entries waiting to be sent. Navigation and views stay enabled.
 
 ### Fits when
 - Test files (`*.test.ts`, `*.test.tsx`, `*.spec.ts`) in an app that imports `@dasasian/firebase-structured-logger/client`.

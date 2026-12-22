@@ -22,6 +22,15 @@ export function warnDeprecated(oldName: string, newName: string): void {
   )
 }
 
+/** As `warnDeprecated`, for an option that is going away with nothing in its place. */
+export function warnDeprecatedWithNoReplacement(name: string): void {
+  if (warned.has(name)) return
+  warned.add(name)
+  console.warn(
+    `[fsl] "${name}" is deprecated and has no replacement. It still works in 1.x and will be removed in 2.0.`,
+  )
+}
+
 /** Test-only: forget every warning already issued, so a suite can assert "once" from a clean slate. */
 export function resetDeprecationWarnings(): void {
   warned.clear()

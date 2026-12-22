@@ -301,6 +301,8 @@ const MISTAKES_LINE_FOR_DEPRECATED_NAME: Record<string, { section: string; patte
   sessionLimit: { section: 'Error capture', pattern: 'sessionLimit:' },
   refillPerMinute: { section: 'Error capture', pattern: 'refillPerMinute:' },
   errorReserve: { section: 'Error capture', pattern: 'errorReserve:' },
+  summaryMaxAgeDays: { section: 'Error capture', pattern: 'summaryMaxAgeDays:' },
+  maxPendingSummaries: { section: 'Error capture', pattern: 'maxPendingSummaries:' },
   ClientLogRequest: { section: 'withLogging and createHttpLogHandler', pattern: 'ClientLogRequest' },
   triggerTestLog: { section: 'Error capture', pattern: 'triggerTestLog(' },
   routeFor: { section: 'Navigation', pattern: 'routeFor' },

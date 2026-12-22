@@ -7,6 +7,23 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **An entry that could not be sent waits in the browser and is sent later.** Every entry the client logger decides to send (errors, warnings, feedback, repeat summaries and the rest) is saved in `localStorage` before the send and removed when the send succeeds. An offline user or a closed tab no longer loses it: it is sent later in the same visit or the next, with the time, labels and breadcrumbs it was written with. Attachments are kept in IndexedDB; one that could not be kept is named in `attachmentsFailed`. The list holds at most 50 entries and 1 MB, the oldest dropped first, and an entry is deleted after 7 days. A send counts as failed when `logFunction` rejects. `resetSession()` in `/testing` empties the list.
+- **Every client entry has a `clientEntryId` label**, the same on every attempt, so an entry that arrived twice can be recognised. `BaseLabels` declares it and `attachmentsFailed`.
+
+### Changed
+
+- **`sentLate` is on every kind of entry that was sent from the waiting list**, and means "arrived later than it was written", in the same visit or a later one. The backend keeps the client's `timestamp` for such an entry as it does for a repeat summary, from 8 days back to 5 minutes ahead; upgrade the backend with the client, or a late entry gets the time it arrived.
+
+### Deprecated
+
+- **`maxPendingSummaries` and `summaryMaxAgeDays` in `rateLimitOptions`**, with no replacement. Until 2.0 each still works, warns once, and limits the whole waiting list.
+
+### Fixed
+
+- **A repeat summary describes its own error.** It carried the `route`, `path` and breadcrumbs of the moment it was sent, so a Checkout error's summary could say `route: /home`. It now carries the `screen`, `route` and `path` of the last repeat it counts, no `view` and no breadcrumbs, and the `setUser` labels only while that user is still signed in.
+
 ## [1.5.0] — 2026-10-14
 
 ### Added

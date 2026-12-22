@@ -24,6 +24,15 @@ import {
   type RateLimitConfig,
   type SentSummary,
 } from './rateLimiter'
+import {
+  isStillWaiting,
+  keepWaiting,
+  newEntryId,
+  sendThenStopWaiting,
+  sendWaitingEntriesOneAtATime,
+  type WaitingEntry,
+} from './waitingEntries'
+import { deleteAttachmentsLeftBehind, keepWaitingAttachments, readWaitingAttachments } from './waitingAttachments'
 
 export type { RateLimitConfig }
 
@@ -36,8 +45,9 @@ type SendWatcher = (sending: Promise<unknown>) => void
 let sendWatcher: SendWatcher | undefined
 
 /**
- * Tells `/testing` about every send as it starts. Not exported from any entry point.
- * A second call replaces the first watcher; `undefined` removes it.
+ * Tells `/testing` about every send as it starts, a pass over the waiting entries among them.
+ * Not exported from any entry point. A second call replaces the first watcher; `undefined`
+ * removes it.
  */
 export function setSendWatcher(watcher: SendWatcher | undefined): void {
   sendWatcher = watcher
@@ -186,7 +196,10 @@ export class Logger<
   }
 
   /**
-   * Sends the error. Every error that reaches the logger also leaves one `error` breadcrumb named
+   * Sends the error. An entry that cannot be sent, this one or any other, waits in the browser
+   * and is sent later, in this visit or the next.
+   *
+   * Every error that reaches the logger also leaves one `error` breadcrumb named
    * with its `errorType`, with no data, so the trail of every later entry shows it. That holds
    * when the rate limiter counts the error as a duplicate or refuses it. Nothing is added when the
    * newest breadcrumb is already an `error` with the same name.
@@ -280,6 +293,10 @@ export class Logger<
     sendWatcher?.(delivering)
   }
 
+  private isBelowFloor(severity: LogSeverity): boolean {
+    return SEVERITY_ORDER[severity] > this.minLevel
+  }
+
   private async deliver(
     message: string,
     severity: LogSeverity,
@@ -289,10 +306,8 @@ export class Logger<
     error?: ErrorPayload,
     signature?: string,
     isFeedback = false,
-    isRepeatSummary = false,
-    timestamp?: string,
-  ): Promise<boolean> {
-    if (!isFeedback && SEVERITY_ORDER[severity] > this.minLevel) return false
+  ): Promise<void> {
+    if (!isFeedback && this.isBelowFloor(severity)) return
 
     const nav = getCurrentRoute()
 
@@ -319,10 +334,9 @@ export class Logger<
       if (!sameErrorIsAlreadyNewest) addBreadcrumb('error', errorBreadcrumbName)
     }
 
-    const decision =
-      isFeedback || isRepeatSummary
-        ? ({ allowed: true } as const)
-        : allow({ severity, signature, labels: allLabels })
+    const decision = isFeedback
+      ? ({ allowed: true } as const)
+      : allow({ severity, signature, labels: allLabels })
     if (!decision.allowed) {
       if (decision.reason === 'duplicate') {
         console.warn(`[fsl] Duplicate counted for the next summary: ${describeSignature(decision.signature ?? '')}`)
@@ -331,7 +345,7 @@ export class Logger<
       } else {
         console.warn('[fsl] Log limit reached — recharging, next log in about a minute')
       }
-      return false
+      return
     }
 
     const keyJoiningFullCopiesToTheirRepeatSummary = 'repeatKey' in decision ? decision.repeatKey : undefined
@@ -339,29 +353,40 @@ export class Logger<
       allLabels.repeatKey = keyJoiningFullCopiesToTheirRepeatSummary
     }
 
+    const clientEntryId = newEntryId()
+    allLabels.clientEntryId = clientEntryId
+
+    const payload: LogPayload = {
+      message,
+      severity,
+      labels: allLabels,
+      jsonPayload: {
+        breadcrumbs: trailBeforeThisEntry,
+        context,
+        error,
+      },
+    }
+
+    const attachmentNames = Object.keys(attachments ?? {})
+    keepWaiting({
+      id: clientEntryId,
+      writtenAt: Date.now(),
+      payload,
+      ...(attachmentNames.length > 0 ? { attachmentNames } : {}),
+    })
+
+    await sendThenStopWaiting(clientEntryId, async () => {
+      if (!attachments || attachmentNames.length === 0) return this.attempt(payload)
+
+      const { converted, failedNames } = await convertReadableAttachmentsKeepingTheEntry(attachments)
+      if (converted && isStillWaiting(clientEntryId)) keepWaitingAttachments(clientEntryId, converted)
+      if (failedNames.length > 0) allLabels.attachmentsFailed = failedNames.join(',')
+      return this.attempt({ ...payload, ...(converted ? { attachments: converted } : {}) })
+    })
+  }
+
+  private async attempt(payload: LogPayload): Promise<boolean> {
     try {
-      let base64Attachments: Record<string, string> | undefined
-      if (attachments && Object.keys(attachments).length > 0) {
-        const conversion = await convertReadableAttachmentsKeepingTheEntry(attachments)
-        base64Attachments = conversion.converted
-        if (conversion.failedNames.length > 0) {
-          allLabels.attachmentsFailed = conversion.failedNames.join(',')
-        }
-      }
-
-      const payload: LogPayload = {
-        message,
-        severity,
-        labels: allLabels,
-        jsonPayload: {
-          breadcrumbs: trailBeforeThisEntry,
-          context,
-          error,
-        },
-        ...(base64Attachments ? { attachments: base64Attachments } : {}),
-        ...(timestamp ? { timestamp } : {}),
-      }
-
       await this.config.logFunction(payload)
       return true
     } catch (err) {
@@ -370,61 +395,75 @@ export class Logger<
     }
   }
 
-  private readonly summaryIdsStillAwaitingTheirSend = new Set<string>()
+  private async sendFromWaitingList(entry: WaitingEntry): Promise<boolean> {
+    const names = entry.attachmentNames ?? []
+    const stored = names.length > 0 ? await readWaitingAttachments(entry.id) : undefined
+    const found = names.filter((name) => stored?.[name] !== undefined)
+    const missing = names.filter((name) => !found.includes(name))
 
-  private sendQueuedSummaries(): void {
+    return this.attempt({
+      ...entry.payload,
+      labels: {
+        ...entry.payload.labels,
+        sentLate: 'true',
+        ...(missing.length > 0 ? { attachmentsFailed: missing.join(',') } : {}),
+      },
+      timestamp: entry.payload.timestamp ?? new Date(entry.writtenAt).toISOString(),
+      ...(found.length > 0 ? { attachments: stored } : {}),
+    })
+  }
+
+  private sendWaiting(): void {
+    this.takeQueuedSummariesIntoTheList()
+    const passing = sendWaitingEntriesOneAtATime((entry) => this.sendFromWaitingList(entry))
+    sendWatcher?.(passing)
+  }
+
+  private takeQueuedSummariesIntoTheList(): void {
     for (const summary of peekPendingSummaries()) {
-      if (this.summaryIdsStillAwaitingTheirSend.has(summary.id)) continue
-      this.summaryIdsStillAwaitingTheirSend.add(summary.id)
-      const sending = this.sendRepeatSummary(summary)
+      if (this.isBelowFloor('WARNING')) {
+        acknowledgeSummary(summary.id)
+        continue
+      }
+      const payload = this.repeatSummaryPayload(summary)
+      keepWaiting({ id: summary.id, writtenAt: summary.createdAt, payload })
+      acknowledgeSummary(summary.id)
+      if (summary.sentLate) continue
+      const sending = sendThenStopWaiting(summary.id, () => this.attempt(payload))
       sendWatcher?.(sending)
-      void sending.finally(() => this.summaryIdsStillAwaitingTheirSend.delete(summary.id))
     }
   }
 
-  /**
-   * A repeat summary: a WARNING with no stack, timestamped at `lastSeen`. It still respects the
-   * severity floor — only the budget and the duplicate gate are skipped, via
-   * `send`'s `skipBudget`.
-   *
-   * It is queued in `localStorage` precisely so a failed send does not lose
-   * it — offline, or the tab tearing down right after the `visibilitychange`
-   * that triggered this. So it is only acknowledged (removed from the queue)
-   * once `send` reports the entry actually reached `logFunction`; otherwise
-   * the next flush, or the next visit, finds it still there and retries it.
-   */
-  private async sendRepeatSummary(summary: SentSummary): Promise<void> {
-    const labels: Record<string, string | undefined> = {
-      appId: this.config.appId,
-      releaseId: summary.releaseId ?? this.config.releaseId,
-      userId: summary.userId,
-      screen: summary.screen,
-      view: undefined,
-      errorType: summary.errorType,
-      repeatOf: summary.repeatOf,
-      repeatCount: String(summary.repeatCount),
-      firstSeen: summary.firstSeen,
-      lastSeen: summary.lastSeen,
-      ...(summary.sentLate ? { sentLate: 'true' } : {}),
+  private repeatSummaryPayload(summary: SentSummary): LogPayload {
+    const itsUserIsStillSignedIn = summary.userId !== undefined && summary.userId === this.userId
+    return {
+      message: `Repeated ${summary.repeatCount} more times: ${summary.message}`,
+      severity: 'WARNING',
+      labels: {
+        appId: this.config.appId,
+        releaseId: summary.releaseId ?? this.config.releaseId,
+        platform: PLATFORM,
+        browser: BROWSER,
+        ...(itsUserIsStillSignedIn ? (this.userLabels as Record<string, string | undefined>) : {}),
+        userId: summary.userId,
+        screen: summary.screen,
+        route: summary.route,
+        path: summary.path,
+        view: undefined,
+        errorType: summary.errorType,
+        repeatOf: summary.repeatOf,
+        repeatCount: String(summary.repeatCount),
+        firstSeen: summary.firstSeen,
+        lastSeen: summary.lastSeen,
+        clientEntryId: summary.id,
+      },
+      jsonPayload: {
+        context: {
+          repeat: { count: summary.repeatCount, firstSeen: summary.firstSeen, lastSeen: summary.lastSeen },
+        },
+      },
+      timestamp: summary.lastSeen,
     }
-
-    const repeatContextSoEntryHasJsonPayload = {
-      repeat: { count: summary.repeatCount, firstSeen: summary.firstSeen, lastSeen: summary.lastSeen },
-    }
-
-    const reachedLogFunction = await this.deliver(
-      `Repeated ${summary.repeatCount} more times: ${summary.message}`,
-      'WARNING',
-      labels,
-      repeatContextSoEntryHasJsonPayload,
-      undefined,
-      undefined,
-      undefined,
-      false,
-      true,
-      summary.lastSeen,
-    )
-    if (reachedLogFunction) acknowledgeSummary(summary.id)
   }
 }
 
@@ -470,9 +509,12 @@ export function triggerTestLog(): void {
 
 let instance: Logger<Record<string, string | undefined>> | null = null
 
-function sendPreviousVisitSummariesOnceInitHasFinished(): void {
+function sendWhatIsWaitingOnceInitHasFinished(): void {
   if (typeof setTimeout !== 'undefined') {
-    setTimeout(() => instance?.['sendQueuedSummaries'](), 0)
+    setTimeout(() => {
+      void deleteAttachmentsLeftBehind()
+      instance?.['sendWaiting']()
+    }, 0)
   }
 }
 
@@ -481,7 +523,7 @@ export function initLogger<
 >(config: InitLoggerConfig<AppLabels>): Logger<AppLabels> {
   instance = new Logger(config) as Logger<Record<string, string | undefined>>
 
-  sendPreviousVisitSummariesOnceInitHasFinished()
+  sendWhatIsWaitingOnceInitHasFinished()
 
   return instance as Logger<AppLabels>
 }
@@ -510,30 +552,18 @@ export function getClientLogger<
   return instance as Logger<AppLabels>
 }
 
-/**
- * Repeat summaries are sent hourly and when the tab is hidden. Neither is triggered by an ordinary
- * log call — `send` does not check for due summaries itself, since doing so
- * with frozen-for-testing time reliably makes an interval-based check look
- * due immediately (see tests/rateLimiter.ts). So there are exactly three
- * triggers for a flush: `initLogger` (a previous visit's queue, once, above),
- * this `visibilitychange` listener (the tab going hidden), and the interval
- * below (an app that never hides its tab and rarely reloads).
- *
- * Neither exists in the esbuild bundle test's sandbox (no `window`/`document`
- * there — see tests/browserBundle.ts), so both are guarded.
- */
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'hidden') return
     flushDueSummaries(true)
-    instance?.['sendQueuedSummaries']()
+    instance?.['sendWaiting']()
   })
 }
 
 if (typeof window !== 'undefined') {
   const interval = setInterval(() => {
     flushDueSummaries()
-    instance?.['sendQueuedSummaries']()
+    instance?.['sendWaiting']()
   }, 60_000)
   ;(interval as unknown as { unref?: () => void }).unref?.()
 }

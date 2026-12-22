@@ -18,6 +18,8 @@ export const DEPRECATED_DECLARATIONS: ReadonlyArray<DeprecatedDeclaration> = [
   { name: 'sessionLimit', file: 'src/client/rateLimiter.ts', declaration: 'sessionLimit?:', warnedAs: 'sessionLimit' },
   { name: 'refillPerMinute', file: 'src/client/rateLimiter.ts', declaration: 'refillPerMinute?:', warnedAs: 'refillPerMinute' },
   { name: 'errorReserve', file: 'src/client/rateLimiter.ts', declaration: 'errorReserve?:', warnedAs: 'errorReserve' },
+  { name: 'summaryMaxAgeDays', file: 'src/client/rateLimiter.ts', declaration: 'summaryMaxAgeDays?:', replacement: 'remove the option' },
+  { name: 'maxPendingSummaries', file: 'src/client/rateLimiter.ts', declaration: 'maxPendingSummaries?:', replacement: 'remove the option' },
   { name: 'ClientLogRequest', file: 'src/functions/logHandler.ts', declaration: 'export type ClientLogRequest', replacement: 'LogRequest' },
   { name: 'triggerTestLog', file: 'src/client/logger.ts', declaration: 'export function triggerTestLog', warnedAs: 'triggerTestLog' },
   { name: 'routeFor', file: 'src/client/navigation.ts', declaration: 'routeFor?:', warnedAs: 'routeFor' },

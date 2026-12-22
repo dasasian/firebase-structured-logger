@@ -1,6 +1,7 @@
 import type { LogSeverity } from '../shared/types'
 import { SEVERITY_ORDER } from '../shared/severity'
-import { warnDeprecated } from '../shared/deprecate'
+import { warnDeprecated, warnDeprecatedWithNoReplacement } from '../shared/deprecate'
+import { newEntryId, setWaitingListLimits } from './waitingEntries'
 
 const DEFAULT_BURST_LIMIT = 50
 const DEFAULT_RECHARGE_SECONDS_PER_LOG = 60
@@ -11,9 +12,6 @@ const DEFAULT_SUMMARY_INTERVAL_MINUTES = 60
 const DEFAULT_SUMMARY_MAX_AGE_DAYS = 7
 const DEFAULT_MAX_PENDING_SUMMARIES = 50
 
-// Fixed, not configurable — the seven knobs in RateLimitConfig are the whole
-// configurable surface. A second storage key for the
-// summary queue would be an eighth nobody asked for.
 const SUMMARY_STORAGE_KEY = 'fsl_pending_summaries'
 
 /**
@@ -40,9 +38,17 @@ export interface RateLimitConfig {
   storageKey?: string
   /** How often a running count of repeats is sent as a summary. Default 60. */
   summaryIntervalMinutes?: number
-  /** How long an unsent summary is kept before it is deleted, not sent. Default 7. */
+  /**
+   * How long an entry waits to be sent before it is deleted. Applies to every waiting entry,
+   * not only repeat summaries. Default 7.
+   * @deprecated No replacement: the limit is fixed from 2.0.
+   */
   summaryMaxAgeDays?: number
-  /** Most pending summaries kept at once; oldest are dropped first. Default 50. */
+  /**
+   * Most entries waiting to be sent at once; the oldest are dropped first. Applies to every
+   * waiting entry, not only repeat summaries. Default 50.
+   * @deprecated No replacement: the limit is fixed from 2.0.
+   */
   maxPendingSummaries?: number
 
   /** @deprecated Use `burstLimit`. */
@@ -59,9 +65,9 @@ export interface RateLimitConfig {
  * `labels.repeatKey` (see the module doc below), and — once the limit is
  * passed — a running count of repeats waiting to become a summary.
  *
- * Deliberately thin: no label snapshot, no copy of the message. Those already
- * live in Cloud Logging on the full copies `repeatKey`/`repeatOf` link
- * together, and the message, screen, releaseId and userId are already
+ * Deliberately thin: no label snapshot, no copy of the message, only the page of
+ * the last counted repeat. The rest already lives in Cloud Logging on the full copies
+ * `repeatKey`/`repeatOf` link together, and the message, screen, releaseId and userId are already
  * encoded in this signature's own key (see `parseSignatureKey`) — storing
  * them again here would be a second copy of exactly the data this cap exists
  * to stop piling up, one entry per distinct message, without bound.
@@ -72,6 +78,7 @@ interface SignatureState {
   repeatCount?: number
   firstSeen?: number
   lastSeen?: number
+  lastRepeatPage?: { screen?: string; route?: string; path?: string }
   /** Last time this signature was touched by `allow()` — what eviction sorts by. */
   lastTouched: number
 }
@@ -83,26 +90,25 @@ interface RateLimitState {
 }
 
 /**
- * A repeat count waiting to be sent as a WARNING summary. Queued in
- * `localStorage` so it survives the tab closing — `sessionStorage` does not.
+ * A repeat count that is due, on its way to the list of waiting entries: the logger takes it
+ * from this queue as soon as it can write it as an entry. The queue is in `localStorage`, so a
+ * count survives a tab that closes before that.
  *
- * `bootId` is what `sentLate` is built from: it is the module's own load-time
- * id, not anything persisted. A summary queued during an earlier page load
- * carries a different `bootId` than the one currently running, so popping it
- * here reveals it as "from a previous visit" without needing a server
- * round-trip or a wall-clock guess.
+ * `bootId` is the module's own load-time id. A summary queued during an earlier page load
+ * carries a different one, which makes its send a late one.
  *
- * `message`/`errorType`/`screen`/`releaseId`/`userId` are short fields
- * rebuilt once from the signature's key when the summary is created (see
- * `parseSignatureKey`) — not a full label copy. Everything else about the
- * error (browser, platform, stack, breadcrumbs…) is already in Cloud Logging
- * on the full copies `repeatOf` points back to.
+ * `message`/`errorType`/`releaseId`/`userId` are rebuilt from the signature's key (see
+ * `parseSignatureKey`); `screen`/`route`/`path` are those of the last repeat counted.
+ * Everything else about the error is in Cloud Logging on the full copies `repeatOf` points
+ * back to.
  */
 export interface PendingSummary {
   id: string
   message: string
   errorType?: string
   screen?: string
+  route?: string
+  path?: string
   releaseId?: string
   userId?: string
   repeatOf: string
@@ -113,17 +119,7 @@ export interface PendingSummary {
   bootId: string
 }
 
-export interface SentSummary {
-  id: string
-  message: string
-  errorType?: string
-  screen?: string
-  releaseId?: string
-  userId?: string
-  repeatOf: string
-  repeatCount: number
-  firstSeen: string
-  lastSeen: string
+export interface SentSummary extends Omit<PendingSummary, 'bootId'> {
   sentLate: boolean
 }
 
@@ -166,6 +162,10 @@ export function configureRateLimiter(options: RateLimitConfig): void {
   const { sessionLimit, refillPerMinute, errorReserve, burstLimit, rechargeSecondsPerLog, reservedForErrors, ...rest } =
     options
 
+  if (rest.summaryMaxAgeDays !== undefined) warnDeprecatedWithNoReplacement('summaryMaxAgeDays')
+  if (rest.maxPendingSummaries !== undefined) warnDeprecatedWithNoReplacement('maxPendingSummaries')
+  setWaitingListLimits({ maxEntries: rest.maxPendingSummaries, maxAgeDays: rest.summaryMaxAgeDays })
+
   if (sessionLimit !== undefined) warnDeprecated('sessionLimit', 'burstLimit')
   const resolvedBurstLimit = burstLimit ?? sessionLimit
 
@@ -192,11 +192,7 @@ export function configureRateLimiter(options: RateLimitConfig): void {
 // This tab's identity for `sentLate`. Regenerated by `resetRateLimiter`, which
 // is how tests simulate a new visit — a real reload gets a new one for free,
 // since the module (and this `let`) is re-evaluated from scratch.
-let bootId = generateId()
-
-function generateId(): string {
-  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
-}
+let bootId = newEntryId()
 
 function defaultState(): RateLimitState {
   return { available: config.burstLimit, lastRefillAt: Date.now(), signatures: {} }
@@ -406,7 +402,7 @@ export function allow(options: AllowOptions): RateLimitDecision {
   let sig: SignatureState | undefined
   if (options.signature !== undefined) {
     key = compoundKey(options.signature, options.labels)
-    sig = state.signatures[key] ?? { count: 0, repeatKey: generateId(), lastTouched: now }
+    sig = state.signatures[key] ?? { count: 0, repeatKey: newEntryId(), lastTouched: now }
     sig.lastTouched = now
   }
 
@@ -414,6 +410,8 @@ export function allow(options: AllowOptions): RateLimitDecision {
     sig.repeatCount = (sig.repeatCount ?? 0) + 1
     if (sig.firstSeen === undefined) sig.firstSeen = now
     sig.lastSeen = now
+    const { screen, route, path } = options.labels ?? {}
+    sig.lastRepeatPage = { screen, route, path }
     state.signatures[key] = sig
     pruneSignatures(state)
     writeState(state)
@@ -467,10 +465,12 @@ export function flushDueSummaries(force = false): void {
     const maxAgeMs = config.summaryMaxAgeDays * 24 * 60 * 60 * 1000
     const queue = readSummaryQueue().filter((s) => now - s.createdAt < maxAgeMs)
     queue.push({
-      id: generateId(),
+      id: newEntryId(),
       message,
       errorType,
-      screen,
+      screen: sig.lastRepeatPage?.screen ?? screen,
+      route: sig.lastRepeatPage?.route,
+      path: sig.lastRepeatPage?.path,
       releaseId,
       userId,
       repeatOf: sig.repeatKey,
@@ -488,26 +488,15 @@ export function flushDueSummaries(force = false): void {
     sig.repeatCount = undefined
     sig.firstSeen = undefined
     sig.lastSeen = undefined
+    sig.lastRepeatPage = undefined
     changed = true
   }
 
   if (changed) writeState(state)
 }
 
-function toSentSummary(s: PendingSummary): SentSummary {
-  return {
-    id: s.id,
-    message: s.message,
-    errorType: s.errorType,
-    screen: s.screen,
-    releaseId: s.releaseId,
-    userId: s.userId,
-    repeatOf: s.repeatOf,
-    repeatCount: s.repeatCount,
-    firstSeen: s.firstSeen,
-    lastSeen: s.lastSeen,
-    sentLate: s.bootId !== bootId,
-  }
+function toSentSummary({ bootId: queuedByBoot, ...fields }: PendingSummary): SentSummary {
+  return { ...fields, sentLate: queuedByBoot !== bootId }
 }
 
 /**
@@ -555,7 +544,7 @@ export function resetRateLimiter(): void {
     sessionStorage.removeItem(config.storageKey)
   } catch {
   }
-  bootId = generateId()
+  bootId = newEntryId()
 }
 
 /** Empties the pending-summary queue, including the in-memory one used where `localStorage` fails. */
