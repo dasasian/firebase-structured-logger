@@ -143,6 +143,9 @@ cases, and that is a change of behaviour in every language. A new payload field 
 suite until a case can hold it; a label that only one platform sends goes in the named list
 in `tests/payloadCaseFormat.ts` and in the README.
 
+`serverCases` plays `server-cases/` (its README is the format) through the server logger's public
+API and reads what was written to stdout and stderr.
+
 ## Module-scoped state — the rule
 
 Two bugs came from the same mistake, so it is worth stating plainly:
@@ -341,6 +344,9 @@ The web client is the reference. A case goes in when the web passes it, or with 
 that makes the web pass it. A case names only what every platform has. What one platform has
 alone, `browser` or `deviceModel`, React's errors or MetricKit's, is tested in that
 platform's own suite. A runner fails on a step it does not know, and never skips a case.
+
+`server-cases/` is the same for the server loggers: what happened in a call, and every line that must
+be written. The Node logger is the reference there.
 
 ## Optional peers — never at module load
 

@@ -1,0 +1,51 @@
+{
+  "promise": "An error the app logged with more to say is not written again when the call ends with it.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "request",
+      "as": "a",
+      "functionName": "orders",
+      "userId": "u1"
+    },
+    {
+      "do": "error",
+      "in": "a",
+      "type": "PaymentError",
+      "message": "Card reader gone",
+      "labels": {
+        "reader": "r7"
+      },
+      "context": {
+        "tries": 3
+      }
+    },
+    {
+      "do": "failsWithLoggedError",
+      "in": "a"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "ERROR",
+      "message": "Card reader gone",
+      "labels": {
+        "functionName": "orders",
+        "userId": "u1",
+        "errorType": "PaymentError",
+        "reader": "r7"
+      },
+      "context": {
+        "tries": 3
+      },
+      "error": {
+        "message": "Card reader gone"
+      },
+      "reportedAs": {
+        "service": "example-app"
+      }
+    }
+  ]
+}

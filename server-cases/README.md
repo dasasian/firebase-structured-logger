@@ -1,0 +1,82 @@
+# The server cases
+
+Each `.json` file here is what happened on a server and every log line it must write. Every fsl
+server logger has a runner that plays all of them through its public API. `payload-cases/` does the
+same for the clients: what an app sends. This folder is what a server writes.
+
+The Node runner is `typescript/tests/serverCases.ts`.
+
+## A case
+
+```json
+{
+  "promise": "One sentence saying what must hold.",
+  "setup": {"appId": "example-app", "minSeverity": "INFO", "project": "example-project"},
+  "steps": [
+    {"do": "request", "as": "a", "functionName": "orders", "userId": "u1"},
+    {"do": "info", "in": "a", "message": "Order placed"},
+    {"do": "refuses", "in": "a", "code": "not-found", "status": 404, "message": "No such order"}
+  ],
+  "lines": [
+    {"severity": "INFO", "message": "Order placed", "labels": {"functionName": "orders", "userId": "u1"}},
+    {
+      "severity": "WARNING",
+      "message": "No such order",
+      "labels": {"functionName": "orders", "userId": "u1"},
+      "context": {"code": "not-found", "status": 404}
+    }
+  ]
+}
+```
+
+All four top fields are required, and there are no others. In `setup` only `appId` is required.
+Without `minSeverity` the logger's own default holds, which is `WARNING` on a live server.
+
+## Steps
+
+They happen one after the other. Requests can be open at the same time, and `in` says which one a
+step happens in. Without `in`, it happens outside every request.
+
+| `do` | Fields | What happens |
+|---|---|---|
+| `request` | `as`, `functionName`, `userId?`, `labels?`, `headers?` | A call arrives and its handler starts. |
+| `info`, `warning` | `in?`, `message`, `labels?`, `context?` | The app logs a line. |
+| `error` | `in?`, `type`, `message`, `cause?`, `labels?`, `context?` | The app logs an error of this type. |
+| `returns` | `in` | The handler ends well. |
+| `refuses` | `in`, `code`, `status`, `message` | The handler ends with the platform's error for a refused call. |
+| `fails` | `in`, `type`, `message` | The handler ends with an error of this type. |
+| `failsWithLoggedError` | `in` | The handler ends with the error it logged last. |
+
+An error that ends a handler must reach the caller unchanged. Every request must end.
+
+A message can be `{"repeat": "x", "times": 9, "then": "…"}` in place of a text.
+
+## Lines
+
+`lines` holds every line written, in order. One more, one fewer or another order is a failure.
+
+| Field | Compared with |
+|---|---|
+| `severity`, `message` | the line's own |
+| `labels` | `logging.googleapis.com/labels`, all of them |
+| `context?` | `context`, whole. Left out: the line has none. |
+| `error?` | `error.message`, and `error.cause` when named. Left out: the line has no `error`. |
+| `trace?` | `logging.googleapis.com/trace`. Left out: the line has none. |
+| `reportedAs?` | `serviceContext`; the line must also have a `stack_trace`. Left out: it has neither. |
+
+A field of a line that is none of these is a failure. So is a line of 102,400 bytes or more, where
+Cloud Run cuts it.
+
+**`logId`** is not listed. Every line must have one, unlike that of any other.
+
+**`errorType`** is compared after its last dot, because a language can write the package in front:
+`shop.PaymentError` is `PaymentError`. The one of a refused call is the platform's own; it must be
+there, and is not listed.
+
+`error.name` differs by platform and is not compared. fsl's own notices to the developer start with
+`[fsl]` and are not lines.
+
+## Changing a case
+
+A case goes in when the Node logger passes it, or with the change that makes it pass. Before it
+goes in, break the behaviour it promises and see it fail.

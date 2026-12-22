@@ -1,0 +1,41 @@
+{
+  "promise": "A line too long for Cloud Run is shortened and says so, and keeps its severity and labels.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "request",
+      "as": "a",
+      "functionName": "orders",
+      "userId": "u1"
+    },
+    {
+      "do": "warning",
+      "in": "a",
+      "message": {
+        "repeat": "x",
+        "times": 120000
+      }
+    },
+    {
+      "do": "returns",
+      "in": "a"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": {
+        "repeat": "x",
+        "times": 8189,
+        "then": "…"
+      },
+      "labels": {
+        "functionName": "orders",
+        "userId": "u1",
+        "truncated": "true"
+      }
+    }
+  ]
+}

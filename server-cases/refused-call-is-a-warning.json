@@ -1,0 +1,35 @@
+{
+  "promise": "A call the server refuses is a warning with its code and status, and never an error to look into.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "request",
+      "as": "a",
+      "functionName": "orders",
+      "userId": "u1"
+    },
+    {
+      "do": "refuses",
+      "in": "a",
+      "code": "permission-denied",
+      "status": 403,
+      "message": "Only a manager can do this"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "Only a manager can do this",
+      "labels": {
+        "functionName": "orders",
+        "userId": "u1"
+      },
+      "context": {
+        "code": "permission-denied",
+        "status": 403
+      }
+    }
+  ]
+}

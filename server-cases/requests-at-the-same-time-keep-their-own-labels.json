@@ -1,0 +1,87 @@
+{
+  "promise": "Two requests open at once never write each other's labels, and a line outside both has none.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "request",
+      "as": "a",
+      "functionName": "orders",
+      "userId": "u1"
+    },
+    {
+      "do": "request",
+      "as": "b",
+      "functionName": "stock",
+      "userId": "u2"
+    },
+    {
+      "do": "warning",
+      "in": "a",
+      "message": "One"
+    },
+    {
+      "do": "warning",
+      "in": "b",
+      "message": "Two"
+    },
+    {
+      "do": "warning",
+      "message": "Three"
+    },
+    {
+      "do": "returns",
+      "in": "b"
+    },
+    {
+      "do": "warning",
+      "in": "a",
+      "message": "Four"
+    },
+    {
+      "do": "returns",
+      "in": "a"
+    },
+    {
+      "do": "warning",
+      "message": "Five"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "One",
+      "labels": {
+        "functionName": "orders",
+        "userId": "u1"
+      }
+    },
+    {
+      "severity": "WARNING",
+      "message": "Two",
+      "labels": {
+        "functionName": "stock",
+        "userId": "u2"
+      }
+    },
+    {
+      "severity": "WARNING",
+      "message": "Three",
+      "labels": {}
+    },
+    {
+      "severity": "WARNING",
+      "message": "Four",
+      "labels": {
+        "functionName": "orders",
+        "userId": "u1"
+      }
+    },
+    {
+      "severity": "WARNING",
+      "message": "Five",
+      "labels": {}
+    }
+  ]
+}

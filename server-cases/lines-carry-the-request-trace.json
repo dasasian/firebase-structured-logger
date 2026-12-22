@@ -1,0 +1,92 @@
+{
+  "promise": "Lines group with their request in Cloud Logging, from either trace header, and a broken header is left out.",
+  "setup": {
+    "appId": "example-app",
+    "project": "example-project"
+  },
+  "steps": [
+    {
+      "do": "request",
+      "as": "a",
+      "functionName": "orders",
+      "userId": "u1",
+      "headers": {
+        "X-Cloud-Trace-Context": "105445aa7843bc8bf206b12000100000/1;o=1",
+        "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+      }
+    },
+    {
+      "do": "warning",
+      "in": "a",
+      "message": "Both"
+    },
+    {
+      "do": "returns",
+      "in": "a"
+    },
+    {
+      "do": "request",
+      "as": "b",
+      "functionName": "orders",
+      "userId": "u1",
+      "headers": {
+        "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+      }
+    },
+    {
+      "do": "warning",
+      "in": "b",
+      "message": "Standard"
+    },
+    {
+      "do": "returns",
+      "in": "b"
+    },
+    {
+      "do": "request",
+      "as": "c",
+      "functionName": "orders",
+      "userId": "u1",
+      "headers": {
+        "X-Cloud-Trace-Context": "not-a-trace"
+      }
+    },
+    {
+      "do": "warning",
+      "in": "c",
+      "message": "Broken"
+    },
+    {
+      "do": "returns",
+      "in": "c"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "Both",
+      "labels": {
+        "functionName": "orders",
+        "userId": "u1"
+      },
+      "trace": "projects/example-project/traces/105445aa7843bc8bf206b12000100000"
+    },
+    {
+      "severity": "WARNING",
+      "message": "Standard",
+      "labels": {
+        "functionName": "orders",
+        "userId": "u1"
+      },
+      "trace": "projects/example-project/traces/0af7651916cd43dd8448eb211c80319c"
+    },
+    {
+      "severity": "WARNING",
+      "message": "Broken",
+      "labels": {
+        "functionName": "orders",
+        "userId": "u1"
+      }
+    }
+  ]
+}

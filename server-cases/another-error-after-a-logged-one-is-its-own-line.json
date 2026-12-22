@@ -1,0 +1,58 @@
+{
+  "promise": "Logging one error does not hide another that ends the call.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "request",
+      "as": "a",
+      "functionName": "orders",
+      "userId": "u1"
+    },
+    {
+      "do": "error",
+      "in": "a",
+      "type": "PaymentError",
+      "message": "Card reader gone"
+    },
+    {
+      "do": "fails",
+      "in": "a",
+      "type": "StockError",
+      "message": "No stock"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "ERROR",
+      "message": "Card reader gone",
+      "labels": {
+        "functionName": "orders",
+        "userId": "u1",
+        "errorType": "PaymentError"
+      },
+      "error": {
+        "message": "Card reader gone"
+      },
+      "reportedAs": {
+        "service": "example-app"
+      }
+    },
+    {
+      "severity": "ERROR",
+      "message": "No stock",
+      "labels": {
+        "functionName": "orders",
+        "userId": "u1",
+        "errorType": "StockError"
+      },
+      "error": {
+        "message": "No stock"
+      },
+      "reportedAs": {
+        "service": "example-app"
+      }
+    }
+  ]
+}

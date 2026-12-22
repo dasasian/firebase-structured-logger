@@ -1,0 +1,48 @@
+{
+  "promise": "An error says what caused it, and is reported under the release that is running.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "request",
+      "as": "a",
+      "functionName": "orders",
+      "userId": "u1",
+      "labels": {
+        "releaseId": "1.2.0"
+      }
+    },
+    {
+      "do": "error",
+      "in": "a",
+      "type": "PaymentError",
+      "message": "Not paid",
+      "cause": "Reader offline"
+    },
+    {
+      "do": "returns",
+      "in": "a"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "ERROR",
+      "message": "Not paid",
+      "labels": {
+        "functionName": "orders",
+        "userId": "u1",
+        "releaseId": "1.2.0",
+        "errorType": "PaymentError"
+      },
+      "error": {
+        "message": "Not paid",
+        "cause": "Reader offline"
+      },
+      "reportedAs": {
+        "service": "example-app",
+        "version": "1.2.0"
+      }
+    }
+  ]
+}

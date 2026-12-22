@@ -24,6 +24,7 @@ typescript/smoke/functions/package-lock.json
 !tsconfig.check.json
 !firebase.json
 !payload-cases/*.json
+!server-cases/*.json
 
 # Smoke test — real project ids and bucket names live in env files only
 typescript/smoke/.env.local

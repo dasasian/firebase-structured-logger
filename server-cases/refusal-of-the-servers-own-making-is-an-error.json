@@ -1,0 +1,37 @@
+{
+  "promise": "A refusal with status 500 or more is the server's fault, so it is an error.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "request",
+      "as": "a",
+      "functionName": "orders",
+      "userId": "u1"
+    },
+    {
+      "do": "refuses",
+      "in": "a",
+      "code": "internal",
+      "status": 500,
+      "message": "Could not save"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "ERROR",
+      "message": "Could not save",
+      "labels": {
+        "functionName": "orders",
+        "userId": "u1"
+      },
+      "error": {
+        "message": "Could not save"
+      },
+      "reportedAs": {
+        "service": "example-app"
+      }
+    }
+  ]
+}

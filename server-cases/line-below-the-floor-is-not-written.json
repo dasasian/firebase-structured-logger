@@ -1,0 +1,38 @@
+{
+  "promise": "On a live server an INFO line is not written unless the app asks for it, and a call that works writes nothing of its own.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "request",
+      "as": "a",
+      "functionName": "orders",
+      "userId": "u1"
+    },
+    {
+      "do": "info",
+      "in": "a",
+      "message": "Order placed"
+    },
+    {
+      "do": "warning",
+      "in": "a",
+      "message": "Stock is low"
+    },
+    {
+      "do": "returns",
+      "in": "a"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "Stock is low",
+      "labels": {
+        "functionName": "orders",
+        "userId": "u1"
+      }
+    }
+  ]
+}

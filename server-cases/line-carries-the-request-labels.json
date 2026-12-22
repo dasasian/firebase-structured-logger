@@ -1,0 +1,49 @@
+{
+  "promise": "Every line of a request carries its labels, and a label of the call wins.",
+  "setup": {
+    "appId": "example-app",
+    "minSeverity": "INFO"
+  },
+  "steps": [
+    {
+      "do": "request",
+      "as": "a",
+      "functionName": "orders",
+      "userId": "u1",
+      "labels": {
+        "storeId": "s1",
+        "step": "start"
+      }
+    },
+    {
+      "do": "info",
+      "in": "a",
+      "message": "Order placed",
+      "labels": {
+        "step": "end"
+      },
+      "context": {
+        "items": 2
+      }
+    },
+    {
+      "do": "returns",
+      "in": "a"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "INFO",
+      "message": "Order placed",
+      "labels": {
+        "functionName": "orders",
+        "userId": "u1",
+        "storeId": "s1",
+        "step": "end"
+      },
+      "context": {
+        "items": 2
+      }
+    }
+  ]
+}
