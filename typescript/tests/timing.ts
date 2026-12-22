@@ -5,8 +5,8 @@
  * see `installFakeClock` in `browserStubs.ts`), the hidden-tab and late-tick
  * cases that are never judged, step vs. trace limits, overlap between two runs
  * of the same trace, the callback form, the end()/step-after-end edge cases,
- * `performance.mark`/`measure` cleanup, and that none of this reaches the core
- * `/client` bundle.
+ * `performance.mark`/`measure` cleanup, the breadcrumb a failed step leaves
+ * (#113), and that none of this reaches the core `/client` bundle.
  *
  * Run: npx tsx tests/timing.ts
  */
@@ -15,18 +15,21 @@ import '../tests/browserStubs.js'
 import * as path from 'path'
 import { build } from 'esbuild'
 import { assert, reportResults } from './testHelpers.js'
-import { initLogger } from '../src/client/logger.js'
+import { initLogger, getClientLogger } from '../src/client/logger.js'
 import { configureTraces, trace, startTrace } from '../src/client/timing.js'
 import { setVisibility, installFakeClock, uninstallFakeClock, advanceFakeTime, setFakeNow, fireDueTimers } from './browserStubs.js'
-import type { LogPayload } from '../src/shared/types.js'
+import { clearBreadcrumbs, getLastBreadcrumbs, MAX_BREADCRUMBS } from '../src/client/breadcrumbs.js'
+import type { BreadcrumbEntry, LogPayload } from '../src/shared/types.js'
 
 let sent: LogPayload[] = []
-initLogger({
-  appId: 'timing-test',
-  releaseId: 'r1',
-  minSeverity: 'DEBUG',
-  logFunction: async (data) => void sent.push(data),
-})
+function initTimingLogger(): void {
+  initLogger({
+    appId: 'timing-test',
+    releaseId: 'r1',
+    minSeverity: 'DEBUG',
+    logFunction: async (data) => void sent.push(data),
+  })
+}
 
 function resetSent(): void {
   sent = []
@@ -304,6 +307,213 @@ async function testStepStillRunningAtEndKeepsItsOutcome() {
   )
 }
 
+// --- A failed step leaves a breadcrumb ---
+
+function stateCrumbs(): string[] {
+  return getLastBreadcrumbs(MAX_BREADCRUMBS)
+    .filter((crumb) => crumb.type === 'state')
+    .map((crumb) => crumb.name)
+}
+
+interface Outcome {
+  caught: unknown
+  settled: 'resolved' | 'rejected'
+  trailAtCatch: string[]
+}
+
+/** What the caller of a step sees, with the trail as it is on the first line of its catch block. */
+async function outcomeOf(step: () => Promise<unknown>): Promise<Outcome> {
+  try {
+    await step()
+    return { caught: undefined, settled: 'resolved', trailAtCatch: stateCrumbs() }
+  } catch (caught) {
+    return { caught, settled: 'rejected', trailAtCatch: stateCrumbs() }
+  }
+}
+
+async function testFailedStepBeforeInitLogger() {
+  console.log('\nTest: a step that fails before initLogger() leaves its breadcrumb and passes its own error on')
+  clearBreadcrumbs()
+  const own = new Error('too early')
+
+  const { caught, trailAtCatch } = await outcomeOf(() =>
+    startTrace('early_demo').step('boot', () => Promise.reject(own)),
+  )
+
+  assert('the caller got its own error', caught === own, String(caught))
+  assert('the breadcrumb is there', trailAtCatch.join() === 'boot failed', JSON.stringify(trailAtCatch))
+}
+
+async function testLoggedStepErrorHasTheStepInItsTrail() {
+  console.log('\nTest: an error a step threw, logged by the app, has "<step> failed" in its trail')
+  resetSent()
+  clearBreadcrumbs()
+  configureTraces({})
+
+  try {
+    await trace('open_account', async (t) => {
+      await t.step('load session', async () => {})
+      await t.step('load profile', () => Promise.reject(new Error('no profile for jo@example.com')))
+    })
+  } catch (err) {
+    getClientLogger().error(err)
+  }
+
+  const trail = (sent[0]?.jsonPayload?.breadcrumbs ?? []) as BreadcrumbEntry[]
+  const crumb = trail.find((entry) => entry.name === 'load profile failed')
+  assert('the trail holds the failed step', crumb !== undefined, JSON.stringify(trail))
+  assert('it is a state breadcrumb', crumb?.type === 'state', JSON.stringify(crumb))
+  assert('it has no data', crumb?.data === undefined, JSON.stringify(crumb))
+  assert(
+    'the step that worked added nothing',
+    trail.filter((entry) => entry.type === 'state').length === 1,
+    JSON.stringify(trail),
+  )
+}
+
+async function testEveryKindOfThrowPassesThroughUnchanged() {
+  console.log('\nTest: rejecting or throwing at once, an Error or not, the caller gets the same value with the breadcrumb in place')
+  configureTraces({})
+  const thrownValues: [string, unknown][] = [
+    ['an Error', new Error('boom')],
+    ['a string', 'boom'],
+    ['undefined', undefined],
+    ['null', null],
+    ['a TimeoutError', new DOMException('slow', 'TimeoutError')],
+  ]
+
+  for (const [label, value] of thrownValues) {
+    const ways: [string, () => Promise<never>][] = [
+      ['rejected', () => Promise.reject(value)],
+      [
+        'thrown at once',
+        () => {
+          throw value
+        },
+      ],
+    ]
+    for (const [way, fn] of ways) {
+      clearBreadcrumbs()
+      const t = startTrace('throw_demo')
+      const { caught, settled, trailAtCatch } = await outcomeOf(() => t.step('call', fn))
+      t.end()
+      assert(`${label}, ${way}: the same value`, settled === 'rejected' && caught === value, String(caught))
+      assert(`${label}, ${way}: one breadcrumb`, trailAtCatch.join() === 'call failed', JSON.stringify(trailAtCatch))
+    }
+  }
+}
+
+async function testCancelledStepAddsNothing() {
+  console.log('\nTest: a cancelled call, a thrown value named AbortError, adds nothing')
+  configureTraces({})
+  const aborted = new AbortController()
+  aborted.abort()
+  const cancellations: [string, unknown][] = [
+    ['what an aborted signal gives', aborted.signal.reason],
+    ['an Error renamed AbortError', Object.assign(new Error('stop'), { name: 'AbortError' })],
+    ['a plain object, no Error', { name: 'AbortError' }],
+  ]
+
+  for (const [label, value] of cancellations) {
+    clearBreadcrumbs()
+    const t = startTrace('cancel_demo')
+    const { caught, trailAtCatch } = await outcomeOf(() => t.step('call', () => Promise.reject(value)))
+    t.end()
+    assert(`${label}: the same value`, caught === value, String(caught))
+    assert(`${label}: no breadcrumb`, trailAtCatch.length === 0, JSON.stringify(trailAtCatch))
+  }
+}
+
+async function testNestedStepsAddInnerFirst() {
+  console.log('\nTest: each step the error passes adds its own breadcrumb, inner first')
+  clearBreadcrumbs()
+  configureTraces({})
+  const own = new Error('deep')
+
+  const t = startTrace('nested_demo')
+  const { caught, trailAtCatch } = await outcomeOf(() =>
+    t.step('outer', () => t.step('inner', () => Promise.reject(own))),
+  )
+  t.end()
+
+  assert('the same error', caught === own)
+  assert('inner then outer', trailAtCatch.join() === 'inner failed,outer failed', JSON.stringify(trailAtCatch))
+}
+
+async function testSlowFailingStepReportsAndLeavesItsBreadcrumb() {
+  console.log('\nTest: a slow step that then fails is reported as before and leaves its breadcrumb')
+  installFakeClock()
+  try {
+    resetSent()
+    clearBreadcrumbs()
+    configureTraces({ slow_fail_demo: { steps: { call: 1500 } } })
+
+    const t = startTrace('slow_fail_demo')
+    let fail!: () => void
+    const outcome = outcomeOf(() =>
+      t.step('call', () => new Promise((_, reject) => (fail = () => reject(new Error('late'))))),
+    )
+    advanceFakeTime(2000)
+    assert('the slow step was reported', sent.length === 1 && sent[0].labels.step === 'call', JSON.stringify(sent))
+    fail()
+    const { trailAtCatch } = await outcome
+    t.end()
+    assert('the breadcrumb is there', trailAtCatch.join() === 'call failed', JSON.stringify(trailAtCatch))
+    assert('failing sent nothing more', sent.length === 1, JSON.stringify(sent))
+  } finally {
+    uninstallFakeClock()
+  }
+}
+
+async function testHiddenRunStillNotesAFailedStep() {
+  console.log('\nTest: a run that was hidden is never judged slow, and still notes its failed step')
+  clearBreadcrumbs()
+  configureTraces({ hidden_fail_demo: { warnAfterMs: 1500 } })
+
+  const t = startTrace('hidden_fail_demo')
+  setVisibility('hidden')
+  const { trailAtCatch } = await outcomeOf(() => t.step('call', () => Promise.reject(new Error('x'))))
+  setVisibility('visible')
+  t.end()
+
+  assert('the breadcrumb is there', trailAtCatch.join() === 'call failed', JSON.stringify(trailAtCatch))
+}
+
+async function testFailureAroundTheEndOfATrace() {
+  console.log('\nTest: a step called before end() notes a later failure; one called after it does not')
+  clearBreadcrumbs()
+  configureTraces({})
+
+  const t = startTrace('ended_demo')
+  let fail!: () => void
+  const running = outcomeOf(() =>
+    t.step('running', () => new Promise((_, reject) => (fail = () => reject(new Error('later'))))),
+  )
+  t.end()
+  fail()
+  const stillRunning = await running
+  assert('the running step left one', stillRunning.trailAtCatch.join() === 'running failed', JSON.stringify(stillRunning.trailAtCatch))
+
+  clearBreadcrumbs()
+  const own = new Error('after')
+  const after = await outcomeOf(() => t.step('too late', () => Promise.reject(own)))
+  assert('the step after end() passes its error on', after.caught === own)
+  assert('and adds nothing', after.trailAtCatch.length === 0, JSON.stringify(after.trailAtCatch))
+}
+
+async function testLongStepNameKeepsFailed() {
+  console.log('\nTest: a long step name keeps the word "failed"')
+  clearBreadcrumbs()
+  configureTraces({})
+  const longName = 'n'.repeat(5000)
+
+  const t = startTrace('long_demo')
+  const { trailAtCatch } = await outcomeOf(() => t.step(longName, () => Promise.reject(new Error('x'))))
+  t.end()
+
+  assert('the whole name and the word', trailAtCatch[0] === `${longName} failed`, String(trailAtCatch[0]?.length))
+}
+
 // --- Marks ---
 
 async function testMarksAndMeasuresAreClearedOnEnd() {
@@ -346,7 +556,7 @@ async function testWarningPassesTheProductionFloor() {
     t.end()
   } finally {
     uninstallFakeClock()
-    initLogger({ appId: 'timing-test', releaseId: 'r1', minSeverity: 'DEBUG', logFunction: async (data) => void sent.push(data) })
+    initTimingLogger()
   }
 }
 
@@ -373,6 +583,8 @@ async function testTimingCodeIsNotInTheCoreBundle() {
 }
 
 async function run() {
+  await testFailedStepBeforeInitLogger()
+  initTimingLogger()
   await testFastRunSendsNothing()
   await testNoLimitsConfiguredSendsNothing()
   await testTraceLimitReportsWhileAStepIsWaiting()
@@ -383,6 +595,14 @@ async function run() {
   await testCallbackFormEndsOnResolveAndReject()
   await testStepAfterEndAndDoubleEndAreIgnored()
   await testStepStillRunningAtEndKeepsItsOutcome()
+  await testLoggedStepErrorHasTheStepInItsTrail()
+  await testEveryKindOfThrowPassesThroughUnchanged()
+  await testCancelledStepAddsNothing()
+  await testNestedStepsAddInnerFirst()
+  await testSlowFailingStepReportsAndLeavesItsBreadcrumb()
+  await testHiddenRunStillNotesAFailedStep()
+  await testFailureAroundTheEndOfATrace()
+  await testLongStepNameKeepsFailed()
   await testMarksAndMeasuresAreClearedOnEnd()
   await testWarningPassesTheProductionFloor()
   await testTimingCodeIsNotInTheCoreBundle()

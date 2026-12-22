@@ -381,6 +381,7 @@ sendFeedback(text, { attachments: { screenshot }, labels: { orderId } })
 
 ### Gives
 - A `WARNING` when a named run or one of its steps passes its limit, or never finishes. A run inside its limits sends nothing. Hidden or paused runs are never judged.
+- In the browser, a step that throws or rejects adds a `state` breadcrumb `<step> failed`, with or without limits, so the next entry's trail names the call that broke. The error reaches the caller unchanged; logging it stays the app's job. A thrown value named `AbortError` is a cancelled call and adds nothing.
 - Labels `trace`, `run`, `slow` (`trace` or `step`), `step`, plus `timing` in the body.
 - Same API on the client and on the server.
 

@@ -1,3 +1,4 @@
+import { addBreadcrumb } from './breadcrumbs'
 import { getClientLogger } from './logger'
 import { TraceRun, traceMessage, traceLabels, traceContext, type TraceConfig, type TraceReport } from '../shared/trace'
 
@@ -15,6 +16,11 @@ function newPageLocalRunId(): string {
  * trace actually starts.
  */
 export interface Trace {
+  /**
+   * When `fn` throws or rejects, the trail gets a `state` breadcrumb `<name> failed` before the
+   * caller sees the error, which is passed on unchanged. A thrown value named `AbortError` is a
+   * cancelled call and adds nothing, as does a step called after the trace has ended.
+   */
   step<T>(name: string, fn: () => T | Promise<T>): Promise<T>
   end(): void
 }
@@ -97,6 +103,10 @@ function stopWatchdogIfIdle(): void {
   watchdogId = undefined
 }
 
+function isCancellation(thrown: unknown): boolean {
+  return (thrown as { name?: unknown } | null | undefined)?.name === 'AbortError'
+}
+
 async function runStep<T>(run: TraceRun, active: ActiveRun, name: string, fn: () => T | Promise<T>): Promise<T> {
   if (run.isEnded) return fn()
 
@@ -110,6 +120,9 @@ async function runStep<T>(run: TraceRun, active: ActiveRun, name: string, fn: ()
   run.startStep(name)
   try {
     return await fn()
+  } catch (thrown) {
+    if (!isCancellation(thrown)) addBreadcrumb('state', `${name} failed`)
+    throw thrown
   } finally {
     if (!run.isEnded) {
       run.endStep(name)

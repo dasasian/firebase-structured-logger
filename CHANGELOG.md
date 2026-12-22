@@ -9,6 +9,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A trace step that fails leaves a breadcrumb.** In the browser, a `step` whose function throws or rejects adds a `state` breadcrumb `<step> failed`, with no data, before the error reaches the caller, so the trail of the entry you log names the call that broke. It needs no limits. A thrown value named `AbortError` adds nothing.
 - **An entry that could not be sent waits in the browser and is sent later.** Every entry the client logger decides to send (errors, warnings, feedback, repeat summaries and the rest) is saved in `localStorage` before the send and removed when the send succeeds. An offline user or a closed tab no longer loses it: it is sent later in the same visit or the next, with the time, labels and breadcrumbs it was written with. Attachments are kept in IndexedDB; one that could not be kept is named in `attachmentsFailed`. The list holds at most 50 entries and 1 MB, the oldest dropped first, and an entry is deleted after 7 days. A send counts as failed when `logFunction` rejects. `resetSession()` in `/testing` empties the list.
 - **Every client entry has a `clientEntryId` label**, the same on every attempt, so an entry that arrived twice can be recognised. `BaseLabels` declares it and `attachmentsFailed`.
 
