@@ -807,3 +807,11 @@ Full process + gotchas: `../PUBLISHING.md`. The short version:
 7. Tell the `dasasian-web` session the version is on npm. It merges its release branch,
    this repo checks the pages again, and the operator deploys the site. Only
    `npm publish` and the release need your credentials; an agent drives the rest.
+
+**A release candidate goes to the `next` tag.** Its version is `X.Y.Z-rc.N`, the
+CHANGELOG lines stay under `[Unreleased]`, and it is published with
+`npm publish --tag next`. npm 10 gives any version published without a tag the `latest`
+tag, a candidate too, and every new install would then get it. So `prepublishOnly` first
+runs `scripts/refuseCandidateAsLatest.ts`, which stops a candidate that has no other tag. An app
+on `^1.5.0` never gets a candidate; one that tries it names the exact version, in its web
+app and its backend.
