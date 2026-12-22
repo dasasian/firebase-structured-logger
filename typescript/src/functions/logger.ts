@@ -5,6 +5,7 @@ import type { write as FirebaseWrite } from "firebase-functions/logger";
 import type { LogSeverity, LogPayload, BreadcrumbEntry } from "../shared/types";
 import { SEVERITY_ORDER, SEVERITIES, isLogSeverity, isFeedback } from "../shared/severity";
 import { toError, toErrorPayload } from "../shared/error";
+import { BASE_LABEL_KEYS } from "../shared/types";
 import { getAttachmentBucket, getAttachmentPrefix } from "./sourceMapCache";
 import { attachmentPath } from "../shared/paths.js";
 import { makeSelfIgnoringFolder } from "../shared/ignoredFolder.js";
@@ -45,15 +46,18 @@ function writeEntry(entry: Parameters<EntryWriter>[0]): void {
 
 /**
  * JSON.stringify with a circular-safe replacer: a self-referencing object is
- * written as "[Circular]" rather than throwing. Shared by writeJsonLine and the
- * entry-size budget below — both have to measure/emit the exact same bytes.
+ * written as "[Circular]" rather than throwing, and an object that is only used
+ * twice is written twice, as firebase-functions' `write()` does. Shared by
+ * writeJsonLine and the entry-size budget below — both have to measure/emit the
+ * exact same bytes.
  */
 function safeStringify(value: unknown): string {
-  const seen = new WeakSet<object>();
-  return JSON.stringify(value, (_key, v: unknown) => {
+  const ancestors: unknown[] = [];
+  return JSON.stringify(value, function (this: unknown, _key, v: unknown) {
     if (typeof v !== "object" || v === null) return v;
-    if (seen.has(v)) return "[Circular]";
-    seen.add(v);
+    while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) ancestors.pop();
+    if (ancestors.includes(v)) return "[Circular]";
+    ancestors.push(v);
     return v;
   });
 }
@@ -86,38 +90,93 @@ export function writeJsonLine(entry: Parameters<EntryWriter>[0]): void {
 const MAX_ENTRY_BYTES = 90 * 1024;
 const MAX_FIELD_BYTES = 8 * 1024;
 const MAX_LABEL_BYTES = 1024;
+const MAX_ALL_LABELS_BYTES = 32 * 1024;
+const MAX_STACK_BYTES = 10 * 1024;
+const MAX_LAST_RESORT_ERROR_TEXT_BYTES = 4 * 1024;
 const OVERFLOW_ATTACHMENT_NAME = "fsl-overflow.json";
 const STACK_TRUNCATION_MARKER = "    … truncated by fsl";
+const STACK_FRAME_LINE = /^\s+at |@\S*:\d+:\d+$/;
 const PROMOTED_LABELS_FIELD = "logging.googleapis.com/labels";
 const TRACE_FIELD = "logging.googleapis.com/trace";
 const MAX_CLIENT_TIME_AGE_MS = 8 * 24 * 60 * 60 * 1000;
 const MAX_CLIENT_CLOCK_SKEW_MS = 5 * 60 * 1000;
 const ELLIPSIS = "…";
 const ELLIPSIS_BYTES = Buffer.byteLength(ELLIPSIS, "utf-8");
-const STACK_LINES_TO_KEEP_IN_TURN = [30, 15, 7, 3, 1];
+const STACK_FRAMES_TO_KEEP_IN_TURN = [30, 15, 7, 3, 1];
+
+type Entry = Record<string, unknown>;
 
 function entryByteLength(entry: unknown): number {
   return Buffer.byteLength(safeStringify(entry), "utf-8");
 }
 
-/** Cut a string to `maxBytes` UTF-8 bytes, ending in "…" when it was cut. */
+/** The bytes a string takes inside a JSON line, where a quote or a control character is escaped. */
+function bytesInJson(text: string): number {
+  return Buffer.byteLength(JSON.stringify(text), "utf-8") - 2;
+}
+
+/**
+ * Cut a string to `maxBytes` bytes as written in JSON, ending in "…" when it was cut. No
+ * character is cut in half: half of a surrogate pair is written as a six byte escape, more
+ * than the pair, so the longest start that fits never ends in one.
+ */
 function truncateToBytes(text: string, maxBytes: number): string {
-  if (Buffer.byteLength(text, "utf-8") <= maxBytes) return text;
+  if (text.length <= maxBytes && bytesInJson(text) <= maxBytes) return text;
   let lo = 0;
-  let hi = text.length;
+  let hi = Math.min(text.length, maxBytes);
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    if (Buffer.byteLength(text.slice(0, mid), "utf-8") <= maxBytes - ELLIPSIS_BYTES) lo = mid;
+    if (bytesInJson(text.slice(0, mid)) <= maxBytes - ELLIPSIS_BYTES) lo = mid;
     else hi = mid - 1;
   }
   return text.slice(0, lo) + ELLIPSIS;
 }
 
-/** Keep the first `keepLines` lines of a stack, noting that it was cut. */
-function truncateStackLines(stack: string, keepLines: number): string {
+/** A string is cut; anything else that is too large is cut as its JSON text. */
+function truncateValue(value: unknown, maxBytes: number): unknown {
+  if (typeof value === "string") return truncateToBytes(value, maxBytes);
+  const json: string | undefined = safeStringify(value);
+  if (json === undefined || Buffer.byteLength(json, "utf-8") <= maxBytes) return value;
+  return truncateToBytes(json, maxBytes);
+}
+
+function truncateFields(object: object, maxBytesByKey: Record<string, number>): Entry {
+  const next: Entry = { ...object };
+  for (const [key, maxBytes] of Object.entries(maxBytesByKey)) {
+    if (key in next) next[key] = truncateValue(next[key], maxBytes);
+  }
+  return next;
+}
+
+/**
+ * Cut the header of a stack, which holds the whole message, and each frame line, and keep
+ * the first `keepFrames` frames. A frame is looked for after `message`, which can quote
+ * another stack.
+ */
+function truncateStack(stack: string, message: unknown, keepFrames: number): string {
   const lines = stack.split("\n");
-  if (lines.length <= keepLines) return stack;
-  return [...lines.slice(0, keepLines), STACK_TRUNCATION_MARKER].join("\n");
+  const messageStart = typeof message === "string" && message ? stack.indexOf(message) : -1;
+  const linesBeforeMessageEnds =
+    messageStart < 0 ? 0 : stack.slice(0, messageStart + (message as string).length).split("\n").length;
+  const found = lines.findIndex((line, i) => i >= linesBeforeMessageEnds && STACK_FRAME_LINE.test(line));
+  const firstFrame = found < 0 ? lines.length : found;
+
+  const header = firstFrame > 0 ? [truncateToBytes(lines.slice(0, firstFrame).join("\n"), MAX_FIELD_BYTES)] : [];
+  const frames = lines.slice(firstFrame);
+  const kept = frames.slice(0, keepFrames).map((line) => truncateToBytes(line, MAX_LABEL_BYTES));
+  return [...header, ...kept, ...(frames.length > keepFrames ? [STACK_TRUNCATION_MARKER] : [])].join("\n");
+}
+
+function withStacksOf(entry: Entry, original: Entry, keepFrames: number): Entry {
+  const originalError = original.error as Entry | undefined;
+  const next = { ...entry };
+  if (typeof original.stack_trace === "string") {
+    next.stack_trace = truncateStack(original.stack_trace, originalError?.message, keepFrames);
+  }
+  if (typeof originalError?.stack === "string") {
+    next.error = { ...(next.error as Entry), stack: truncateStack(originalError.stack, originalError.message, keepFrames) };
+  }
+  return next;
 }
 
 // Top-level keys writeLog itself puts on the entry, or that it spreads
@@ -135,87 +194,122 @@ const PROTECTED_ENTRY_KEYS = new Set([
   "serviceContext",
   "error",
   "breadcrumbs",
-  "timestamp",
 ]);
 
 /** Keep only the last 10 breadcrumbs, each with its `data` field removed. */
-function shrinkBreadcrumbs(breadcrumbs: BreadcrumbEntry[]): BreadcrumbEntry[] {
-  return breadcrumbs.slice(-10).map(({ data: _data, ...rest }) => rest);
+function shrinkBreadcrumbs(entry: Entry): Entry {
+  if (!Array.isArray(entry.breadcrumbs)) return entry;
+  const breadcrumbs = (entry.breadcrumbs as BreadcrumbEntry[]).slice(-10).map(({ data: _data, ...rest }) => rest);
+  return { ...entry, breadcrumbs };
 }
 
-function withTruncatedMessageFields(entry: Record<string, unknown>): Record<string, unknown> {
-  const next = { ...entry };
-  if (typeof next.message === "string") next.message = truncateToBytes(next.message, MAX_FIELD_BYTES);
-  const error = next.error as Record<string, unknown> | undefined;
-  if (error) {
-    const nextError = { ...error };
-    if (typeof nextError.message === "string") nextError.message = truncateToBytes(nextError.message, MAX_FIELD_BYTES);
-    if (typeof nextError.cause === "string") nextError.cause = truncateToBytes(nextError.cause, MAX_FIELD_BYTES);
-    next.error = nextError;
+function withoutOtherPayloadKeys(entry: Entry): Entry {
+  return Object.fromEntries(Object.entries(entry).filter(([key]) => PROTECTED_ENTRY_KEYS.has(key)));
+}
+
+function withTruncatedTexts(entry: Entry): Entry {
+  const next = truncateFields(entry, { message: MAX_FIELD_BYTES });
+  if (typeof next.error === "object" && next.error !== null) {
+    next.error = truncateFields(next.error, { message: MAX_FIELD_BYTES, name: MAX_FIELD_BYTES, cause: MAX_FIELD_BYTES });
+  }
+  if (Array.isArray(next.breadcrumbs)) {
+    next.breadcrumbs = (next.breadcrumbs as BreadcrumbEntry[]).map((crumb) =>
+      truncateFields(crumb, { timestamp: MAX_LABEL_BYTES, type: MAX_LABEL_BYTES, name: MAX_LABEL_BYTES }),
+    );
   }
   return next;
 }
 
-function withTruncatedLabelValues(entry: Record<string, unknown>): Record<string, unknown> {
-  const labels = entry[PROMOTED_LABELS_FIELD] as Record<string, string> | undefined;
-  if (!labels) return entry;
-  const nextLabels: Record<string, string> = {};
-  for (const [k, v] of Object.entries(labels)) {
-    nextLabels[k] = Buffer.byteLength(v, "utf-8") > MAX_LABEL_BYTES ? truncateToBytes(v, MAX_LABEL_BYTES) : v;
+function withTruncatedLabelValues(entry: Entry): Entry {
+  const labels = entry[PROMOTED_LABELS_FIELD] as Entry;
+  const next: Entry = {
+    ...entry,
+    [PROMOTED_LABELS_FIELD]: Object.fromEntries(
+      Object.entries(labels).map(([key, value]) => [key, truncateValue(value, MAX_LABEL_BYTES)]),
+    ),
+  };
+  if (next.serviceContext) {
+    next.serviceContext = truncateFields(next.serviceContext as object, { service: MAX_LABEL_BYTES, version: MAX_LABEL_BYTES });
   }
-  return { ...entry, [PROMOTED_LABELS_FIELD]: nextLabels };
+  return next;
+}
+
+/** When the labels together are still too large: fsl's own stay, then the app's while they fit. */
+function withoutLabelsOverBudget(entry: Entry): Entry {
+  const labels = entry[PROMOTED_LABELS_FIELD] as Entry;
+  const fslKeys: ReadonlySet<string> = new Set(BASE_LABEL_KEYS);
+  const fslFirst = Object.entries(labels).sort(([a], [b]) => Number(fslKeys.has(b)) - Number(fslKeys.has(a)));
+  let bytes = 0;
+  const kept = fslFirst.filter(([key, value]) => {
+    const size = entryByteLength({ [key]: value });
+    if (bytes + size > MAX_ALL_LABELS_BYTES) return false;
+    bytes += size;
+    return true;
+  });
+  return { ...entry, [PROMOTED_LABELS_FIELD]: Object.fromEntries(kept) };
+}
+
+/**
+ * The last step, for an entry that is large in a way the steps above do not know: only the
+ * fields fsl writes stay, each with a limit, and together the limits are under the budget.
+ */
+function onlyFieldsFslWrites(entry: Entry): Entry {
+  const limits: Record<string, number> = {
+    severity: MAX_LABEL_BYTES,
+    message: MAX_FIELD_BYTES,
+    timestamp: MAX_LABEL_BYTES,
+    [TRACE_FIELD]: MAX_LABEL_BYTES,
+    stack_trace: MAX_STACK_BYTES,
+  };
+  const kept: Entry = { [PROMOTED_LABELS_FIELD]: entry[PROMOTED_LABELS_FIELD] };
+  for (const key of Object.keys(limits)) {
+    if (key in entry) kept[key] = truncateValue(entry[key], limits[key]);
+  }
+  if (typeof entry.serviceContext === "object" && entry.serviceContext !== null) {
+    const { service, version } = entry.serviceContext as Entry;
+    kept.serviceContext = { service, version };
+  }
+  if (typeof entry.error === "object" && entry.error !== null) {
+    const { message, name, cause, stack } = entry.error as Entry;
+    kept.error = truncateFields(
+      { message, name, cause, stack },
+      {
+        message: MAX_LAST_RESORT_ERROR_TEXT_BYTES,
+        name: MAX_LAST_RESORT_ERROR_TEXT_BYTES,
+        cause: MAX_LAST_RESORT_ERROR_TEXT_BYTES,
+        stack: MAX_STACK_BYTES,
+      },
+    );
+  }
+  return kept;
 }
 
 /**
  * Shrink a too-large entry, re-measuring after each step and stopping as soon
  * as it fits under MAX_ENTRY_BYTES. Order runs from least to most useful:
- * breadcrumb `data` first, then whole non-error payload keys, then the tail of
- * a stack (Error Reporting groups on the top frames, so those are kept
- * longest), then long text fields, and label values only as a last resort.
+ * breadcrumb `data` first, then whole non-error payload keys, then the ends of
+ * long texts and labels, then the tail of a stack. Error Reporting groups on
+ * the type and the top frames, so those are kept longest.
  *
  * Builds new objects at every step — the caller's original entry (and the
  * copy saved as the overflow attachment) must not be mutated.
  */
-function shrinkEntry(original: Record<string, unknown>): Record<string, unknown> {
-  const fits = (entry: Record<string, unknown>) => entryByteLength(entry) <= MAX_ENTRY_BYTES;
-
+function shrinkEntry(original: Entry): Entry {
+  const steps: Array<(entry: Entry) => Entry> = [
+    shrinkBreadcrumbs,
+    withoutOtherPayloadKeys,
+    (entry) => withStacksOf(withTruncatedTexts(entry), original, Infinity),
+    withTruncatedLabelValues,
+    withoutLabelsOverBudget,
+    ...STACK_FRAMES_TO_KEEP_IN_TURN.map((frames) => (entry: Entry) => withStacksOf(entry, original, frames)),
+    onlyFieldsFslWrites,
+  ];
   let entry = original;
-  if (fits(entry)) return entry;
-
-  if (Array.isArray(entry.breadcrumbs)) {
-    entry = { ...entry, breadcrumbs: shrinkBreadcrumbs(entry.breadcrumbs as BreadcrumbEntry[]) };
-    if (fits(entry)) return entry;
+  for (const step of steps) {
+    if (entryByteLength(entry) <= MAX_ENTRY_BYTES) break;
+    entry = step(entry);
   }
-
-  const extraKeys = Object.keys(entry).filter((k) => !PROTECTED_ENTRY_KEYS.has(k));
-  if (extraKeys.length > 0) {
-    const trimmed = { ...entry };
-    for (const key of extraKeys) delete trimmed[key];
-    entry = trimmed;
-    if (fits(entry)) return entry;
-  }
-
-  const originalStackTrace = typeof entry.stack_trace === "string" ? entry.stack_trace : undefined;
-  const originalError = entry.error as Record<string, unknown> | undefined;
-  const originalErrorStack = typeof originalError?.stack === "string" ? originalError.stack : undefined;
-  if (originalStackTrace !== undefined || originalErrorStack !== undefined) {
-    for (const keepLines of STACK_LINES_TO_KEEP_IN_TURN) {
-      const next = { ...entry };
-      if (originalStackTrace !== undefined) {
-        next.stack_trace = truncateStackLines(originalStackTrace, keepLines);
-      }
-      if (originalErrorStack !== undefined) {
-        next.error = { ...originalError, stack: truncateStackLines(originalErrorStack, keepLines) };
-      }
-      entry = next;
-      if (fits(entry)) return entry;
-    }
-  }
-
-  entry = withTruncatedMessageFields(entry);
-  if (fits(entry)) return entry;
-
-  return withTruncatedLabelValues(entry);
+  return entry;
 }
 
 // Warned once per process, not per entry — an app producing one oversized
@@ -426,17 +520,16 @@ function writeShrunkEntryAndSaveFull(finishedEntry: Record<string, unknown>, log
   const overflowBucket = attachmentBucketOrNullWhenStorageThrows();
   const overflowPath = attachmentPath(logId, OVERFLOW_ATTACHMENT_NAME, getAttachmentPrefix());
 
-  const shrunkEntry = shrinkEntry(finishedEntry);
-  const shrunkLabels = {
-    ...(shrunkEntry[PROMOTED_LABELS_FIELD] as Record<string, string>),
-    truncated: "true",
-    ...(overflowBucket ? { hasAttachments: "true" } : {}),
+  const flaggedEntry = {
+    ...finishedEntry,
+    [PROMOTED_LABELS_FIELD]: {
+      ...(finishedEntry[PROMOTED_LABELS_FIELD] as Record<string, string>),
+      truncated: "true",
+      ...(overflowBucket ? { hasAttachments: "true" } : {}),
+    },
   };
 
-  writeEntry({
-    ...shrunkEntry,
-    [PROMOTED_LABELS_FIELD]: shrunkLabels,
-  } as unknown as Parameters<EntryWriter>[0]);
+  writeEntry(shrinkEntry(flaggedEntry) as unknown as Parameters<EntryWriter>[0]);
 
   if (overflowBucket) {
     overflowBucket

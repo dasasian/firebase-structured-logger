@@ -17,8 +17,12 @@ if (process.env.FUNCTIONS_EMULATOR === 'true') {
 }
 
 import Module from 'module'
+import { File } from '@google-cloud/storage'
+import 'firebase-functions/logger'
 import { initializeApp } from 'firebase-admin/app'
 import { writeLog, initLogger } from '../src/functions/logger.js'
+import { getLogger } from '../src/functions/requestLogger.js'
+import { createClientLogHandler } from '../src/functions/logHandler.js'
 import {
   configureAttachments,
   resetAttachmentConfig,
@@ -381,6 +385,204 @@ function testSelfReferencingContextDoesNotThrow() {
   assert('an entry was still written', !!entry)
 }
 
+// --- Whichever field is long, the line fits ---
+
+const LINE_LIMIT_BYTES = 90 * 1024
+const HUGE = 100_000
+const huge = bigString(HUGE)
+
+interface WrittenLine {
+  bytes: number
+  entry: Record<string, unknown>
+}
+
+async function writtenBy(write: () => unknown): Promise<WrittenLine | undefined> {
+  const chunks: string[] = []
+  const realOut = process.stdout.write
+  const realErr = process.stderr.write
+  const realWarn = console.warn
+  const grab = ((chunk: unknown) => {
+    chunks.push(String(chunk))
+    return true
+  }) as typeof process.stdout.write
+  process.stdout.write = grab
+  process.stderr.write = grab
+  console.warn = () => {}
+  try {
+    await write()
+  } catch (err) {
+    realErr.call(process.stderr, `    threw: ${String(err).slice(0, 200)}\n`)
+  } finally {
+    process.stdout.write = realOut
+    process.stderr.write = realErr
+    console.warn = realWarn
+  }
+  const line = chunks.join('').split('\n').find((l) => l.startsWith('{'))
+  return line ? { bytes: Buffer.byteLength(line, 'utf-8'), entry: JSON.parse(line) as Record<string, unknown> } : undefined
+}
+
+function stringsIn(value: unknown): string[] {
+  if (typeof value === 'string') return [value]
+  if (typeof value !== 'object' || value === null) return []
+  return Object.entries(value).flatMap(([key, inner]) => [key, ...stringsIn(inner)])
+}
+
+function assertFits(name: string, line: WrittenLine | undefined): void {
+  const labels = labelsOf(line?.entry)
+  assert(
+    `${name}: fits, marked truncated, with its logId`,
+    !!line && line.bytes <= LINE_LIMIT_BYTES && labels.truncated === 'true' && labels.logId?.length === 26 && typeof line.entry.severity === 'string',
+    line ? `${line.bytes} bytes, truncated=${labels.truncated}` : 'no line written',
+  )
+  assert(`${name}: no character is cut in half`, !!line && stringsIn(line.entry).every((text) => !/\p{Surrogate}/u.test(text)))
+}
+
+const errorWith = (fields: Record<string, unknown>) => Object.assign(new Error('boom'), fields)
+const framesOf = (count: number, width: number) =>
+  Array.from({ length: count }, (_, i) => `    at fn${i}_${bigString(width)} (file.js:${i}:1)`).join('\n')
+const manyLabels = (count: number, value: string) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`l${i}`, value]))
+const stackTraceOf = (line: WrittenLine | undefined) => String(line?.entry.stack_trace ?? '')
+const frameLines = (stack: string) => stack.split('\n').filter((l) => l.startsWith('    at '))
+
+async function testEveryFieldInTurnFits() {
+  console.log('\nTest: each field in turn with 100,000 characters gives a line that fits')
+  configureAttachments({ bucket: 'demo-entry-size' })
+  const log = getLogger()
+  const receive = createClientLogHandler()
+  const client = (extra: Record<string, unknown>) =>
+    receive({ data: { message: 'm', severity: 'ERROR', labels: { appId: 'web' }, ...extra } as never })
+  const crumbs = (crumb: Record<string, unknown>) => Array.from({ length: 50 }, (_, i) => ({ timestamp: i, type: 'action', name: 'n', ...crumb }))
+  const shared = { blob: bigString(60_000) }
+
+  const cases: Array<[string, () => unknown]> = [
+    ['the message of an error', () => log.error(new Error(huge))],
+    ['the message of a warning', () => log.warning(huge)],
+    ['error.message alone', () => client({ jsonPayload: { error: { message: huge, name: 'Error' } } })],
+    ['the first line of a stack', () => log.error(errorWith({ stack: `Error: ${huge}\n${framesOf(5, 0)}` }))],
+    ['a stack of 5,000 lines', () => log.error(errorWith({ stack: `Error: boom\n${framesOf(5000, 40)}` }))],
+    ['a stack whose every line is long', () => log.error(errorWith({ stack: `Error: boom\n${framesOf(30, 10_000)}` }))],
+    ['a cause', () => log.error(errorWith({ cause: huge }))],
+    ['a name', () => log.error(errorWith({ name: huge }))],
+    ['a context', () => log.info('m', {}, { blob: huge })],
+    ['one object used three times in the context', () => log.info('m', {}, { a: shared, b: shared, c: shared })],
+    ['one label', () => log.info('m', { big: huge })],
+    ['50 labels', () => log.info('m', manyLabels(50, huge))],
+    ['5,000 labels', () => log.info('m', manyLabels(5000, 'v'.repeat(20)))],
+    ['a label key', () => log.info('m', { [huge]: 'v' })],
+    ['releaseId and appId', () => log.error(new Error('b'), { releaseId: huge, appId: huge })],
+    ['breadcrumb data of a client entry', () => client({ jsonPayload: { breadcrumbs: crumbs({ data: { blob: huge } }) } })],
+    ['breadcrumb names of a client entry', () => client({ jsonPayload: { breadcrumbs: crumbs({ name: huge }) } })],
+    ['a field of a client error fsl does not know', () => client({ jsonPayload: { error: { message: 'm', name: 'E', extra: huge } } })],
+    ['a message that is not text', () => client({ message: { blob: huge } })],
+    ['multi-byte text', () => log.error(new Error('é€😀'.repeat(30_000)))],
+    ['multi-byte text, one byte off', () => log.error(new Error(`a${'😀'.repeat(HUGE)}`))],
+    ...[0, 1, 2, 3].map((offset): [string, () => unknown] => [`emoji after ${offset} letters`, () => log.warning(`${'a'.repeat(offset)}${'😀'.repeat(HUGE)}`)]),
+    ['quotes and newlines', () => log.warning('"\n'.repeat(HUGE / 2))],
+    ['control characters', () => log.error(new Error('\u0001'.repeat(HUGE)))],
+    ['a number label beside long ones', () => log.info('m', { ...manyLabels(200, huge), count: 5 as never })],
+    ['an undefined label beside long ones', () => log.info('m', { ...manyLabels(200, huge), nothing: undefined })],
+    ['every field at once', () => log.error(errorWith({ message: huge, name: huge, cause: huge, stack: `Error: ${huge}\n${framesOf(100, 2000)}` }), manyLabels(50, huge), { blob: huge })],
+  ]
+  for (const [name, write] of cases) assertFits(name, await writtenBy(write))
+  await flush()
+  resetAttachmentConfig()
+}
+
+async function testTypeAndFirstFramesAreKept() {
+  console.log('\nTest: the type and the first frames of a stack are kept')
+  const log = getLogger()
+
+  const thrown = new Error(huge)
+  const reported = await writtenBy(() => log.error(thrown))
+  const written = stackTraceOf(reported)
+  assert('the issue case: the header starts with the type and the message', written.startsWith('Error: xxxx'), written.slice(0, 40))
+  assert('the header is cut, not dropped', written.split('\n')[0].endsWith('…'))
+  const original = frameLines(thrown.stack!).length
+  assert('every frame is kept', original > 0 && frameLines(written).length === original && written.includes('testTypeAndFirstFramesAreKept'), `${frameLines(written).length} of ${original}`)
+
+  const longLines = stackTraceOf(await writtenBy(() => log.error(errorWith({ stack: `Error: boom\n${framesOf(30, 10_000)}` }))))
+  assert('long frames are each cut, and all 30 kept', frameLines(longLines).length === 30 && longLines.includes('at fn29_'), `${frameLines(longLines).length}`)
+
+  const deep = stackTraceOf(await writtenBy(() => log.error(errorWith({ stack: `Error: boom\n${framesOf(5000, 40)}` }))))
+  assert('a deep stack keeps its first 30 frames', frameLines(deep).length === 30 && deep.startsWith('Error: boom\n    at fn0_') && deep.endsWith('… truncated by fsl'), deep.slice(0, 80))
+
+  const quoted = `outer\n${Array.from({ length: 1000 }, (_, i) => `    at inner${i}_${bigString(200)} (their.js:1:1)`).join('\n')}`
+  const wrapped = stackTraceOf(await writtenBy(() => log.error(errorWith({ message: quoted, stack: `Error: ${quoted}\n${framesOf(3, 0)}` }))))
+  assert('a message that quotes a stack does not take the place of the frames', wrapped.includes('at fn0_') && wrapped.includes('at fn2_'), wrapped.slice(-120))
+
+  const firefox = Array.from({ length: 50 }, (_, i) => `fn${i}@https://app.example/a.js:${i + 1}:2`).join('\n')
+  const client = stackTraceOf(
+    await writtenBy(() =>
+      createClientLogHandler()({
+        data: { message: 'm', severity: 'ERROR', labels: { appId: 'web' }, jsonPayload: { error: { message: huge, name: 'Error', stack: firefox } } },
+      }),
+    ),
+  )
+  assert('a Firefox stack has no header and keeps its frames from the first', client.startsWith('fn0@') && client.includes('fn49@'), client.slice(0, 60))
+
+  const everything = await writtenBy(() =>
+    log.error(errorWith({ message: huge, name: huge, cause: huge, stack: `TypeError: ${huge}\n${framesOf(100, 2000)}` }), manyLabels(50, huge), { blob: huge }),
+  )
+  assert('with every field long, the type and the first frame remain', stackTraceOf(everything).startsWith('TypeError: ') && stackTraceOf(everything).includes('at fn0_'))
+  assert('the written message and cause keep their start', String(everything?.entry.message).startsWith('xxxx') && String((everything?.entry.error as Record<string, unknown>)?.cause).startsWith('xxxx'))
+
+  const labelled = await writtenBy(() => log.info('m', { ...manyLabels(200, huge), orgId: 'o1' }, { blob: huge }))
+  assert('when the app labels cannot all fit, fsl\'s own stay', labelsOf(labelled?.entry).appId === 'entry-size' && Object.keys(labelsOf(labelled?.entry)).length > 10)
+}
+
+async function testAHandMadePayloadCannotPassTheLimit() {
+  console.log('\nTest: a payload that fills every field fsl writes, and more, still fits')
+  const receive = createClientLogHandler()
+  const manyLong = manyLabels(100, huge)
+  const hostile = (severity: string) => () =>
+    receive({
+      data: {
+        message: huge,
+        severity: severity as never,
+        labels: { ...manyLong, appId: huge, releaseId: huge, errorType: huge, userId: huge, screen: huge, route: huge, path: huge, view: huge } as never,
+        jsonPayload: {
+          error: { message: huge, name: huge, cause: huge, stack: `Error: ${huge}\n${framesOf(5, 2000)}`, extra: huge },
+          stack_trace: `Error: ${huge}\n${framesOf(5, 2000)}`,
+          serviceContext: { service: huge, other: huge },
+          timestamp: huge,
+          unknown: huge,
+        } as never,
+      },
+    })
+  for (const severity of ['ERROR', 'WARNING']) {
+    const line = await writtenBy(hostile(severity))
+    assertFits(`a hostile ${severity}`, line)
+    assert(`a hostile ${severity}: the first frame remains`, stackTraceOf(line).includes('at fn0_'), stackTraceOf(line).slice(-80))
+  }
+}
+
+async function testBreadcrumbsKeepTheirShape() {
+  console.log('\nTest: a long breadcrumb name is cut and the breadcrumb stays a breadcrumb')
+  const breadcrumbs = Array.from({ length: 50 }, (_, i) => ({ timestamp: i, type: 'action', name: huge }))
+  const line = await writtenBy(() =>
+    createClientLogHandler()({ data: { message: 'm', severity: 'ERROR', labels: { appId: 'web' } as never, jsonPayload: { breadcrumbs: breadcrumbs as never } } }),
+  )
+  const kept = (line?.entry.breadcrumbs ?? []) as Array<Record<string, unknown>>
+  assert('10 breadcrumbs, with their time, type and the start of the name', kept.length === 10 && kept.every((c) => c.type === 'action' && typeof c.timestamp === 'number' && String(c.name).startsWith('xxxx') && String(c.name).endsWith('…')), JSON.stringify(kept[0]).slice(0, 120))
+}
+
+async function testTheAttachmentHoldsTheFullEntry() {
+  console.log('\nTest: the attachment holds the entry as it was before it was cut')
+  configureAttachments({ bucket: 'demo-entry-size' })
+  const saved: string[] = []
+  const realSave = File.prototype.save
+  File.prototype.save = (async (data: Buffer) => void saved.push(data.toString('utf-8'))) as typeof File.prototype.save
+  try {
+    await writtenBy(() => getLogger().error(new Error(huge), { big: huge }, { blob: huge }))
+    await flush()
+  } finally {
+    File.prototype.save = realSave
+    resetAttachmentConfig()
+  }
+  const full = JSON.parse(saved[0] ?? '{}') as Record<string, any>
+  assert('message, stack, label and context are whole', full.message === huge && String(full.stack_trace).includes(huge) && full['logging.googleapis.com/labels']?.big === huge && full.context?.blob === huge)
+}
+
 // --- Runner ---
 
 async function run() {
@@ -394,6 +596,11 @@ async function run() {
   testNoStorageStillShortensWithoutHasAttachments()
   await testOverflowUploadTargetsTheAttachmentPath()
   testSelfReferencingContextDoesNotThrow()
+  await testEveryFieldInTurnFits()
+  await testTypeAndFirstFramesAreKept()
+  await testAHandMadePayloadCannotPassTheLimit()
+  await testBreadcrumbsKeepTheirShape()
+  await testTheAttachmentHoldsTheFullEntry()
   reportResults()
 }
 
