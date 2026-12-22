@@ -23,9 +23,7 @@ struct JSONPayload: Codable, Sendable {
 
 struct ErrorDetail: Codable, Sendable {
     var message: String
-    /// Where the error was logged. The receiver gives this one to Error Reporting.
     var stack: String?
-    var thrownStack: String?
     var name: String
     var code: Int?
     var cause: String?

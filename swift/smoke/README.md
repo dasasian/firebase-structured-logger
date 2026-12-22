@@ -26,14 +26,10 @@ questions of issue #107. It is not the package.
 
 ## Logged errors (questions 2, 6 and 7)
 
-1. Leave the switch "Record where errors are thrown" on.
-2. Press "Log an error (synchronous)", "... thrown deep in async", "Real URLSession failure",
+1. Press "Log an error (synchronous)", "... thrown deep in async", "Real URLSession failure",
    "Real JSONDecoder failure" and "Log from deep inside async".
-3. Press "Shape 1", "Shape 2" and "Shape 3". Each row must say "sent".
-4. Press "Measure the cost of a throw" and wait for its row. Turn the switch off, close the app
-   from the app switcher, open it, and measure again: off at launch, nothing is installed.
-5. Press "... thrown deep in async" once with the switch off. Its entry has no `thrownStack`.
-6. In the Google Cloud console open Error Reporting. Write down which of the three messages
+2. Press "Shape 1", "Shape 2" and "Shape 3". Each row must say "sent".
+3. In the Google Cloud console open Error Reporting. Write down which of the three messages
    ("smoke: shape one line", "... raw addresses", "... report location") have a group, and
    what each group shows as its location.
 
@@ -56,19 +52,18 @@ questions of issue #107. It is not the package.
 
 1. In the app press "Share all" and AirDrop the files to the Mac.
 2. Run `python3 -I swift/smoke/symbolicate.py <the files>`.
-3. Compare with the source. `error.stack` is where the error was logged, `error.thrownStack`
-   where it was thrown. Innermost first:
+3. Compare with the source, innermost first. The stack is where the error was logged:
 
-| Button | `stack` (logged) | `thrownStack` |
-|---|---|---|
-| synchronous | `restoreDraft`, `openWorkspace`, `startSyncTrial` | `readDraft`, then the same three |
-| async, URLSession, JSONDecoder | `startAsyncTrial` only: the others had returned | `fetchFromServer`, `loadProfile`, `refreshAccount`, `startAsyncTrial` |
-| deep inside async | `logAfterSuspending`, `loadProfileAndLogInside`, `refreshAccountAndLogInside` | none: it was never thrown |
-| crash | `decodeHeader`, `openCorruptFile`, `startCrashTrial` | |
-| freeze | `spinTheMainThread`, `rebuildIndex`, `startFreezeTrial` | |
+| Button | Expected |
+|---|---|
+| synchronous | `restoreDraft`, `openWorkspace`, `startSyncTrial` |
+| async, URLSession, JSONDecoder | `startAsyncTrial` only: the functions that threw had returned (#112) |
+| deep inside async | `logAfterSuspending`, `loadProfileAndLogInside`, `refreshAccountAndLogInside` |
+| crash | `decodeHeader`, `openCorruptFile`, `startCrashTrial` |
+| freeze | `spinTheMainThread`, `rebuildIndex`, `startFreezeTrial` |
 
 The `async` functions in these chains are marked `@inline(never)`. Without it the optimizer
-inlines functions this small, and an inlined `async` function is missing from both stacks. An
+inlines functions this small, and an inlined `async` function is missing from the stack. An
 inlined synchronous function is not missing: `atos -i` brings it back.
 
 In a report, check `context.offsetRule` in the report's entry. It says which reading of
@@ -86,14 +81,6 @@ The offset is counted from the binary's load address, so it is the same in every
 is what `atos -offset` takes. ` pc` marks the instruction that was running. A line without it
 is where a call returns to, and a reader looks up one byte earlier, or it can name the next
 line or the wrong function.
-
-## Which stack belongs to which error
-
-`ThrowHook.c` hangs the stack on the thrown error object, so it lives exactly as long as the
-error. It gives none rather than a doubtful one: for an error that was never thrown, a typed
-throw, an error cast to its own type before logging, and an object thrown again from somewhere
-that does not look like it passing up. Check a change to it with
-`join-cases/run.sh <simulator udid> <iOS version>`.
 
 ## Without an iPhone
 

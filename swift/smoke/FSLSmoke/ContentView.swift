@@ -2,15 +2,10 @@ import SwiftUI
 
 struct ContentView: View {
     private let store = RecordStore.shared
-    @AppStorage(throwHookSetting) private var recordsThrows = true
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Toggle("Record where errors are thrown", isOn: $recordsThrows)
-                        .onChange(of: recordsThrows) { applyThrowHookSetting() }
-                }
                 Section("Press") {
                     ForEach(Trial.allCases, id: \.self) { trial in
                         Button(trial.title) { trial.run() }

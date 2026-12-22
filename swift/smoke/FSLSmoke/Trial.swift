@@ -1,6 +1,6 @@
 /// One button each. The raw value is the name `-press` takes at launch.
 enum Trial: String, CaseIterable {
-    case syncError, asyncError, asyncNetwork, asyncDecoding, deepInAsync, shapeOneLine, shapeAddresses, shapeReportLocation, crash, freeze, measureThrows
+    case syncError, asyncError, asyncNetwork, asyncDecoding, deepInAsync, shapeOneLine, shapeAddresses, shapeReportLocation, crash, freeze
 
     var title: String {
         switch self {
@@ -14,7 +14,6 @@ enum Trial: String, CaseIterable {
         case .shapeReportLocation: "Shape 3: reportLocation"
         case .crash: "Crash"
         case .freeze: "Freeze for 10 seconds"
-        case .measureThrows: "Measure the cost of a throw"
         }
     }
 
@@ -31,7 +30,6 @@ enum Trial: String, CaseIterable {
         case .shapeReportLocation: startSyncTrial(shape: .reportLocation, sentence: "smoke: shape report location")
         case .crash: startCrashTrial()
         case .freeze: startFreezeTrial()
-        case .measureThrows: RecordStore.shared.note(throwCostReport())
         }
     }
 }
