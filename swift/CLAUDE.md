@@ -115,3 +115,10 @@ gives the entries that were really sent, `settled()` waits for the sends, and th
 clock. It is not in the main product, so an app does not ship it.
 
 The package's own tests need no phone and no cloud, and the shared cases run among them.
+
+`swift/smoke/` is a small app for what no test can show: a release build on a real iPhone, a real
+crash, a real log function. It is run by hand before a release that changes the iOS client, and
+is in no test command, as the smoke run of the npm package is not. It sends with `URLSession`,
+so it needs no Firebase, and it has one button for each thing to prove. The address of the log
+function and the signing team are in a local settings file that git ignores, beside an example
+file with empty values. A clone without that file builds for the Simulator and sends nowhere.
