@@ -9,6 +9,11 @@ no MCP registry step.
 
 ## Build / test
 
+The npm package is in `typescript/`. Run every `npm` command there, and read the paths in
+this file to the package's own files (`src/`, `tests/`, `smoke/`, `scripts/`, `skills/`,
+`package.json`, `tsconfig*.json`, `CAPABILITIES.md`) from that folder. `README.md`,
+`CHANGELOG.md`, `LICENSE` and `assets/` are at the repo root.
+
 `npm run build` (tsc) · `npm run typecheck` · `npm test`.
 
 **TypeScript 6, not 7, on purpose.** Both were tried against this repo: the emitted `.js`
@@ -753,6 +758,11 @@ before or after it. Prefer observing to wrapping wherever the browser offers it
 It holds every page a person reads. This repo holds three things: a short `README.md`,
 `CAPABILITIES.md` for agents, and the code with its doc comments.
 
+npm takes the README and the licence from the package folder, so `prepack` copies the root
+`README.md` and `LICENSE` into `typescript/`. Git ignores the copies; edit the root files.
+A link in the README is an absolute address: npm resolves a relative one from
+`typescript/`.
+
 The README is the front page: the one npm and GitHub show, and the one a visitor judges
 the package by in a few seconds. It holds what answers "what is this and why would I
 click": the pitch, the picture of how it works (`assets/how-it-works.svg`, whose `alt`
@@ -792,12 +802,13 @@ Full process + gotchas: `../PUBLISHING.md`. The short version:
 1. Update `CHANGELOG.md` ([Keep a Changelog](https://keepachangelog.com) format): rename
    `[Unreleased]` to `[X.Y.Z] — <date>`, open a fresh empty `[Unreleased]`, and update the
    two link refs at the bottom of the file.
-2. Bump `version` in `package.json`.
+2. Bump `version` in `typescript/package.json`.
 3. Commit `chore: release X.Y.Z` and push.
 4. **Wait for CI on `main` to go green** (`gh run list --branch main --limit 1`). 0.7.0
    shipped on a red `main`: `tsconfig.check.json` was never committed, local typecheck
    passed because the file existed here, and nobody looked at the run.
-5. `npm publish` — needs your OTP. Traps: a `404 on PUT` = lapsed token (`npm login`);
+5. `npm publish` from `typescript/` — needs your OTP. Traps: a `404 on PUT` = lapsed token
+   (`npm login`);
    `npm view` can 404 for ~2 min after a *successful* publish (confirm with
    `npm access list packages`, don't re-publish).
    Then `npm dist-tag add @dasasian/firebase-structured-logger@X.Y.Z next`, also with your

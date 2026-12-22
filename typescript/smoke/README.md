@@ -19,6 +19,8 @@ ingestion lag.
 
 ## Setup
 
+Run every command here from `typescript/`.
+
 Needs your own Firebase project on Blaze. Project ids and bucket names are not
 committed — copy `.env.example` to `.env.local` and fill it in.
 

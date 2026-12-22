@@ -92,7 +92,7 @@ The two attributes need `enableActions()` and `enableViews()` once at startup. A
 
 ## Docs
 
-[fsl.dasasian.com](https://fsl.dasasian.com/) · [Changelog](CHANGELOG.md)
+[fsl.dasasian.com](https://fsl.dasasian.com/) · [Changelog](https://github.com/dasasian/firebase-structured-logger/blob/main/CHANGELOG.md)
 
 - **Start:** [Home](https://fsl.dasasian.com/) · [Get started](https://fsl.dasasian.com/start/) · [How it works](https://fsl.dasasian.com/errors-in-error-reporting/)
 - **Set up:** [Source maps](https://fsl.dasasian.com/source-maps/) · [React](https://fsl.dasasian.com/react/) · [Vue](https://fsl.dasasian.com/vue/) · [Cloud Functions](https://fsl.dasasian.com/cloud-functions/) · [Cloud Run](https://fsl.dasasian.com/cloud-run/)

@@ -5,7 +5,7 @@ version: 2
 # immediately regardless of this schedule.
 updates:
   - package-ecosystem: npm
-    directory: "/"
+    directory: "/typescript"
     schedule:
       interval: monthly
     open-pull-requests-limit: 5

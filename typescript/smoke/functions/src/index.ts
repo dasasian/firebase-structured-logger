@@ -2,7 +2,7 @@
  * Smoke-test Cloud Functions.
  *
  * Deployed to a dedicated smoke project so the runner can write real logs and
- * query them back. Never published — `files` in the root package.json is
+ * query them back. Never published — `files` in typescript/package.json is
  * ["dist", "skills"], so `smoke/` stays out of the tarball.
  *
  * They depend on a tarball packed from the working tree at deploy time

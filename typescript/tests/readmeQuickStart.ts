@@ -25,7 +25,7 @@ const WHERE_EACH_NAME_IN_THE_SAY_IT_ONCE_TABLE_LIVES: Record<string, { file: str
 }
 
 function readmeSection(heading: string): string {
-  return fs.readFileSync('README.md', 'utf8').split(`\n## ${heading}\n`)[1]?.split('\n## ')[0] ?? ''
+  return fs.readFileSync('../README.md', 'utf8').split(`\n## ${heading}\n`)[1]?.split('\n## ')[0] ?? ''
 }
 
 function quickStartBlocks(): string[] {

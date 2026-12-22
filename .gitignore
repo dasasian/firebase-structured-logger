@@ -19,16 +19,23 @@ dist/
 *.json
 !package.json
 !package-lock.json
-smoke/functions/package-lock.json
+typescript/smoke/functions/package-lock.json
 !tsconfig.json
 !tsconfig.check.json
 !firebase.json
 
 # Smoke test — real project ids and bucket names live in env files only
+typescript/smoke/.env.local
+typescript/smoke/functions/.env
+typescript/smoke/functions/lib/
+typescript/smoke/**/node_modules/
+# The env files of a checkout that still has them at the old path
 smoke/.env.local
 smoke/functions/.env
-smoke/functions/lib/
-smoke/**/node_modules/
+
+# Copies of the root files, made by `npm pack` and `npm publish`
+typescript/README.md
+typescript/LICENSE
 
 # IDE
 .vscode/
