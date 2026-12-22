@@ -524,8 +524,9 @@ read only what a file's fixed format says.
 **`fsl logs` reads the entries fsl wrote, unless `--all` asks for every line.** The scan
 stops at 5000 entries, and on Cloud Run a service's own request lines fill it: a question
 over seven days was answered from the last day, and `schema` showed two labels. So the
-filter asks Cloud Logging for entries that carry the `appId` label, which every entry fsl
-writes has. `--all` reads every line of the service, for the failure where fsl wrote
+filter asks Cloud Logging for entries that carry the `logId` label, which the backend puts on
+every line it writes, its own and those it receives. It asked for `appId` before, which a
+backend's own lines did not have, and a failed function's error was not found. `--all` reads every line of the service, for the failure where fsl wrote
 nothing: out of memory, a crash at startup. A query that finds nothing says that `--all`
 exists, because that is the moment an agent needs it. When the scan stopped at its limit
 and nothing matched, the answer is "not known", never "0 matched": the tool read the
