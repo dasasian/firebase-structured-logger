@@ -90,8 +90,8 @@ const OVERFLOW_ATTACHMENT_NAME = "fsl-overflow.json";
 const STACK_TRUNCATION_MARKER = "    … truncated by fsl";
 const PROMOTED_LABELS_FIELD = "logging.googleapis.com/labels";
 const TRACE_FIELD = "logging.googleapis.com/trace";
-const MAX_SUMMARY_AGE_MS = 8 * 24 * 60 * 60 * 1000;
-const MAX_SUMMARY_CLOCK_SKEW_MS = 5 * 60 * 1000;
+const MAX_CLIENT_TIME_AGE_MS = 8 * 24 * 60 * 60 * 1000;
+const MAX_CLIENT_CLOCK_SKEW_MS = 5 * 60 * 1000;
 const ELLIPSIS = "…";
 const ELLIPSIS_BYTES = Buffer.byteLength(ELLIPSIS, "utf-8");
 const STACK_LINES_TO_KEEP_IN_TURN = [30, 15, 7, 3, 1];
@@ -384,15 +384,16 @@ interface CloudLoggingTimestamp {
   nanos: number;
 }
 
-function repeatSummaryTimestamp(
+function honouredClientTimestamp(
   labels: Record<string, unknown>,
   isoTimestamp: string | undefined,
 ): CloudLoggingTimestamp | undefined {
-  if (labels.repeatCount === undefined || !isoTimestamp) return undefined;
+  const isLateOrSummary = labels.sentLate === "true" || labels.repeatCount !== undefined;
+  if (!isLateOrSummary || !isoTimestamp) return undefined;
   const parsed = Date.parse(isoTimestamp);
   if (Number.isNaN(parsed)) return undefined;
   const now = Date.now();
-  if (now - parsed > MAX_SUMMARY_AGE_MS || parsed - now > MAX_SUMMARY_CLOCK_SKEW_MS) return undefined;
+  if (now - parsed > MAX_CLIENT_TIME_AGE_MS || parsed - now > MAX_CLIENT_CLOCK_SKEW_MS) return undefined;
   return { seconds: Math.floor(parsed / 1000), nanos: (parsed % 1000) * 1_000_000 };
 }
 
@@ -538,7 +539,7 @@ export function writeLog(
 
   const { reportingFields, jsonPayload } = moveStackForErrorReporting(payload, severity, labels);
   const fallbackTrace = traceField();
-  const summaryTimestamp = repeatSummaryTimestamp(labels, payload.timestamp);
+  const clientTimestamp = honouredClientTimestamp(labels, payload.timestamp);
 
   const finishedEntry: Record<string, unknown> = {
     severity,
@@ -547,7 +548,7 @@ export function writeLog(
     ...(fallbackTrace ? { [TRACE_FIELD]: fallbackTrace } : {}),
     ...reportingFields,
     ...jsonPayload,
-    ...(summaryTimestamp ? { timestamp: summaryTimestamp } : {}),
+    ...(clientTimestamp ? { timestamp: clientTimestamp } : {}),
   };
 
   if (entryByteLength(finishedEntry) <= MAX_ENTRY_BYTES) {

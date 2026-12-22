@@ -38,7 +38,12 @@ export interface BaseLabels {
   firstSeen?: string
   /** On a repeat summary: when the last counted repeat happened, ISO time. */
   lastSeen?: string
-  /** `true` on a repeat summary sent by a later visit than the one that counted the repeats. */
+  /**
+   * `true` on an entry that arrived later than it was written: its first send did not succeed,
+   * or it is a repeat summary counted by an earlier visit. Its `timestamp` is the time it was
+   * written (a repeat summary's is `lastSeen`); Cloud Logging's `receiveTimestamp` says when it
+   * arrived.
+   */
   sentLate?: string
   /** `true` when the entry was too large for Cloud Logging and fsl cut it down; the full entry is an attachment. */
   truncated?: string
@@ -58,6 +63,13 @@ export interface BaseLabels {
   step?: string
   /** `true` on a report a person sent with `sendFeedback()`. */
   feedback?: string
+  /**
+   * The entry's id, made by the client when it writes the entry and the same on every attempt
+   * to send it, so an entry that arrived twice can be recognised. Client entries only.
+   */
+  clientEntryId?: string
+  /** The names of attachments the entry was sent without, joined with `,`. Client entries only. */
+  attachmentsFailed?: string
 }
 
 /** Every key of `BaseLabels`, for tools that need the names at run time. */
@@ -65,7 +77,7 @@ export const BASE_LABEL_KEYS = [
   'appId', 'userId', 'screen', 'platform', 'browser', 'releaseId', 'errorType', 'errorCategory',
   'route', 'path', 'view', 'routeSource', 'repeatKey', 'repeatOf', 'repeatCount', 'firstSeen',
   'lastSeen', 'sentLate', 'truncated', 'hasAttachments', 'logId', 'functionName', 'trace', 'run',
-  'slow', 'step', 'feedback',
+  'slow', 'step', 'feedback', 'clientEntryId', 'attachmentsFailed',
 ] as const satisfies readonly (keyof BaseLabels)[]
 
 /**
@@ -101,10 +113,10 @@ export interface LogPayload {
   /** Base64-encoded attachments keyed by name. Uploaded to GCS, stripped before writing to Cloud Logging. */
   attachments?: Record<string, string>
   /**
-   * Client-supplied ISO timestamp. Only honoured for a repeat summary
-   * (`labels.repeatCount` present), and only within the last 8 days and not
-   * more than 5 minutes in the future — see `writeLog`'s production branch.
-   * Anything else keeps the server's own time.
+   * Client-supplied ISO timestamp: when the entry was written. Only honoured for an entry sent
+   * late (`labels.sentLate` is `'true'`) or a repeat summary (`labels.repeatCount` present),
+   * and only within the last 8 days and not more than 5 minutes in the future. Anything else
+   * keeps the server's own time.
    */
   timestamp?: string
 }

@@ -24,6 +24,7 @@ if (process.env.FUNCTIONS_EMULATOR === 'true') {
   process.exit(1)
 }
 
+import type { LogSeverity } from '../src/shared/types.js'
 import { writeLog, initLogger, writeJsonLine } from '../src/functions/logger.js'
 import { getLogger, withLogging } from '../src/functions/requestLogger.js'
 import { HttpsError } from 'firebase-functions/v2/https'
@@ -290,6 +291,42 @@ function testOutOfRangeSummaryTimestampIsIgnored() {
     }),
   )
   assert('a timestamp more than 5 minutes in the future is ignored', !('timestamp' in (future ?? {})), JSON.stringify(future))
+}
+
+// --- The written time of an entry sent late (#105) ---
+
+const LATE_ENTRIES: { kind: string; severity: LogSeverity; labels: Record<string, string> }[] = [
+  { kind: 'error', severity: 'ERROR', labels: { errorType: 'Error' } },
+  { kind: 'warning', severity: 'WARNING', labels: {} },
+  { kind: 'feedback', severity: 'NOTICE', labels: { feedback: 'true' } },
+  { kind: 'info', severity: 'INFO', labels: {} },
+]
+
+function writtenTimeOfALateEntry(entry: (typeof LATE_ENTRIES)[number], timestamp: string): unknown {
+  const [written] = captureEntries(() =>
+    writeLog({
+      message: `late ${entry.kind}`,
+      severity: entry.severity,
+      labels: { appId: 'acme', sentLate: 'true', ...entry.labels } as never,
+      timestamp,
+    }),
+  )
+  return written?.timestamp
+}
+
+function testTheWrittenTimeOfALateEntryIsKeptWithinTheLimits() {
+  console.log('\nTest: the written time of a late entry of each kind is kept, and refused outside the limits')
+  initLogger({ appId: 'acme', minSeverity: 'DEBUG' })
+
+  const written = Date.now() - 3 * 24 * 60 * 60 * 1000
+  for (const entry of LATE_ENTRIES) {
+    const kept = writtenTimeOfALateEntry(entry, new Date(written).toISOString()) as { seconds?: number } | undefined
+    assert(`${entry.kind}: the written time is kept`, kept?.seconds === Math.floor(written / 1000), JSON.stringify(kept))
+    const tooOld = new Date(Date.now() - 9 * 24 * 60 * 60 * 1000).toISOString()
+    assert(`${entry.kind}: older than 8 days is refused`, writtenTimeOfALateEntry(entry, tooOld) === undefined)
+    const tooFuture = new Date(Date.now() + 6 * 60 * 1000).toISOString()
+    assert(`${entry.kind}: more than 5 minutes ahead is refused`, writtenTimeOfALateEntry(entry, tooFuture) === undefined)
+  }
 }
 
 // --- Unknown severity (#28) ---
@@ -934,6 +971,7 @@ async function run() {
   testSummaryTimestampIsUsed()
   testNonSummaryTimestampIsIgnored()
   testOutOfRangeSummaryTimestampIsIgnored()
+  testTheWrittenTimeOfALateEntryIsKeptWithinTheLimits()
   testUnknownSeverityDoesNotCrash()
   testUnknownSeverityIsNotSilent()
   testUnknownSeverityBypassedTheFloor()
