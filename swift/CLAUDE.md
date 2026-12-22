@@ -116,8 +116,13 @@ with its own description and its underlying error as `cause`. The error can be l
 cases of one type and catches them in one place, so with the type alone Error Reporting makes one
 group of them and a real bug hides in a harmless one. The values in a case are left out, because
 they can be personal: `tooBig(name: "…")` is `SaveError.tooBig`. A struct or a class gives its
-type name. An `NSError` of Apple's or of a library gives its domain and code,
-`NSURLErrorDomain -1009`; that form is to be tried against Error Reporting before it is built.
+type name.
+
+**A network error is named in words too: `URLError.timedOut`**, from the names Apple gives the codes,
+in a table in the package. Error Reporting ignores the digits of a type: with `NSURLErrorDomain -1009`
+and `NSURLErrorDomain -1001` it made one group of "offline" and "timed out", and `.1001` did no
+better. Any other `NSError` gives its domain and code, `NSCocoaErrorDomain 4`. Two codes of such a
+domain in one function are one group there, and the label still tells them apart.
 
 For an error declared in Swift the name comes from its type, never from the `NSError` it bridges to:
 every Swift error bridges to one, its code there is the place of the case in the list, which changes when a case is added,
