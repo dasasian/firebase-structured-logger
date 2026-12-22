@@ -129,13 +129,23 @@ fsl adds the `action` step and then runs the app's action, so an error that acti
 step in its trail. Each form of SwiftUI's `Button` has the same form with `fslAction`: a title that
 is translated, a title from a variable, a system image, a role, and any label the app draws.
 
-There is no `.fslAction` modifier. A modifier sees the touch and not the action, so it misses a
+There is no `.fslAction` view modifier. A modifier sees the touch and not the action, so it misses a
 keyboard shortcut and VoiceOver, which press a button without a touch, and a tap gesture added to
 a button in a `List` can stop the button from working. The step is part of the action, so it is there
 exactly when the action ran: a disabled button adds nothing.
 
 A test holds the string literal case: `Button("pay.title", fslAction: …)` must take the
 `LocalizedStringKey` form, or the app loses its translations and nothing else fails.
+
+**A switch or a picker is named on the value it changes:**
+`Toggle("Save card", isOn: $saveCard.fslAction("save_card"))`. It is an extension of `Binding`, so
+it works on any control that takes one, the app's own too. fsl adds the step and then sets the
+value. A change the app makes itself adds nothing, which `.onChange(of:)` cannot tell apart: the
+trail would say that the person moved a switch they never touched. The new value is not recorded.
+
+Not on a `Slider`, which sets its value many times in one drag and would fill the trail. There is
+no second way that names the value where it is declared: it saves a few characters, and works only
+for a value the view owns.
 
 A screen shown by UIKit is named with calls instead of a modifier.
 
