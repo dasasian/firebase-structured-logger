@@ -122,9 +122,20 @@ finish. An app needs no queue of its own for feedback, so `sendFeedback` sends, 
 
 `.fslScreen(_:route:ids:)` is a place the person is in: the `screen`, `route` and `path` labels
 and one `nav` step. The one in front names the entry. `.fslView(_:)` is a label only, joined in
-`view`, and holds only what the app marked as a view. `.fslAction(_:)` names what a control
-does and adds an `action` step before the control's own action runs, so an error that action
-throws has the step in its trail.
+`view`, and holds only what the app marked as a view.
+
+**A button's action is named inside the button:** `Button("Pay", fslAction: "tap_pay") { pay() }`.
+fsl adds the `action` step and then runs the app's action, so an error that action throws has the
+step in its trail. Each form of SwiftUI's `Button` has the same form with `fslAction`: a title that
+is translated, a title from a variable, a system image, a role, and any label the app draws.
+
+There is no `.fslAction` modifier. A modifier sees the touch and not the action, so it misses a
+keyboard shortcut and VoiceOver, which press a button without a touch, and a tap gesture added to
+a button in a `List` can stop the button from working. The step is part of the action, so it is there
+exactly when the action ran: a disabled button adds nothing.
+
+A test holds the string literal case: `Button("pay.title", fslAction: …)` must take the
+`LocalizedStringKey` form, or the app loses its translations and nothing else fails.
 
 A screen shown by UIKit is named with calls instead of a modifier.
 
