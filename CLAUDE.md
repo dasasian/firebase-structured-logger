@@ -152,11 +152,10 @@ What is legitimately module-scoped here, and why:
 | `AsyncLocalStorage` in `requestLogger` | per-request by design, not global |
 | the set of errors a backend logger has written | a `WeakSet` keyed by the error object itself: no config, no size, gone with the error |
 
-**Repeat summaries live in `localStorage`, and that is shared across tabs.** The budget
-and duplicate counts are per tab (`sessionStorage`), but a pending summary has to survive
-the tab closing, so it goes where every tab of the origin can see it. Each summary has its
-own id, is keyed by signature + `releaseId` + `userId`, and is removed by the tab that
-sends it; a rare double-send is visible by that id. Anything added there needs the same
+**The waiting entries live in `localStorage`, and that is shared across tabs.** The budget
+and duplicate counts are per tab (`sessionStorage`), but an entry that was not sent has to
+survive the tab closing, so it goes where every tab of the origin can see it ("An entry
+waits in the browser until it is sent", below). Anything added there needs the same
 treatment: an id, an owner, a size cap and an expiry.
 
 **Where browser storage fails, the limiter keeps the same state in memory.** A page can
@@ -165,17 +164,16 @@ sandboxed iframe, blocked site data, a full quota, and Node, where an app's test
 no DOM. The limiter read a fresh state on each call there, so it counted nothing: twenty
 of the same error sent twenty entries, and a test saw a stream no browser sends. So from
 the first read or write that fails, that store's state (the budget and duplicate counts,
-or the summary queue) lives in a module variable for the rest of the page load. A reload
+or the waiting entries) lives in a module variable for the rest of the page load. A reload
 loses it, which is far less than no limit. There is no option and no warning: the app has
 nothing to change.
 
-**fsl sends repeat summaries itself, and the logger has no method for it.** Sending is two
-steps: counts become queued summaries when the tab goes hidden or their hour is up, and
-the queue is then sent, also once after `initLogger` for a previous visit's. One step
-offered as a public method reads as the whole job and sends nothing by itself.
-`tests/publicApi.ts` pins the client logger's public members, so a method that becomes
-public by accident fails the typecheck. A test sends summaries the way a browser does:
-`setVisibility('hidden')`.
+**fsl sends repeat summaries itself, and the logger has no method for it.** The counts of a
+tab become summaries when the tab goes hidden or their hour is up, and each summary is then
+an entry like any other: written once, sent, and kept until it is sent. A public method
+would read as the way to send them, and an app has nothing to call. `tests/publicApi.ts`
+pins the client logger's public members, so a method that becomes public by accident fails
+the typecheck. A test sends summaries the way a browser does: `setVisibility('hidden')`.
 
 **The client logger is a session singleton.** `Logger` is exported as a *type
 only* — annotate with `Logger<AppLabels>`, construct via `initLogger()`. A
@@ -188,6 +186,68 @@ and correctly so: requests are concurrent, so each gets its own writer via
 `tests/configureTwice.ts` asserts the second-call semantics of every
 `configureX`/`init`. **A new configure/init function needs a case in that
 file** — its absence is what let both bugs ship.
+
+## An entry waits in the browser until it is sent
+
+A send can fail: the user is offline, the tab closes, the log function refuses. So the
+client logger saves every entry before it sends it, and removes it only when the send has
+succeeded. What is left is sent later, in the same visit or the next. This holds for every
+entry that passed the severity floor and the rate limiter: errors, warnings, feedback,
+repeat summaries, and `info` and `debug` where the floor lets them through.
+
+A checkout error at 10:02, with the user offline; the tab closes at 10:03; the user is back
+at 18:40. The entry goes out then, stamped 10:02, with the trail, the labels and the release
+of 10:02.
+
+**Two stores, because they fail differently.** The entry is in `localStorage`, which writes
+before the next line runs, so an entry is never lost to a tab that closes. Its attachments
+are in IndexedDB, under the entry's id: `localStorage` holds about 5 MB for the whole
+origin, and one screenshot can fill it. IndexedDB writes in the background, so an attachment
+can be lost where its entry is not. An entry sent without one names it in
+`attachmentsFailed`. An entry with no attachment never opens IndexedDB.
+
+**The save never holds up the send.** The send starts as soon as the entry is in
+`localStorage`, and never waits for IndexedDB. A browser with a broken IndexedDB logs as if
+there were none.
+
+**An entry is written once.** Its labels, trail, release and time are those of the moment it
+was written, and a later send reads none of them again. So an entry written before a sign-out
+keeps the user it was written for, and the limiter, which let it through once, does not judge
+it again or spend budget on it.
+
+**Every entry has a `clientEntryId`**, made when it is written and the same on every attempt.
+A send can arrive and its answer be lost, and two open tabs can send the same waiting entry;
+both are accepted, and the id shows them. `logId` cannot do this: the server makes a new one
+on each arrival. "Client" is every frontend, the native ones included.
+
+**An entry sent from the waiting list says so.** It carries `sentLate: "true"`, which means
+"arrived later than it was written", in the same visit or a later one, and its `timestamp`,
+the time it was written; a repeat summary's is its `lastSeen`, late or not. The server keeps
+a client's time only for those two, and only from 8 days back to 5 minutes ahead. A first
+attempt sends no time and gets the server's: a user's clock can be wrong, and there it would
+buy nothing.
+
+**When the waiting entries go.** After `initLogger`, on the minute timer, and when the tab
+goes hidden. They go one at a time, and a pass stops at the first that fails, so a user who
+is offline makes one request a minute and not fifty. The one that failed goes to the back:
+an entry the log function will never accept cannot hold up the rest.
+
+**The limits are fixed: 50 entries, 1 MB in all, 7 days.** Past the first two the oldest is
+dropped; past the third an entry is deleted, not sent. The megabyte is for the app: the 5 MB
+are its own too, and a logger must not fill them. Seven days is inside the eight the server
+accepts. An attachment is deleted with its entry, and one whose entry is gone is deleted at
+the next start. There is no option: `maxPendingSummaries` and `summaryMaxAgeDays`, from when
+only summaries waited, are deprecated and until 2.0 set the limits of the whole list.
+Summaries that an earlier version left under its own key are taken into the list once.
+
+**A repeat summary describes its own error, not the moment it is written.** It is written when
+the tab goes hidden or the hour is up, and by then the user can be on another page. So it
+carries the `screen`, `route` and `path` of the last repeat it counts, no `view` and no trail,
+and the labels given to `setUser` only while that user is still the one signed in. Read at
+that later moment instead, a Checkout error's summary said `route: /home`.
+
+The backend logger has none of this. It writes to its process's own output, and there is no
+send that can fail.
 
 ## Shared SDKs — one copy in the user's tree
 
@@ -617,7 +677,7 @@ errors happened. jsdom has no layout, so tests stub `checkVisibility` in
 output, after cleaning, size limits and the rate limiter — not a getter of internal
 state; a getter would let an app's test pass while the sent entry is wrong.
 `resetSession()` is separate from `capture.clear()` on purpose: one resets the
-logger's session state, the other the test's list. No core module imports
+logger's session state, the waiting entries included, the other the test's list. No core module imports
 `/testing`, and nothing in it may need a DOM.
 
 Log calls return `void`: a promise would be a floating promise at every log call in an
