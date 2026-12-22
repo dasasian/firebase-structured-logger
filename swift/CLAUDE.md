@@ -59,16 +59,28 @@ which boxes of the App Store's privacy section each part of fsl means; the answe
 ## An error is the app's sentence, the error, and the line that logged it
 
 `error("sign-out failed", error)`. The sentence says what the app was doing, which the error
-does not know; it is the entry's `message`. The error gives `errorType`, its domain when it is
-an `NSError` or bridged to one and its type name otherwise, and `jsonPayload.error`, with its
-code, its own description and its underlying error as `cause`. The error can be left out.
+does not know; it is the entry's `message`. The error gives `errorType` and `jsonPayload.error`,
+with its own description and its underlying error as `cause`. The error can be left out.
+
+**`errorType` is the type and the case: `SaveError.diskFull`.** A Swift app lists its errors as
+cases of one type and catches them in one place, so with the type alone Error Reporting makes one
+group of them and a real bug hides in a harmless one. The values in a case are left out, because
+they can be personal: `tooBig(name: "…")` is `SaveError.tooBig`. A struct or a class gives its
+type name. An `NSError` of Apple's or of a library gives its domain and code,
+`NSURLErrorDomain -1009`; that form is to be tried against Error Reporting before it is built.
+
+The name comes from the Swift type and never from the bridged `NSError`: every Swift error bridges
+to one, its code there is the place of the case in the list, which changes when a case is added,
+and the domain of a private type holds a memory address.
+
+The error's description is its `errorDescription` when it is a `LocalizedError`, and its
+`errorType` when it is not: Swift's stand-in, "The operation couldn't be completed", says nothing.
 
 The file, the line and the function come from the compiler. They need no symbols and can be
 read at once. An app's own wrapper around `error` must take them and pass them on, or every
 error seems to come from the wrapper.
 
-A repeat is recognised as on the web, with the error's code added: type, code, sentence, screen
-and the last 3 actions. The error's own description is not in it, because it can change each
+A repeat is recognised as on the web: `errorType`, sentence, screen and the last 3 actions. The error's own description is not in it, because it can change each
 time.
 
 **`error.stack` is one line, written as JavaScript writes a stack.** Error Reporting reads the
