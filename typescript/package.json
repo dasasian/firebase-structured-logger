@@ -128,9 +128,9 @@
     "smoke:install": "tsx smoke/install.ts"
   },
   "dependencies": {
-    "@google-cloud/storage": "^7.19.0 || ^8.1.0",
+    "@google-cloud/storage": "^7.19.0 || ^8.1.0 || ^9.1.0",
     "@jridgewell/trace-mapping": "^0.3.31",
-    "minimatch": "^9.0.9",
+    "minimatch": "^11.0.19",
     "ulid": "^3.0.2"
   },
   "peerDependencies": {
