@@ -11,13 +11,17 @@ export interface BaseLabels {
   userId?: string
   /** The screen name, from navigation, `navigatedTo()` or the deprecated `setScreen()`. */
   screen?: string
-  /** The browser's platform: `ios`, `android`, `macos`, `windows`, `linux`, `web` when none match, or `unknown` outside a browser. Client entries only. */
+  /** The browser's platform: `ios`, `android`, `macos`, `windows`, `linux`, `web` when none match, or `unknown` outside a browser. The iOS client writes `ios` too; an entry with `browser` came from a web page. Client entries only. */
   platform?: string
   /** The browser family, e.g. `Chrome`. Client entries only. */
   browser?: string
   /** The release the code was built from, from `initLogger({ releaseId })`; the key to its source maps. */
   releaseId?: string
-  /** The error's class name, e.g. `TypeError`. Set on error entries. */
+  /**
+   * The error's class name, e.g. `TypeError`. Set on error entries. On iOS it is the type and the
+   * case, `SaveError.diskFull`; a network error is `URLError.timedOut`, and any other `NSError`
+   * its domain and code, `NSCocoaErrorDomain 4`.
+   */
   errorType?: string
   /** What kind of failure it was, e.g. `crash`. Set by the global error handlers. */
   errorCategory?: string
@@ -77,6 +81,10 @@ export interface BaseLabels {
    * `maxAttachmentBytes` allows, unreadable, or not kept for a later send. Client entries only.
    */
   attachmentsFailed?: string
+  /** The phone's hardware model, e.g. `iPhone18,1`. iOS client entries only. */
+  deviceModel?: string
+  /** The version of iOS, e.g. `27.2`. iOS client entries only. */
+  osVersion?: string
 }
 
 /** Every key of `BaseLabels`, for tools that need the names at run time. */
@@ -84,7 +92,7 @@ export const BASE_LABEL_KEYS = [
   'appId', 'userId', 'screen', 'platform', 'browser', 'releaseId', 'errorType', 'errorCategory',
   'route', 'path', 'view', 'routeSource', 'repeatKey', 'repeatOf', 'repeatCount', 'firstSeen',
   'lastSeen', 'sentLate', 'truncated', 'hasAttachments', 'logId', 'functionName', 'trace', 'run',
-  'slow', 'step', 'feedback', 'clientEntryId', 'attachmentsFailed',
+  'slow', 'step', 'feedback', 'clientEntryId', 'attachmentsFailed', 'deviceModel', 'osVersion',
 ] as const satisfies readonly (keyof BaseLabels)[]
 
 /**
@@ -106,6 +114,13 @@ export interface ErrorPayload {
   stack?: string
   name?: string
   cause?: string
+  /**
+   * The call stack of a native client as addresses, one frame on each line:
+   * `<binary> <build UUID> 0x<offset>`, with ` pc` after it for the instruction that was running.
+   * Without ` pc` the offset is where a call returns to. The offset counts from the binary's load
+   * address. Reading it needs the build's symbols.
+   */
+  nativeStack?: string
 }
 
 export interface LogPayload {
