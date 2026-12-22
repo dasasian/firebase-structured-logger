@@ -181,6 +181,11 @@ for a value the view owns.
 
 A screen shown by UIKit is named with calls instead of a modifier.
 
+**Anything else is a step from code**, with the web's names: `FSL.bc.action("refresh_menu")`,
+`FSL.bc.state("cart_emptied")` and `FSL.bc.handledError(error)`. A pull to refresh, a tap gesture
+or a link that opened the app has no mark of its own, and gets none: a mark for each would always
+miss one.
+
 **A step's name is a `StaticString`, and a step carries no data** but a `nav` step's route and
 path. The compiler then refuses a name with an email or an id in it. The web cannot check that.
 
