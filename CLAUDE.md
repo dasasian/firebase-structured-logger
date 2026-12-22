@@ -242,14 +242,18 @@ attempt sends no time and gets the server's: a user's clock can be wrong, and th
 buy nothing.
 
 **When the waiting entries go.** After `initLogger`, on the minute timer, when the browser says
-that the connection is back (its `online` event), and when the tab
+that the connection is back (its `online` event) and the tab is visible, and when the tab
 goes hidden. They go one at a time, and a pass stops at the first that fails, so a user who
 is offline makes one request a minute and not fifty. The one that failed goes to the back:
 an entry the log function will never accept cannot hold up the rest.
 
 The `online` event is there because the minute after a reconnect is when a person closes the
 tab. It is a hint that a send can work now and no proof, so it starts the same pass as the timer:
-if the first send fails, the pass ends and nothing is lost.
+if the first send fails, the pass ends and nothing is lost. Every tab of the origin gets the
+event at the same moment and they share the list, so if each one sent, two tabs would send every
+entry twice. So a hidden tab does nothing on the event: the visible one sends for all of them, and
+with none visible the timer does. Two windows side by side can still both send, and
+`clientEntryId` shows it.
 
 **The limits are fixed: 50 entries, 1 MB in all, 7 days.** Past the first two the oldest is
 dropped; past the third an entry is deleted, not sent. The megabyte is for the app: the 5 MB
