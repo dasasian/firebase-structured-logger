@@ -33,8 +33,13 @@ the user is set again.
 report must not carry the last person's steps. Labels win in the web's order: what fsl knows,
 then the user's, then the call's own.
 
-**Labels are `[String: String?]` everywhere.** `nil` means "no value", replaces a label fsl set
-itself, and is not sent, as `undefined` does on the web. A `[String: String]` passes as it is.
+**A label is named by plain text or by a name the app declared.** `labels: ["orderId": id]` always
+works. An app that writes `extension FSL.LabelKey { static let orderId: Self = "orderId" }` once can
+write `labels: [.orderId: id]`, and a mistyped name does not compile. Declaring is optional, as a
+labels type is on the web; there it then holds for every call, and here plain text still passes.
+
+**A label's value can be `nil`.** It means "no value", replaces a label fsl set itself, and is not
+sent, as `undefined` does on the web.
 
 **Every call works from any thread, returns at once and keeps its order.** The entry with its trail
 and labels is taken before the call returns, and only the send is later. So an action followed by
@@ -338,7 +343,8 @@ actor and an actor. A name that is not here is not public, and a test pins the l
 
 ```swift
 enum Consent { case pending, granted, notGranted }
-typealias FSL.Labels = [String: String?]
+struct FSL.LabelKey: Hashable, Sendable, ExpressibleByStringLiteral   // init(_ name: String)
+typealias FSL.Labels = [LabelKey: String?]
 
 FSL.configure(appId: String, releaseId: String, consent: Consent,
               minSeverity: LogSeverity? = nil, rateLimitOptions: RateLimitConfig = RateLimitConfig(),
