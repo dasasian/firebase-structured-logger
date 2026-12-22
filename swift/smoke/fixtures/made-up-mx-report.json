@@ -1,0 +1,36 @@
+{
+  "_note": "MADE UP, to the shape of Apple's documented sample. No device produced it.",
+  "timeStampBegin": "2000-01-01 00:00:00",
+  "timeStampEnd": "2000-01-01 23:59:59",
+  "crashDiagnostics": [
+    {
+      "diagnosticMetaData": { "appVersion": "1.0", "appBuildVersion": "1", "terminationReason": "made up" },
+      "callStackTree": {
+        "callStackPerThread": true,
+        "callStacks": [
+          {
+            "threadAttributed": true,
+            "callStackRootFrames": [
+              {
+                "binaryName": "FSLSmoke",
+                "binaryUUID": "00000000-0000-0000-0000-000000000001",
+                "address": 4295000100,
+                "offsetIntoBinaryTextSegment": 32804,
+                "sampleCount": 1,
+                "subFrames": [
+                  {
+                    "binaryName": "FSLSmoke",
+                    "binaryUUID": "00000000-0000-0000-0000-000000000001",
+                    "address": 4295000200,
+                    "offsetIntoBinaryTextSegment": 4294967296,
+                    "sampleCount": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

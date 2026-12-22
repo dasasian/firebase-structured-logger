@@ -1,0 +1,12 @@
+// Copy to Local.xcconfig, which git ignores, and fill in.
+// In this file "//" starts a comment, so write an address as https:/$()/host/path
+
+// Your signing team's ten-character id.
+FSL_TEAM =
+// The start of the bundle id, for example com.example
+FSL_BUNDLE_PREFIX =
+// The log function. Empty: entries stay on the phone and are shared from there.
+FSL_LOG_URL =
+// callable: an onCall function (createClientLogFunction).
+// http: a plain endpoint (createHttpLogHandler) that needs no sign-in.
+FSL_LOG_PROTOCOL = callable

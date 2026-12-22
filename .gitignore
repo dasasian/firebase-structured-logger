@@ -60,3 +60,8 @@ coverage/
 # left behind when a suite fails part-way)
 test-*-output/
 *.tgz
+
+# iOS smoke app: the log function's address, signing team and bundle id stay local
+swift/smoke/Config/Local.xcconfig
+!swift/smoke/fixtures/*.json
+xcuserdata/

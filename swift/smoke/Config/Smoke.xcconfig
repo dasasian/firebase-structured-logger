@@ -1,0 +1,7 @@
+FSL_BUNDLE_PREFIX =
+FSL_TEAM =
+FSL_LOG_URL =
+FSL_LOG_PROTOCOL = callable
+#include? "Local.xcconfig"
+PRODUCT_BUNDLE_IDENTIFIER = $(FSL_BUNDLE_PREFIX:default=com.example).fslsmoke
+DEVELOPMENT_TEAM = $(FSL_TEAM)
