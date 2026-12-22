@@ -742,6 +742,17 @@ browser pausing a page is not the app being slow; the late-tick watchdog exists 
 laptop sleep often fires no event. The server judges only when a step or trace ends: no
 timers, since the CPU can be throttled after a response.
 
+**A step that fails is misbehaviour, and leaves one breadcrumb.** When the function of a
+client trace's `step` throws or rejects, the client adds a `state` breadcrumb named
+`<step> failed`, before the error reaches the caller. The app logs the error where it catches
+it, and the trail then says which call broke. The breadcrumb has no data: the error's message
+can hold personal data, and the app logs the error itself. The error goes on unchanged, the
+same object. An `AbortError` is a call the app cancelled, not a failure, and adds nothing.
+
+It does not depend on time, so a trace with no limits, and one that was hidden or paused, notes
+its failed step too. A step inside a step is two breadcrumbs, the inner one first. A step called
+after its trace has ended adds nothing. Only the client does this: the backend has no trail.
+
 ## Wrapping browser APIs
 
 Navigation tracking wraps `history.pushState` and `replaceState` — browsers send no
