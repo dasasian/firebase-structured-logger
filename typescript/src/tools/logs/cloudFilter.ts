@@ -50,12 +50,12 @@ function serverSideTerm(condition: Condition, knownLabelKeys: ReadonlySet<string
  * certain to mean the same thing there as it does in `runQuery`; a label key nobody has
  * confirmed is left to `runQuery`, because a typo pushed to the server returns zero
  * entries and nothing to compare the key against.
- * Unless `includeLinesFslDidNotWrite` is set, only entries that carry the `appId` label are asked for.
+ * Unless `includeLinesFslDidNotWrite` is set, only entries that carry the `logId` label are asked for.
  */
 export function buildCloudFilter(input: CloudFilterInput): string {
   const resource = `(${RESOURCE_TYPES.map((type) => `resource.type="${type}"`).join(' OR ')})`
   const terms = [resource, 'NOT logName:"cloudaudit.googleapis.com"', `timestamp>=${quoted(input.since.toISOString())}`]
-  if (!input.includeLinesFslDidNotWrite) terms.push(carriesLabel('appId'))
+  if (!input.includeLinesFslDidNotWrite) terms.push(carriesLabel('logId'))
   if (input.repeatKey !== undefined) {
     terms.push(`(${labelEquals('repeatKey', input.repeatKey)} OR ${labelEquals('repeatOf', input.repeatKey)})`)
   }

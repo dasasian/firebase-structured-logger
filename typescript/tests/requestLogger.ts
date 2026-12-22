@@ -103,7 +103,7 @@ async function testUndefinedLabelsAreStripped() {
   const labels = lastLabels()
   assert('functionName is present', labels.functionName === 'anonFunc')
   assert('userId is absent, not the string "undefined"', !('userId' in labels), `got: ${labels.userId}`)
-  assert('appId is absent', !('appId' in labels))
+  assert('appId is the one of initLogger', labels.appId === 'acme', `got: ${labels.appId}`)
 }
 
 async function testPerCallLabelsOverrideSeeded() {

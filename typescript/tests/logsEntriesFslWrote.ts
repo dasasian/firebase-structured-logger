@@ -1,19 +1,29 @@
 /**
  * `fsl logs` reads the entries fsl wrote unless `--all` asks for every line, says "not known"
  * after a scan that stopped at its limit, and refuses a word it does not know.
- * The filter is read from the requests the fake transport recorded; whether Cloud Logging
- * reads `labels.appId:*` as "has the label" needs a real project.
+ * The filter is read from the requests the fake transport recorded, and held against lines
+ * the backend logger really wrote; whether Cloud Logging reads `labels.logId:*` as "has the
+ * label" needs a real project.
  *
  * Run: npx tsx tests/logsEntriesFslWrote.ts
  */
 
 import fs from 'fs'
 import path from 'path'
+import { initializeApp } from 'firebase-admin/app'
+import { HttpsError, type CallableRequest } from 'firebase-functions/v2/https'
+import { initLogger } from '../src/functions/logger.js'
+import { createClientLogHandler } from '../src/functions/logHandler.js'
+import { getLogger, withLogging } from '../src/functions/requestLogger.js'
+import { configureTraces, trace } from '../src/functions/trace.js'
 import { assert, reportResults } from './testHelpers.js'
 import { FAKE_BUCKET, FAKE_PROJECT, cloudEntry, runFsl, tempProject, withFirebaserc } from './logsHelpers.js'
 import { MAX_CLOUD_ENTRIES } from '../src/tools/logs/command.js'
 
-const APP_ID_TERM = '(labels.appId:* OR jsonPayload.labels.appId:*)'
+process.env.STORAGE_EMULATOR_HOST = 'http://127.0.0.1:9'
+initializeApp({ projectId: 'demo-entries-fsl-wrote' })
+
+const LOG_ID_TERM = '(labels.logId:* OR jsonPayload.labels.logId:*)'
 const ALL_HINT = '--all also reads lines fsl did not write.'
 
 function projectWithFirebaserc(): string {
@@ -22,21 +32,145 @@ function projectWithFirebaserc(): string {
   return cwd
 }
 
-async function testDefaultQueryAsksForTheAppIdLabel() {
-  console.log('\nTest: a default query, schema and --repeats ask for entries that carry appId; --all does not')
+type Line = Record<string, unknown>
+
+async function linesWrittenBy(write: () => unknown): Promise<Line[]> {
+  const chunks: string[] = []
+  const realOut = process.stdout.write
+  const realErr = process.stderr.write
+  const realWarn = console.warn
+  const grab = ((chunk: unknown) => {
+    chunks.push(String(chunk))
+    return true
+  }) as typeof process.stdout.write
+  process.stdout.write = grab
+  process.stderr.write = grab
+  console.warn = () => {}
+  try {
+    await write()
+    for (let i = 0; i < 25; i++) await new Promise((resolve) => setTimeout(resolve, 1))
+  } finally {
+    process.stdout.write = realOut
+    process.stderr.write = realErr
+    console.warn = realWarn
+  }
+  return chunks.join('').split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l) as Line)
+}
+
+function labelsOf(line: Line | undefined): Record<string, string> {
+  return (line?.['logging.googleapis.com/labels'] as Record<string, string> | undefined) ?? {}
+}
+
+/** The line as Cloud Logging stores it: the labels key is promoted, the rest is the payload. */
+function asIngested(line: Line): Record<string, unknown> {
+  const { 'logging.googleapis.com/labels': labels, severity, ...jsonPayload } = line
+  return { labels, severity, jsonPayload }
+}
+
+function alternativeHolds(alternative: string, entry: Record<string, unknown>): boolean {
+  const parsed = /^([\w.]+)(?::\*|="([^"]*)")$/.exec(alternative)
+  if (!parsed) throw new Error(`this suite cannot evaluate the filter alternative: ${alternative}`)
+  const [, field, wanted] = parsed
+  const found = field.split('.').reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], entry)
+  return wanted === undefined ? found !== undefined : found === wanted
+}
+
+function labelTermsHold(filter: string, line: Line): boolean {
+  const terms = filter.split(' AND ').filter((term) => term.includes('labels.') && !term.includes('resource.type'))
+  if (terms.length === 0) throw new Error(`no label term in the filter: ${filter}`)
+  return terms.every((term) => term.slice(1, -1).split(' OR ').some((alternative) => alternativeHolds(alternative, asIngested(line))))
+}
+
+async function filterOf(argv: string[]): Promise<string> {
+  const run = await runFsl(argv, { cwd: projectWithFirebaserc(), cloud: [] })
+  return run.cloudRequests[0].filter
+}
+
+function assertFound(name: string, lines: Line[], filter: string): void {
+  assert(`${name}: the filter finds the line`, lines.length > 0 && lines.every((line) => labelTermsHold(filter, line)), JSON.stringify(lines).slice(0, 300))
+}
+
+async function testALineWrittenWithoutInitLoggerIsFound() {
+  console.log('\nTest: with no initLogger a line has no appId and is still found')
+  const lines = await linesWrittenBy(() => getLogger().error(new Error('before init')))
+  assert('no appId', lines.length === 1 && !('appId' in labelsOf(lines[0])), JSON.stringify(lines))
+  assertFound('no initLogger', lines, await filterOf([]))
+}
+
+async function testEveryKindOfLineIsFound() {
+  console.log('\nTest: the default filter holds for every kind of line the backend logger writes')
+  initLogger({ appId: 'entries-app', minSeverity: 'DEBUG' })
+  configureTraces({ checkout: { warnAfterMs: 0 } })
+  const receive = createClientLogHandler({ bucket: 'demo-entries-fsl-wrote' })
+  const throwing = (thrown: Error) => () => withLogging({ functionName: 'pay' }, async () => { throw thrown })({} as CallableRequest).catch(() => {})
+  const kinds: Array<[string, () => unknown]> = [
+    ['logError', () => getLogger().error(new Error('boom'))],
+    ['a warning', () => getLogger().warning('careful')],
+    ['info', () => getLogger().info('hello')],
+    ['debug', () => getLogger().debug('detail')],
+    ['a thrown Error', throwing(new Error('crash'))],
+    ['a thrown 4xx HttpsError', throwing(new HttpsError('not-found', 'no order'))],
+    ['a slow trace', () => trace('checkout', () => undefined)],
+    ['a shortened line', () => getLogger().error(new Error('long'), {}, { blob: 'x'.repeat(200_000) })],
+    ['a received client entry', () => receive({ data: { message: 'from the browser', severity: 'ERROR', labels: { appId: 'web-app' } } })],
+  ]
+  const filter = await filterOf([])
+  for (const [name, write] of kinds) assertFound(name, await linesWrittenBy(write), filter)
+}
+
+async function testNoPayloadCanRemoveLogId() {
+  console.log('\nTest: neither a label nor a received payload replaces or removes logId')
+  const receive = createClientLogHandler()
+  const own = await linesWrittenBy(() => getLogger().error(new Error('boom'), { logId: 'mine' }))
+  assert('an app label named logId is replaced by fsl', own.length === 1 && labelsOf(own[0]).logId !== 'mine' && labelsOf(own[0]).logId?.length === 26, JSON.stringify(own))
+  const hostile = await linesWrittenBy(() =>
+    receive({
+      data: {
+        message: 'from the browser',
+        severity: 'ERROR',
+        labels: { appId: 'web-app', logId: 'theirs' },
+        jsonPayload: { 'logging.googleapis.com/labels': { appId: 'other' } } as never,
+      },
+    }),
+  )
+  assert('a payload key named like the labels field does not replace them', labelsOf(hostile[0]).logId?.length === 26 && labelsOf(hostile[0]).appId === 'web-app', JSON.stringify(hostile))
+}
+
+async function testTheAppIdOfALine() {
+  console.log('\nTest: the appId of a line is the one given closest to it, and a client line keeps its own')
+  const receive = createClientLogHandler()
+  const appIdOf = async (write: () => unknown) => labelsOf((await linesWrittenBy(write))[0]).appId
+  const inRequest = (appId: string | undefined, write: () => void) => () => withLogging({ functionName: 'f', appId }, async () => write())({} as CallableRequest)
+  assert('an own line carries the appId of initLogger', (await appIdOf(() => getLogger().warning('own'))) === 'entries-app')
+  assert('so does a line inside a request', (await appIdOf(inRequest(undefined, () => getLogger().warning('own')))) === 'entries-app')
+  assert('the appId of withLogging wins', (await appIdOf(inRequest('request-app', () => getLogger().warning('own')))) === 'request-app')
+  assert('the appId of the call wins over both', (await appIdOf(inRequest('request-app', () => getLogger().warning('own', { appId: 'call-app' })))) === 'call-app')
+  assert('the appId of the call wins on an error', (await appIdOf(() => getLogger().error(new Error('e'), { appId: 'call-app' }))) === 'call-app')
+  assert('an appId of undefined on the call is not one given', (await appIdOf(() => getLogger().warning('own', { appId: undefined }))) === 'entries-app')
+  assert('a client line keeps its own', (await appIdOf(() => receive({ data: { message: 'm', severity: 'ERROR', labels: { appId: 'web-app' } } }))) === 'web-app')
+  assert('a client line with none gets none', (await appIdOf(() => receive({ data: { message: 'm', severity: 'ERROR', labels: {} as never } }))) === undefined)
+  const [requestError] = await linesWrittenBy(inRequest('request-app', () => getLogger().error(new Error('e'))))
+  assert('serviceContext names the same appId', (requestError.serviceContext as { service: string }).service === 'request-app', JSON.stringify(requestError))
+  const [ownError] = await linesWrittenBy(() => getLogger().error(new Error('e')))
+  assert('and the appId of initLogger outside a request', (ownError.serviceContext as { service: string }).service === 'entries-app', JSON.stringify(ownError))
+  assertFound('--where labels.appId', [ownError], await filterOf(['--where', 'labels.appId=entries-app']))
+}
+
+async function testDefaultQueryAsksForTheLogIdLabel() {
+  console.log('\nTest: a default query, schema and --repeats ask for entries that carry logId; --all does not')
   const cwd = projectWithFirebaserc()
   const query = await runFsl(['--since', '2h'], { cwd, cloud: [] })
   assert('the exact default filter', query.cloudRequests[0].filter ===
-    '(resource.type="cloud_function" OR resource.type="cloud_run_revision") AND NOT logName:"cloudaudit.googleapis.com" AND timestamp>="2026-03-10T10:00:00.000Z" AND ' + APP_ID_TERM, query.cloudRequests[0].filter)
+    '(resource.type="cloud_function" OR resource.type="cloud_run_revision") AND NOT logName:"cloudaudit.googleapis.com" AND timestamp>="2026-03-10T10:00:00.000Z" AND ' + LOG_ID_TERM, query.cloudRequests[0].filter)
   const all = await runFsl(['--since', '2h', '--all'], { cwd, cloud: [] })
-  assert('--all leaves the term out', !all.cloudRequests[0].filter.includes('appId'), all.cloudRequests[0].filter)
+  assert('--all leaves the term out', !all.cloudRequests[0].filter.includes('logId'), all.cloudRequests[0].filter)
   assert('--all keeps the rest of the filter', all.cloudRequests[0].filter.includes('resource.type="cloud_run_revision"') && all.cloudRequests[0].filter.includes('timestamp>='))
   const schema = await runFsl(['schema', '--refresh'], { cwd, cloud: [] })
-  assert('schema asks for appId', schema.cloudRequests[0].filter.includes(APP_ID_TERM), schema.cloudRequests[0].filter)
+  assert('schema asks for logId', schema.cloudRequests[0].filter.includes(LOG_ID_TERM), schema.cloudRequests[0].filter)
   const repeats = await runFsl(['--repeats', 'RK1'], { cwd, cloud: [] })
-  assert('--repeats asks for appId', repeats.cloudRequests[0].filter.includes(APP_ID_TERM), repeats.cloudRequests[0].filter)
+  assert('--repeats asks for logId', repeats.cloudRequests[0].filter.includes(LOG_ID_TERM), repeats.cloudRequests[0].filter)
   const repeatsAll = await runFsl(['--repeats', 'RK1', '--all'], { cwd, cloud: [] })
-  assert('--repeats --all leaves it out', !repeatsAll.cloudRequests[0].filter.includes('appId'), repeatsAll.cloudRequests[0].filter)
+  assert('--repeats --all leaves it out', !repeatsAll.cloudRequests[0].filter.includes('logId'), repeatsAll.cloudRequests[0].filter)
 }
 
 async function testNoRowsNamesAllOnlyWhenItWouldHelp() {
@@ -139,7 +273,11 @@ async function testSubcommandsRefuseAStrayWordToo() {
 }
 
 async function main() {
-  await testDefaultQueryAsksForTheAppIdLabel()
+  await testALineWrittenWithoutInitLoggerIsFound()
+  await testEveryKindOfLineIsFound()
+  await testNoPayloadCanRemoveLogId()
+  await testTheAppIdOfALine()
+  await testDefaultQueryAsksForTheLogIdLabel()
   await testNoRowsNamesAllOnlyWhenItWouldHelp()
   await testAllWithLocalIsRefused()
   await testCutScanWithNoRowsIsNotKnown()

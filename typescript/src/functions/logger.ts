@@ -544,10 +544,10 @@ export function writeLog(
   const finishedEntry: Record<string, unknown> = {
     severity,
     message: payload.message,
-    [PROMOTED_LABELS_FIELD]: labels,
     ...(fallbackTrace ? { [TRACE_FIELD]: fallbackTrace } : {}),
     ...reportingFields,
     ...jsonPayload,
+    [PROMOTED_LABELS_FIELD]: labels,
     ...(clientTimestamp ? { timestamp: clientTimestamp } : {}),
   };
 
@@ -587,8 +587,11 @@ export function wasErrorAlreadyLogged(raw: unknown): boolean {
 export function createLogWriter(
   baseLabels: Record<string, string | undefined>,
 ) {
-  const merge = (extra?: Record<string, string | undefined>) =>
-    ({ ...baseLabels, ...extra }) as LogPayload["labels"];
+  const merge = (extra?: Record<string, string | undefined>) => {
+    const labels = { ...baseLabels, ...extra };
+    const appId = labels.appId ?? globalConfig?.appId;
+    return (appId === undefined ? labels : { ...labels, appId }) as LogPayload["labels"];
+  };
 
   const write = (
     severity: LogSeverity,

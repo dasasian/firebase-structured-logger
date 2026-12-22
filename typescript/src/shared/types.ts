@@ -1,7 +1,11 @@
 export type LogSeverity = 'ERROR' | 'WARNING' | 'NOTICE' | 'INFO' | 'DEBUG'
 
 export interface BaseLabels {
-  /** The app that wrote the entry, from `initLogger({ appId })`. */
+  /**
+   * The app that wrote the entry, from `initLogger({ appId })`. On a backend's own line,
+   * one given to `withLogging` or to the call replaces it, and with no `initLogger` there
+   * is none. An entry received from a client keeps the client's own.
+   */
   appId: string
   /** The signed-in user, from `setUser()`. On client entries it is self-reported, not verified. */
   userId?: string
@@ -49,7 +53,7 @@ export interface BaseLabels {
   truncated?: string
   /** `true` when files were saved for this entry; read them with `fsl logs attachments <logId>`. */
   hasAttachments?: string
-  /** The entry's own id, and the folder name of its attachments. Added by the functions logger. */
+  /** The entry's own id, and the folder name of its attachments. The functions logger puts it on every line, which is how `fsl logs` finds them. */
   logId?: string
   /** The function that handled the request, on entries written in a request. */
   functionName?: string

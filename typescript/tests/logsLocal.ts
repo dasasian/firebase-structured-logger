@@ -10,6 +10,7 @@ import fs from 'fs'
 import path from 'path'
 import { spawnSync } from 'child_process'
 import { initLogger, writeLog } from '../src/functions/logger.js'
+import { getLogger } from '../src/functions/requestLogger.js'
 import { assert, reportResults } from './testHelpers.js'
 import { runFsl, tempProject } from './logsHelpers.js'
 
@@ -61,6 +62,19 @@ async function testLocalReadsWhatTheEmulatorWrote() {
   assert('userId has no samples locally either', labels.userId.samples.length === 0)
 }
 
+async function testTheLocalFileHoldsLogIdAndAppIdOnOwnLines() {
+  console.log('\nTest: a line the backend writes for itself has logId and appId in the local file')
+  const cwd = tempProject()
+  withoutConsole(() => {
+    initLogger({ appId: 'local-app', logLocalDir: path.join(cwd, '.fsl-logs') })
+    getLogger().error(new Error('boom'))
+    getLogger().info('hello')
+  })
+  const found = await runFsl(['--local', '--where', 'labels.appId=local-app', '--select', 'labels.logId'], { cwd })
+  const ids = found.stdout.map((l) => (JSON.parse(l) as Record<string, string>)['labels.logId'])
+  assert('both are found by appId, each with a logId', ids.length === 2 && ids.every((id) => id?.length === 26), found.stdout.join('\n') + found.stderr.join('\n'))
+}
+
 async function testCliProcessReadsLocalFiles() {
   console.log('\nTest: the real CLI process prints one JSON entry per line from --local')
   const cwd = projectWithEmulatorLogs()
@@ -110,6 +124,7 @@ async function testRotationToleratesFilesAnotherWorkerAlreadyMoved() {
 
 async function main() {
   await testLocalReadsWhatTheEmulatorWrote()
+  await testTheLocalFileHoldsLogIdAndAppIdOnOwnLines()
   await testCliProcessReadsLocalFiles()
   await testEmulatorFolderIgnoresItself()
   await testRotationToleratesFilesAnotherWorkerAlreadyMoved()
