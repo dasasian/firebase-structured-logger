@@ -80,7 +80,7 @@ waits when the person says no is sent without it.
 It never asks the person: whether to ask, when and in which words belongs to the app, and so does
 the switch in its settings. An app that relies on its privacy policy passes `.granted` at launch.
 One that takes Send as a yes calls `setConsent(.granted)` when the person presses it, and the
-trail kept while `.pending` goes with that report; from then on it is a yes to everything. One
+trail kept while `.pending` goes with the report when `sendFeedback` comes after it; from then on it is a yes to everything. One
 that asks starts with `.pending`. `sendFeedback` has no option for the trail: that would be a
 second kind of consent.
 
@@ -109,8 +109,8 @@ they can be personal: `tooBig(name: "…")` is `SaveError.tooBig`. A struct or a
 type name. An `NSError` of Apple's or of a library gives its domain and code,
 `NSURLErrorDomain -1009`; that form is to be tried against Error Reporting before it is built.
 
-The name comes from the Swift type and never from the bridged `NSError`: every Swift error bridges
-to one, its code there is the place of the case in the list, which changes when a case is added,
+For an error declared in Swift the name comes from its type, never from the `NSError` it bridges to:
+every Swift error bridges to one, its code there is the place of the case in the list, which changes when a case is added,
 and the domain of a private type holds a memory address.
 
 The error's description is its `errorDescription` when it is a `LocalizedError`, and its
@@ -124,7 +124,7 @@ error seems to come from the wrapper.
 A repeat is recognised as on the web: `errorType`, sentence, screen and the last 3 actions. The error's own description is not in it, because it can change each
 time.
 
-**`error.stack` is one line, written as JavaScript writes a stack.** Error Reporting reads the
+**`error.stack` is the error and one place, written as JavaScript writes a stack.** Error Reporting reads the
 stack formats of a few languages, and Swift is not one. It gives an entry with another format no
 group, so nobody sees it there. So the client writes:
 
@@ -133,7 +133,7 @@ PermissionError: Not allowed.
     at DraftStore.restoreDraft (MyApp/DraftStore.swift:41:1)
 ```
 
-This form was tried against Error Reporting, and so were others that failed:
+This form was tried against Error Reporting and is grouped. What it needs:
 
 - The first line starts with `errorType`. It keeps two errors of one function in two groups.
 - The function has its file's name in front. The group is made of the error type and the function
@@ -141,7 +141,7 @@ This form was tried against Error Reporting, and so were others that failed:
 - The function has no brackets or argument labels, and the line has a column, always `1`. With
   `restoreDraft()` and `:41` under a type line, the entry had no group.
 - A description of more than one line is written on one.
-- Nothing follows it. One address line below it, and the entry has no group.
+- Nothing follows the place. One address line below it, and the entry has no group.
 
 The line number is not part of the group, so a bug keeps its group when the code around it moves.
 
@@ -208,7 +208,8 @@ launch, and takes no feedback, warnings, files or traces. An app can use it besi
 
 ## Entries wait on disk
 
-The rule is the web's: saved, sent, then removed. A phone has room, so an entry and its
+The rule is the web's: saved, sent, then removed. A phone has room, so
+the size is the one limit that differs, and an entry and its
 attachments are files in one folder, and an attachment is lost only with its entry. 50 entries,
 50 MB in all, 7 days. The folder is left out of backups.
 
@@ -359,5 +360,7 @@ Binding.fslAction(_: StaticString)                                   // where Va
 
 `trace` and `step` also take `isolation: isolated (any Actor)? = #isolation`, which the caller never
 writes: it is what lets their closures use the caller's own state. `path` is `route` with each `:key`
-replaced, in order, by the next of `ids`. Public too: `LogPayload`, `LogSeverity`, `RateLimitConfig` and
+replaced, in order, by the next of `ids`; the shared cases give ids by key, and their runner puts
+them in the route's order. `initLogger` is declared only to point to `configure`. Public too: `LogPayload` with its
+`jsonObject`, `LogSeverity`, `RateLimitConfig` and
 `TraceLimits`; and in the testing product `captureEntries()`, `settled()` and `resetSession()`.
