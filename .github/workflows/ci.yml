@@ -33,3 +33,13 @@ jobs:
       # The packed tarball, installed with no optional peers, under both Storage
       # majors the package accepts. Needs the npm registry and nothing else.
       - run: npm run smoke:install
+
+  swift:
+    # The Swift package, on the image that has Xcode 27. It shares nothing with `build`.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift/test.sh 'platform=iOS Simulator,name=iPhone 17,OS=27.2'
