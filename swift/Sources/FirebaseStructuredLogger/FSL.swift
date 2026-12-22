@@ -1,0 +1,165 @@
+import Foundation
+
+/// fsl's client for an iOS app. Every call works from any thread, returns at once and keeps its
+/// order: an entry is written, with its trail and labels, before the call returns, and only the send
+/// is later. A call before `configure` never fails the app: a step is kept, an entry is dropped.
+public enum FSL {
+    /// The name of a label. Plain text always works. An app that writes
+    /// `extension FSL.LabelKey { static let orderId: Self = "orderId" }` can write `.orderId`, and a
+    /// mistyped name then does not compile.
+    public struct LabelKey: Hashable, Sendable, ExpressibleByStringLiteral {
+        let name: String
+
+        /// The label with this name.
+        public init(_ name: String) {
+            self.name = name
+        }
+
+        /// The label with this name, written as a string literal.
+        public init(stringLiteral value: String) {
+            name = value
+        }
+    }
+
+    /// Labels of one call or one user. A `nil` value means "no value": it replaces the label fsl set
+    /// itself, and is not sent.
+    public typealias Labels = [LabelKey: String?]
+
+    /// Sets fsl up, once, at launch. A second call replaces the first: the trail, the counts and the
+    /// waiting entries stay, and the user must be set again. In an Xcode preview nothing is sent. An
+    /// app extension is not supported.
+    ///
+    /// - Parameters:
+    ///   - appId: The app's name in the logs.
+    ///   - releaseId: The build the entries come from.
+    ///   - consent: Whether the person agreed. There is no default, on purpose; see `Consent`.
+    ///   - minSeverity: Entries less severe than this are not sent; feedback always is. By default
+    ///     `.debug` in a debug build and `.warning` in a release build, as Xcode built the package.
+    ///   - rateLimitOptions: How many entries may go, and when repeats are only counted.
+    ///   - maxAttachmentBytes: The most one entry's attachments may hold together. One that does not
+    ///     fit is left out and named in the label `attachmentsFailed`; the entry is sent.
+    ///   - logFunction: Sends one entry. The send failed when it throws. It is called off the main
+    ///     actor, one entry at a time.
+    public static func configure(
+        appId: String,
+        releaseId: String,
+        consent: Consent,
+        minSeverity: LogSeverity? = nil,
+        rateLimitOptions: RateLimitConfig = RateLimitConfig(),
+        maxAttachmentBytes: Int = 7_000_000,
+        logFunction: @escaping @Sendable (LogPayload) async throws -> Void
+    ) {
+        FSLClient.shared.configure(
+            appId: appId, releaseId: releaseId, consent: consent, minSeverity: minSeverity,
+            rateLimitOptions: rateLimitOptions, maxAttachmentBytes: maxAttachmentBytes, logFunction: logFunction
+        )
+    }
+
+    /// The web's name. On iOS it is `configure`.
+    @available(*, unavailable, renamed: "configure(appId:releaseId:consent:logFunction:)")
+    public static func initLogger(appId: String = "", releaseId: String = "", logFunction: Any? = nil, minSeverity: LogSeverity? = nil) {}
+
+    /// Changes the answer at any time. A send that has already started is not called back.
+    public static func setConsent(_ consent: Consent) {
+        FSLClient.shared.setConsent(consent)
+    }
+
+    /// The person signed in, with any labels to put on each of their entries.
+    public static func setUser(_ userId: String, labels: Labels = [:]) {
+        FSLClient.shared.setUser(userId, labels: labels)
+    }
+
+    /// Forgets the person and empties the trail, so the next person's report does not carry the last
+    /// person's steps. Entries already written keep their user.
+    public static func clearUser() {
+        FSLClient.shared.clearUser()
+    }
+
+    /// Logs an error. `message` says what the app was doing; the error gives the label `errorType`,
+    /// its type and case (`SaveError.diskFull`, `URLError.timedOut`), without the values in the
+    /// case. A wrapper around this call must take `file`, `line` and `function` and pass them on, or
+    /// every error seems to come from the wrapper.
+    @inline(never)
+    public static func error(
+        _ message: String,
+        _ error: (any Error)? = nil,
+        labels: Labels = [:],
+        context: [String: any Encodable & Sendable] = [:],
+        attachments: [String: Data] = [:],
+        file: String = #fileID,
+        line: Int = #line,
+        function: String = #function
+    ) {
+        let insideThisFunctionThenItsCallers = Thread.callStackReturnAddresses
+        FSLClient.shared.logError(
+            message, error, labels: labels, context: context, attachments: attachments,
+            fileID: file, line: line, function: function,
+            returnAddresses: insideThisFunctionThenItsCallers.dropFirst()
+        )
+    }
+
+    /// Logs something wrong that the app went on from.
+    public static func warning(
+        _ message: String,
+        labels: Labels = [:],
+        context: [String: any Encodable & Sendable] = [:],
+        attachments: [String: Data] = [:]
+    ) {
+        FSLClient.shared.write(message, .warning, labels: labels, context: context, attachments: attachments)
+    }
+
+    /// Sent only where the severity floor lets it through: by default in a debug build.
+    public static func info(
+        _ message: String,
+        labels: Labels = [:],
+        context: [String: any Encodable & Sendable] = [:],
+        attachments: [String: Data] = [:]
+    ) {
+        FSLClient.shared.write(message, .info, labels: labels, context: context, attachments: attachments)
+    }
+
+    /// Sent only where the severity floor lets it through: by default in a debug build.
+    public static func debug(
+        _ message: String,
+        labels: Labels = [:],
+        context: [String: any Encodable & Sendable] = [:],
+        attachments: [String: Data] = [:]
+    ) {
+        FSLClient.shared.write(message, .debug, labels: labels, context: context, attachments: attachments)
+    }
+
+    /// Sends what the person wrote. It is under no limit and no severity floor, and is sent whatever
+    /// the consent; it carries the trail only when consent is `.granted`.
+    public static func sendFeedback(_ text: String, labels: Labels = [:], attachments: [String: Data] = [:]) {
+        FSLClient.shared.sendFeedback(text, labels: labels, attachments: attachments)
+    }
+
+    /// Sends an error, a warning and an info entry labelled `errorType: fsl-verify`, to check a new
+    /// setup. The info entry goes only where the severity floor lets it through.
+    public static func sendTestLog() {
+        let labels: Labels = ["errorType": "fsl-verify"]
+        error("[fsl-verify] Test error — logging pipeline check", labels: labels, context: ["test": true])
+        warning("[fsl-verify] Test warning", labels: labels)
+        info("[fsl-verify] Test info", labels: labels)
+    }
+
+    /// Steps of the trail said from code. A name is fixed in the code, so it cannot hold an email or
+    /// an id.
+    public enum bc {
+        /// The person did something, `refresh_menu`.
+        public static func action(_ name: StaticString) {
+            FSLClient.shared.addStep(action: name.description)
+        }
+
+        /// Something is now so, `cart_emptied`.
+        public static func state(_ name: StaticString) {
+            FSLClient.shared.addStep(state: name.description)
+        }
+
+        /// An error the code handled and did not log, named by its type. Not for an error the app
+        /// logs: that one adds its own step.
+        public static func handledError(_ error: any Error) {
+            FSLClient.shared.addStep(handledError: error)
+        }
+    }
+}

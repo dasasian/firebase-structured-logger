@@ -1,0 +1,424 @@
+import Foundation
+import os
+
+/// Everything one run of an app holds. `FSL` calls the shared one; a test replaces it, to set the
+/// clock and to say what the system would have said, and a new one is what a restart leaves.
+package final class FSLClient: Sendable {
+    private struct Settings {
+        var appId: String
+        var releaseId: String
+        var minSeverity: LogSeverity
+        var maxAttachmentBytes: Int
+        var logFunction: @Sendable (LogPayload) async throws -> Void
+    }
+
+    private struct State {
+        var settings: Settings?
+        var consent: Consent?
+        var userId: String?
+        var userLabels: FSL.Labels = [:]
+        var trail = Trail()
+        var limiter: RateLimiter?
+        var waiting = WaitingEntries()
+        var isOnline: Bool?
+        var isInBackground: Bool?
+        var refusals = 0
+        var resets = 0
+        var newestSend: Task<Void, Never>?
+        var signals: SystemSignals?
+
+        var recordsTheTrail: Bool { consent != .notGranted }
+    }
+
+    private static let sharedSlot = OSAllocatedUnfairLock(initialState: FSLClient(observesSystem: true))
+
+    package static var shared: FSLClient { sharedSlot.withLock { $0 } }
+
+    package static func replaceShared(with client: FSLClient) {
+        sharedSlot.withLock { $0 = client }
+    }
+
+    private let state = OSAllocatedUnfairLock(uncheckedState: State())
+    private let now: @Sendable () -> Date
+    private let isPreview: Bool
+    private let observesSystem: Bool
+
+    package init(
+        now: @escaping @Sendable () -> Date = { Date() },
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        observesSystem: Bool = false
+    ) {
+        self.now = now
+        isPreview = environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+        self.observesSystem = observesSystem
+    }
+
+    func configure(
+        appId: String,
+        releaseId: String,
+        consent: Consent,
+        minSeverity: LogSeverity?,
+        rateLimitOptions: RateLimitConfig,
+        maxAttachmentBytes: Int,
+        logFunction: @escaping @Sendable (LogPayload) async throws -> Void
+    ) {
+        #if DEBUG
+        let floorOfThisBuild = LogSeverity.debug
+        #else
+        let floorOfThisBuild = LogSeverity.warning
+        #endif
+        if rateLimitOptions.reservedForErrors > rateLimitOptions.burstLimit / 2 {
+            Diagnostics.log.warning("reservedForErrors above half of burstLimit counts as half, so warnings always have room")
+        }
+        state.withLockUnchecked { state in
+            if state.settings != nil {
+                state.userId = nil
+                state.userLabels = [:]
+            }
+            state.settings = Settings(
+                appId: appId, releaseId: releaseId, minSeverity: minSeverity ?? floorOfThisBuild,
+                maxAttachmentBytes: maxAttachmentBytes, logFunction: logFunction
+            )
+            if state.limiter == nil {
+                state.limiter = RateLimiter(config: rateLimitOptions, now: now())
+            } else {
+                state.limiter?.config = rateLimitOptions
+            }
+            if observesSystem, state.signals == nil { state.signals = SystemSignals(self) }
+            apply(consent, to: &state)
+        }
+    }
+
+    func setConsent(_ consent: Consent) {
+        state.withLockUnchecked { apply(consent, to: &$0) }
+    }
+
+    func setUser(_ userId: String, labels: FSL.Labels) {
+        state.withLockUnchecked { state in
+            state.userId = userId
+            state.userLabels = labels
+        }
+    }
+
+    func clearUser() {
+        state.withLockUnchecked { state in
+            state.userId = nil
+            state.userLabels = [:]
+            state.trail.clear()
+        }
+    }
+
+    package func addStep(action name: String) {
+        addStep(.action, name)
+    }
+
+    func addStep(state name: String) {
+        addStep(.state, name)
+    }
+
+    func addStep(handledError error: any Error) {
+        addStep(.error, ErrorDescribing.errorType(of: error))
+    }
+
+    private func addStep(_ type: Breadcrumb.Kind, _ name: String) {
+        state.withLockUnchecked { state in
+            if state.recordsTheTrail { state.trail.add(type, name, at: now()) }
+        }
+    }
+
+    func logError(
+        _ message: String,
+        _ error: (any Error)?,
+        labels: FSL.Labels,
+        context: [String: any Encodable & Sendable],
+        attachments: [String: Data],
+        fileID: String,
+        line: Int,
+        function: String,
+        returnAddresses: some Sequence<NSNumber>
+    ) {
+        let errorType = error.map(ErrorDescribing.errorType) ?? "Error"
+        let description = error.map(ErrorDescribing.description) ?? message
+        let payload = ErrorPayload(
+            message: description,
+            stack: ErrorDescribing.stack(errorType: errorType, description: description, fileID: fileID, line: line, function: function),
+            name: errorType,
+            cause: error.flatMap(ErrorDescribing.cause),
+            nativeStack: NativeStack.text(returnAddresses: returnAddresses)
+        )
+        var withErrorType: FSL.Labels = ["errorType": errorType]
+        withErrorType.merge(labels) { _, given in given }
+        write(message, .error, labels: withErrorType, context: context, attachments: attachments, error: payload)
+    }
+
+    func sendFeedback(_ text: String, labels: FSL.Labels, attachments: [String: Data]) {
+        var marked: FSL.Labels = ["feedback": "true"]
+        marked.merge(labels) { _, given in given }
+        write(text, .notice, labels: marked, context: [:], attachments: attachments, isFeedback: true)
+    }
+
+    func write(
+        _ message: String,
+        _ severity: LogSeverity,
+        labels callLabels: FSL.Labels,
+        context: [String: any Encodable & Sendable],
+        attachments: [String: Data],
+        error: ErrorPayload? = nil,
+        isFeedback: Bool = false
+    ) {
+        if isPreview { return }
+        let contextValues = ContextValues.json(of: context)
+        state.withLockUnchecked { state in
+            guard let settings = state.settings else {
+                Diagnostics.log.error("A log entry is dropped: FSL.configure has not been called")
+                return
+            }
+            if !isFeedback {
+                if severity.rank > settings.minSeverity.rank || state.consent == .notGranted { return }
+            }
+            let writtenAt = now()
+
+            var labels: FSL.Labels = ["appId": settings.appId, "releaseId": settings.releaseId, "userId": state.userId]
+            for (name, value) in DeviceLabels.current {
+                labels[FSL.LabelKey(name)] = value
+            }
+            labels.merge(state.userLabels) { _, user in user }
+            labels.merge(callLabels) { _, given in given }
+            var sentLabels = Self.withoutMissingValues(labels)
+
+            let trailBeforeThisEntry = state.trail.read(at: writtenAt)
+            let actions = state.trail.lastActionNames(RateLimiter.actionsInSignature, at: writtenAt)
+            if error != nil, state.recordsTheTrail {
+                state.trail.addError(sentLabels["errorType"] ?? "UnknownError", at: writtenAt)
+            }
+
+            if !isFeedback {
+                let signature = error.map {
+                    RateLimiter.Signature(
+                        errorType: $0.name, message: message, actions: actions,
+                        releaseId: sentLabels["releaseId"] ?? "", userId: sentLabels["userId"]
+                    )
+                }
+                let place = RateLimiter.Place(screen: sentLabels["screen"], route: sentLabels["route"], path: sentLabels["path"])
+                switch state.limiter?.allow(severity, signature: signature, place: place, at: writtenAt) {
+                case .send(let repeatKey):
+                    if let repeatKey { sentLabels["repeatKey"] = repeatKey }
+                case .countedAsRepeat:
+                    Diagnostics.log.debug("A repeated error is counted for the next summary")
+                    return
+                case .budgetSpent:
+                    Diagnostics.log.warning("A log entry is dropped: the limit is reached")
+                    return
+                case .keptForErrors:
+                    Diagnostics.log.warning("A log entry is dropped: only errors can use what is left of the limit")
+                    return
+                case nil:
+                    return
+                }
+            }
+
+            sentLabels["clientEntryId"] = UUID().uuidString
+            let (fitting, tooLarge) = Self.splitAtTheSizeLimit(attachments, settings.maxAttachmentBytes)
+            if !tooLarge.isEmpty {
+                sentLabels["attachmentsFailed"] = tooLarge.joined(separator: ",")
+                Diagnostics.log.warning("Attachments larger than maxAttachmentBytes are left out of a log entry")
+            }
+
+            let carriesTheTrail = !isFeedback || state.consent == .granted
+            let payload = LogPayload(
+                message: message, severity: severity, labels: sentLabels,
+                breadcrumbs: carriesTheTrail ? trailBeforeThisEntry : nil,
+                context: contextValues, error: error, attachments: fitting
+            )
+            enqueue(
+                Entry(payload: payload, writtenAt: writtenAt, isFeedback: isFeedback, refusalsBefore: state.refusals, resetsBefore: state.resets),
+                in: &state
+            )
+        }
+    }
+
+    package func connectionStartsAs(isOnline: Bool) {
+        state.withLockUnchecked { $0.isOnline = isOnline }
+    }
+
+    package func connectionChanged(isOnline: Bool) {
+        state.withLockUnchecked { state in
+            guard state.isOnline != isOnline else { return }
+            state.isOnline = isOnline
+            if state.recordsTheTrail { state.trail.add(.state, isOnline ? "connection_back" : "connection_lost", at: now()) }
+        }
+    }
+
+    package func appStartsInFront() {
+        state.withLockUnchecked { $0.isInBackground = false }
+    }
+
+    package func enteredBackground() {
+        visibilityChanged(isInBackground: true)
+        sendSummaries(everything: true)
+    }
+
+    package func enteredForeground() {
+        visibilityChanged(isInBackground: false)
+    }
+
+    package func minutePassed() {
+        if state.withLock({ $0.isInBackground == true }) { return }
+        sendSummaries(everything: false)
+    }
+
+    /// Returns once every send already started has reached the log function or failed.
+    package func settled() async {
+        var waitedFor: Task<Void, Never>?
+        while let newest = state.withLockUnchecked({ $0.newestSend }), newest != waitedFor {
+            await newest.value
+            waitedFor = newest
+        }
+    }
+
+    package func resetSession() {
+        state.withLockUnchecked { state in
+            state.trail.clear()
+            state.limiter = state.limiter.map { RateLimiter(config: $0.config, now: now()) }
+            state.waiting.clear()
+            state.isOnline = nil
+            state.isInBackground = nil
+            state.resets += 1
+        }
+    }
+
+    private func visibilityChanged(isInBackground: Bool) {
+        state.withLockUnchecked { state in
+            guard state.isInBackground != isInBackground else { return }
+            state.isInBackground = isInBackground
+            if state.recordsTheTrail { state.trail.add(.state, isInBackground ? "app_background" : "app_foreground", at: now()) }
+        }
+    }
+
+    private func apply(_ consent: Consent, to state: inout State) {
+        state.consent = consent
+        switch consent {
+        case .pending:
+            break
+        case .granted:
+            for entry in state.waiting.takeAll(at: now()) {
+                enqueue(entry.markedAsSentLate(), in: &state)
+            }
+        case .notGranted:
+            state.trail.clear()
+            state.waiting.clear()
+            state.limiter?.forgetRepeatCounts()
+            state.refusals += 1
+        }
+    }
+
+    private func sendSummaries(everything: Bool) {
+        if isPreview { return }
+        state.withLockUnchecked { state in
+            guard let settings = state.settings else { return }
+            let writtenAt = now()
+            for summary in state.limiter?.summariesDue(everything: everything, at: writtenAt) ?? [] {
+                if LogSeverity.warning.rank > settings.minSeverity.rank { continue }
+                let payload = Self.payload(of: summary, settings: settings, state: state)
+                enqueue(
+                    Entry(payload: payload, writtenAt: writtenAt, isFeedback: false, refusalsBefore: state.refusals, resetsBefore: state.resets),
+                    in: &state
+                )
+            }
+        }
+    }
+
+    private static func payload(of summary: RateLimiter.Summary, settings: Settings, state: State) -> LogPayload {
+        let signature = summary.signature
+        let itsUserIsStillSignedIn = signature.userId != nil && signature.userId == state.userId
+        var labels: FSL.Labels = ["appId": settings.appId]
+        for (name, value) in DeviceLabels.current {
+            labels[FSL.LabelKey(name)] = value
+        }
+        if itsUserIsStillSignedIn { labels.merge(state.userLabels) { _, user in user } }
+        let firstSeen = summary.firstSeen.iso8601WithMilliseconds
+        let lastSeen = summary.lastSeen.iso8601WithMilliseconds
+        let ofTheError: FSL.Labels = [
+            "releaseId": signature.releaseId,
+            "userId": signature.userId,
+            "screen": summary.place.screen,
+            "route": summary.place.route,
+            "path": summary.place.path,
+            "errorType": signature.errorType,
+            "repeatOf": summary.repeatOf,
+            "repeatCount": String(summary.repeatCount),
+            "firstSeen": firstSeen,
+            "lastSeen": lastSeen,
+            "clientEntryId": UUID().uuidString,
+        ]
+        labels.merge(ofTheError) { _, own in own }
+        let repeated: JSONValue = .object([
+            "count": .integer(Int64(summary.repeatCount)), "firstSeen": .string(firstSeen), "lastSeen": .string(lastSeen),
+        ])
+        return LogPayload(
+            message: "Repeated \(summary.repeatCount) more times: \(signature.message)",
+            severity: .warning,
+            labels: withoutMissingValues(labels),
+            context: ["repeat": repeated],
+            timestamp: lastSeen
+        )
+    }
+
+    private func enqueue(_ entry: Entry, in state: inout State) {
+        if !entry.isFeedback, state.consent == .pending {
+            state.waiting.add(entry, at: now())
+            return
+        }
+        let previous = state.newestSend
+        state.newestSend = Task.detached {
+            await previous?.value
+            await self.send(entry)
+        }
+    }
+
+    private func send(_ entry: Entry) async {
+        let ready: (LogPayload, @Sendable (LogPayload) async throws -> Void)? = state.withLockUnchecked { state in
+            guard let settings = state.settings, entry.resetsBefore == state.resets else { return nil }
+            var payload = entry.payload
+            let wasRefusedSince = entry.refusalsBefore != state.refusals
+            if entry.isFeedback {
+                if wasRefusedSince || state.consent != .granted { payload.breadcrumbs = nil }
+            } else if wasRefusedSince {
+                return nil
+            } else if state.consent == .pending {
+                state.waiting.add(entry, at: now())
+                return nil
+            }
+            return (payload, settings.logFunction)
+        }
+        guard let (payload, logFunction) = ready else { return }
+        do {
+            try await logFunction(payload)
+        } catch {
+            Diagnostics.log.error("A log entry could not be sent and is lost: \(String(describing: error), privacy: .private)")
+        }
+    }
+
+    private static func withoutMissingValues(_ labels: FSL.Labels) -> [String: String] {
+        var present: [String: String] = [:]
+        for (key, value) in labels {
+            present[key.name] = value
+        }
+        return present
+    }
+
+    private static func splitAtTheSizeLimit(_ attachments: [String: Data], _ limit: Int) -> ([String: Data], [String]) {
+        var fitting: [String: Data] = [:]
+        var tooLarge: [String] = []
+        var bytesLeft = limit
+        for (name, data) in attachments.sorted(by: { $0.key < $1.key }) {
+            if data.count <= bytesLeft {
+                fitting[name] = data
+                bytesLeft -= data.count
+            } else {
+                tooLarge.append(name)
+            }
+        }
+        return (fitting, tooLarge)
+    }
+}
