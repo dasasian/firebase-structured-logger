@@ -33,7 +33,7 @@ Node finds the request's logger without being given it. Go has no such store: wh
 request is passed as `ctx`. So every call takes it first.
 
 ```go
-err := fsl.WithLogging(ctx, fsl.Request{FunctionName: "team", UserID: uid}, func(ctx context.Context) error {
+err := fsl.WithLogging(ctx, fsl.Call{FunctionName: "team", UserID: uid}, func(ctx context.Context) error {
     fsl.LogWarn(ctx, "Invite not found", fsl.Labels{"inviteId": id})
     return invite(ctx)
 })
@@ -63,20 +63,45 @@ As on Node, `WithLogging` logs what the call returns and passes on the same valu
 |---|---|
 | an error, or a refusal with status 500 or more | `ERROR`, with a stack |
 | a refusal with a status under 500 | `WARNING`, with `code` and `status`, no stack |
-| an error that wraps one already given to `LogError` in this request | none |
+| an error already logged in this request | none |
+| `context canceled`, and the request's own `ctx` was cancelled | `WARNING`, `code` `cancelled`, `status` 499, no stack |
 | nothing | none |
 
-Go has no common type for a refusal, so `fsl.Request` takes `RefusalOf func(error) (code string,
+Go has no common type for a refusal, so `fsl.Call` takes `RefusalOf func(error) (code string,
 status int, ok bool)`. With none, every returned error is an `ERROR`. The code is written as the
 app gives it: an app that moves from Node gives the codes it had (`permission-denied`), and its
 searches go on working.
 
-**The error already logged is found with `errors.Is`.** On Node it is the same object. In Go an
-error is usually wrapped on its way out, and wrapping must not make it a second line.
-Counter-case: a shared value such as `io.EOF`, logged for one file and returned for another in the
-same request, is one line.
+**A request that the caller gave up is not a fault of the server.** Go cancels its `ctx`, and the
+call ends with `context canceled`. Node stops nothing, so it has no such case. It is a `WARNING`: a
+slow page that people leave shows in the log, and nothing reaches Error Reporting. `RefusalOf` is
+asked first, so an app can say otherwise. A deadline that passed is an `ERROR`: that is the server
+being slow.
 
-A panic is logged as an `ERROR` with its own stack, then panics on, unchanged.
+**An error is already logged when it, or what it wraps, was given to `LogError` or was written by an
+inner `WithLogging`.** On Node it is the same object. In Go an error is usually wrapped on its way
+out, or wrapped at the log call and returned bare, and neither may make a second line. For
+`errors.Join`, every branch must have been logged, or a logged cache error would hide a payment error
+returned with it. The error values themselves are compared, never with `errors.Is`, because a type can
+define its own `Is` and two different failures would match. A shared value such as `io.EOF`, logged for
+one file and returned for another in one request, is one line.
+
+A nested `WithLogging` shares that memory, and its labels replace the outer ones, as on Node.
+
+**A panic** is an `ERROR` with the panic's text, the `errorType` of the value when it is an error, and
+the frames from the one that panicked. It then goes on, unchanged, and an outer `WithLogging` does not
+write it again. `http.ErrAbortHandler` is Go's way to end an answer on purpose and writes nothing. A
+goroutine that the handler starts is not covered: Go lets nobody else catch its panic.
+
+A nil error given to `LogError` is a line with the message `<nil>`. An error whose own text panics, as
+a nil pointer of an error type does, is a line that says so. Logging never brings a server down.
+
+## In a server
+
+`WithLogging` takes a function that returns an error. A `net/http` handler returns none, so an app
+wraps handlers that do, and an RPC interceptor calls the next handler inside it. The doc comments show
+both. `WithRequestTrace` is for `net/http`; an interceptor that has only the headers calls
+`WithTraceHeaders`.
 
 ## errorType
 
@@ -85,8 +110,8 @@ type `Error`, so the name alone says nothing.
 
 An error made with `errors.New` or `fmt.Errorf` has no type of its own. fsl looks through what it
 wraps and takes the first type that is not one of these. With none it is `error`, as it is
-`Error` on Node, and the message tells two of them apart. An app names one with the label
-`errorType`, which wins, as every label of a call does.
+`Error` on Node, and the message tells two of them apart. `*` is left out. For a joined error it is that of the first branch that
+has one. A refusal has it too. An app names one with the label `errorType`, which wins, as every label of a call does.
 
 ## The stack is where the error was logged
 
@@ -111,12 +136,60 @@ The same line as on Node, so `fsl logs` needs no change: `severity`, `message`, 
 copy is saved, and fsl's warning says so once.
 
 One line is one write under a lock, so two requests never mix theirs. `WARNING` and above go to
-stderr, the rest to stdout.
+stderr, the rest to stdout. Nothing is held back, so a line is out before a process ends.
 
 The project for the trace comes from the environment or, on Cloud Run, once from Google's metadata
 server, as on Node.
 
 **The floor is `WARNING`**, Node's default on a live server. `MinSeverity` in `InitLogger` changes it.
+
+`error` holds `message`, `name`, which is `errorType`, and `cause`, the text of the error it wraps.
+`logId` is a ULID, written with the standard library.
+
+**A value that JSON cannot hold never costs the line.** `NaN`, a channel or a cycle in `fsl.Context`
+becomes a short text that says what it was. An error there becomes its message: Go would write `{}`.
+
+**Before `InitLogger`** a line is written without `appId` and `serviceContext`, as on Node, and a second
+call replaces the settings. The project is looked up in `GCLOUD_PROJECT`, then
+`GOOGLE_CLOUD_PROJECT`, then, only on Cloud Run and for a second at most, on the metadata server,
+without holding up the start.
+
+## The local log file
+
+With `LogLocalDir` set, a server in development writes the file `fsl logs --local` reads, in Node's
+shape, limits and rotation. It is written when `K_SERVICE` is not set and the process is not a test,
+which `testing.Testing()` knows. Go has no `NODE_ENV`, so on a live server outside Google Cloud an app
+leaves `LogLocalDir` empty.
+
+## Every public name
+
+These compile together, with a `net/http` server and an interceptor that use them. A name that is not
+here is not public, and a test pins the list.
+
+```go
+type Config struct { AppID string; MinSeverity Severity; LogLocalDir string }
+type Severity string   // SeverityError, SeverityWarning, SeverityInfo, SeverityDebug
+type Labels map[string]string
+type Context map[string]any
+type Extra interface{ … }   // Labels or Context, and later Attachments
+type Call struct {
+    FunctionName, UserID string
+    Labels    Labels
+    RefusalOf func(error) (code string, status int, ok bool)
+}
+
+func InitLogger(Config)
+func LogError(ctx context.Context, err error, extras ...Extra)
+func LogWarn(ctx context.Context, message string, extras ...Extra)
+func LogInfo(ctx context.Context, message string, extras ...Extra)
+func LogDebug(ctx context.Context, message string, extras ...Extra)
+func WithLogging(ctx context.Context, call Call, handler func(context.Context) error) error
+func WithRequestTrace(next http.Handler) http.Handler
+func WithTraceHeaders(ctx context.Context, headers http.Header) context.Context
+```
+
+`Call` and not `Request`, which every Go server already uses for `http.Request`. Two `Labels` in one
+call are joined, and the later wins.
 
 ## Not log/slog
 
