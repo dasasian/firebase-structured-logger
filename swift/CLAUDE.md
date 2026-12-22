@@ -34,7 +34,7 @@ refuses everything must not look as if it had no errors.
 Apple's review rules ask an app for the person's consent before it collects usage data, even
 anonymous data, and an easy way to withdraw it (5.1.1), and for consent before it records what
 the person does (2.5.14). The app answers for its SDKs. So `consent` has no default: a developer
-who has not thought about it cannot compile. The app can change it at any time.
+who has not thought about it cannot compile. The app can change it at any time, with `FSL.setConsent(.granted)`.
 
 | `consent` | Trail | Errors, warnings, crashes, traces | Feedback |
 |---|---|---|---|
@@ -43,7 +43,11 @@ who has not thought about it cannot compile. The app can change it at any time.
 | `.notGranted` | not recorded, and emptied | not sent; those that waited are deleted, and so are the crash records | sent, without the trail |
 
 Feedback is sent in every case, because the person wrote it and pressed Send. The trail is not
-part of what they wrote, so it goes only with consent.
+part of what they wrote, so it goes only with consent. The screen it came from goes in every case:
+it says where the report was written, and is no record of what the person did.
+
+Consent is read again when an entry is sent. Feedback that was written with a trail and still
+waits when the person says no is sent without it.
 
 fsl never asks the person. The question, its words and the switch in the app's settings belong
 to the app. An app that relies on its privacy policy passes `.granted`, and its code says so.
