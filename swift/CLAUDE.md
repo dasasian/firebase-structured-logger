@@ -361,7 +361,7 @@ They go after `configure`, when the connection comes back, on the minute timer w
 in front, and when it goes to the background, inside a background task so that iOS lets the send
 finish. An app needs no queue of its own for feedback, so `sendFeedback` sends, as on the web.
 
-## Screens, views and actions are marks in SwiftUI
+## Screens, views and actions are marks
 
 `.fslScreen(_:route:ids:)` is a place the person is in: the `screen`, `route` and `path` labels
 and one `nav` step. The one in front names the entry. `.fslView(_:)` is a label only, joined in
@@ -388,7 +388,7 @@ what is drawn on top, and the app knows. While such a mark is on show it is in f
 is marked beneath it, and that adds no `nav` step. A screen marked inside it counts with it, so
 the innermost names the entry, as elsewhere. Of two, the one shown last wins. When it goes, the screen that
 would have been in front without it is, with its `nav` step. The web has no such mark: there the address
-or `navigatedTo` names the page, and nothing that loads late can.
+or its `navigatedTo` names the page, and nothing that loads late can.
 
 **A button's action is named inside the button:** `Button("Pay", fslAction: "tap_pay") { pay() }`.
 fsl adds the `action` step and then runs the app's action, so an error that action throws has the
@@ -423,13 +423,34 @@ one that stays.
 once, where the app makes or shows it. It has the parameters of the SwiftUI one and follows the same rules, so
 one rule covers an app: every screen gets `.fslScreen`. It counts while the controller's view is in a
 window that is shown. When it goes, by a button, a swipe or code, the screen beneath is in front again, with its
-`nav` step, and the app calls nothing. fsl puts a view of no size into the controller's view, as it does for
-SwiftUI, and changes no method of UIKit.
+`nav` step, and the app calls nothing. A second call renames the screen. The mark holds the controller weakly.
+
+**fsl adds nothing to the controller and changes no method of UIKit: it looks.** Apple says the view hierarchy
+of `UIImagePickerController` "is private and must not be modified", and of the mail and message composers "You
+must not modify the view hierarchy presented by this view controller"; the hierarchy of `PHPickerViewController`
+belongs to the system, and `SFSafariViewController` may not be obscured. So the view of no size that a SwiftUI
+mark uses is not used here. A run loop observer compares each mark with `viewIfLoaded?.window`, at the end of
+every turn of the main thread, after UIKit has drawn. That also never loads a view, and tells of a hidden window
+with no notification.
+
+- A call to fsl on the main thread looks first, so what is logged in the completion of a `dismiss` names the screen
+  beneath. A call from another thread has what the last turn saw.
+- While a finger is moving one screen off another, a controller that comes into the window is not yet a screen. One
+  that is let go of never was, so a swipe that is taken back adds no step.
+- A screen inside another is the one that names the entry: a child controller in a marked parent, a SwiftUI
+  screen in a marked hosting controller, a marked controller in a SwiftUI screen (the SwiftUI screens around a
+  place reach UIKit as a trait), and one presented by a marked controller. A presented controller's presenter is
+  often the navigation or tab controller and not the marked child; the order in which they were shown then
+  decides.
+- On the simulator the mark was tried on the photo picker, the camera, the Safari view, the share sheet and the
+  document picker: each was named while shown, the screen beneath came back, the console had no new warning and
+  the delegate answered as before. The simulator makes no mail or message composer.
 
 There is no `navigatedTo` on iOS, which the web has. It says "the person is here now" and nothing says when they
 leave, so a camera over a checkout named every later entry `Camera`. A web page has no object that a mark
 could be on; a UIKit screen has. Nor does fsl name a controller by itself: that takes a changed UIKit method, and
 gives names such as `UIHostingController`. There is no `bc.nav` and no `setScreen`; the web removes both in 2.0.
+The shared cases' `screen` step is played on iOS through a `package` entry of the client.
 
 **Anything else is a step from code**, with the web's names: `FSL.bc.action("refresh_menu")`,
 `FSL.bc.state("cart_emptied")` and `FSL.bc.handledError(error)`. A pull to refresh, a tap gesture
@@ -477,15 +498,19 @@ web page. `deviceModel` (`iPhone18,1`) and `osVersion` are fields of
 `FirebaseStructuredLoggerTesting` is a second product, for an app's tests. `captureEntries()`
 gives the entries that were really sent, `settled()` waits for the sends, and `resetSession()` empties
 the trail, the counts and the waiting entries, as on the web. It also forgets every screen and view, so
-that one test's views do not reach the next: a marked view that is still on show is known again only
-when it appears again. Asking each mark on show to name itself once more was left out, because it
+that one test's views do not reach the next: a marked view or view controller that is still on show is known
+again only when it appears again. Asking each mark on show to name itself once more was left out, because it
 would bring back the views that the reset is there to drop. What the shared cases need beyond that
 (the clock, the connection, the background, a restart) has `package` access. It is not in the main product, so an app does not ship it.
 
 The package's own tests need no phone and no cloud, and the shared cases run among them.
 
 **The logic is tested on the Mac, with `swift test`, in seconds and with no simulator.** What only iOS has,
-its windows, its notifications and its model name, is in `IPhoneTests` and nowhere else, and needs one. So
+its windows, its notifications and its model name, is in `IPhoneTests` and needs one. A package's test process
+has no window scene, so UIKit presents nothing there, no transition animates and on iOS 18 a tab bar does not
+change tabs. Sheets, full screens, the camera, tabs and a swipe that is taken back are in `swift/PresentationTests/`, a small app of its own that its `run.sh` builds
+with `swiftc` from the package's sources, runs on the simulator and reads. It uses public names only, and is no
+target of `Package.swift`. So
 the package builds for macOS, where it hears no background and no swipe: that is for its tests, and
 only iOS is supported. `swift/test.sh` runs both parts. `swift/test.sh all` runs every test on a simulator,
 before a release, because iOS can answer otherwise than the Mac.

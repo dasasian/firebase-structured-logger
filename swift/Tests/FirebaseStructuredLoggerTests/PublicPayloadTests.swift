@@ -9,7 +9,7 @@ final class PublicPayloadTests: XCTestCase {
         let capture = captureEntries()
         FSL.configure(appId: "example-app", releaseId: "1.0.0", consent: .granted, logFunction: capture.logFunction)
         resetSession()
-        FSL.navigatedTo("Checkout", route: "/orders/:id", ids: ["7"])
+        FSLClient.shared.navigatedTo("Checkout", route: "/orders/:id", ids: ["7"])
         FSL.bc.action("tap_pay")
         FSL.error("save failed", SaveError(), context: ["items": 3], attachments: ["note": Data("x".utf8)])
         await capture.settled()

@@ -1,5 +1,7 @@
+import AppKit
 import FirebaseStructuredLogger
 import Foundation
+import SwiftUI
 
 let attemptsPerPath = 4
 let entriesExpected = 10
@@ -23,8 +25,22 @@ func requireAHomeOfItsOwn(_ environment: [String: String]) {
     if !support.hasPrefix(given) { stop("the Library folder is not under CFFIXED_USER_HOME, so nothing is logged") }
 }
 
+/// A screen is named by a mark on what is shown, so the program shows one, in a window of its own
+/// that nobody sees.
+@MainActor
+func showCheckout() async -> NSWindow {
+    _ = NSApplication.shared
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [], backing: .buffered, defer: false)
+    window.contentView = NSHostingView(rootView: Text("checkout").fslScreen("Checkout"))
+    window.orderBack(nil)
+    for _ in 0..<100 where (FSL.currentPlaceLabels()["screen"] ?? nil) == nil {
+        try? await Task.sleep(for: .milliseconds(50))
+    }
+    if (FSL.currentPlaceLabels()["screen"] ?? nil) == nil { stop("the screen Checkout did not appear") }
+    return window
+}
+
 func arriveAtCheckout(thenDo firstAction: StaticString, errorMessage: String) {
-    FSL.navigatedTo("Checkout")
     FSL.bc.action(firstAction)
     FSL.bc.action("tap_place_order")
     FSL.error(errorMessage, CheckoutError.declined)
@@ -50,6 +66,7 @@ FSL.configure(
 )
 FSL.setUser("smoke-user", labels: ["smokeRunId": settings.runId])
 
+let checkout = await showCheckout()
 for firstAction: StaticString in ["apply_discount", "edit_quantity"] {
     for _ in 0..<attemptsPerPath {
         arriveAtCheckout(thenDo: firstAction, errorMessage: settings.errorMessage)

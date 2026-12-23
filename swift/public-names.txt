@@ -44,7 +44,6 @@ FirebaseStructuredLogger: FSL.enableCrashReports(hangSeverity:) (swift.type.meth
 FirebaseStructuredLogger: FSL.error(_:_:labels:context:attachments:file:line:function:) (swift.type.method)
 FirebaseStructuredLogger: FSL.httpsLogFunction(_:token:headers:) (swift.type.method)
 FirebaseStructuredLogger: FSL.info(_:labels:context:attachments:) (swift.type.method)
-FirebaseStructuredLogger: FSL.navigatedTo(_:route:ids:) (swift.type.method)
 FirebaseStructuredLogger: FSL.sendFeedback(_:labels:attachments:) (swift.type.method)
 FirebaseStructuredLogger: FSL.sendTestLog() (swift.type.method)
 FirebaseStructuredLogger: FSL.setConsent(_:) (swift.type.method)
@@ -125,6 +124,7 @@ FirebaseStructuredLogger: TraceStep (swift.class)
 FirebaseStructuredLogger: TraceStep conforms to Swift.Sendable
 FirebaseStructuredLogger: TraceStep conforms to Swift.SendableMetatype
 FirebaseStructuredLogger: TraceStep.end(_:) (swift.method)
+FirebaseStructuredLogger: UIViewController.fslScreen(_:route:ids:inFront:) (swift.method)
 FirebaseStructuredLogger: View.fslScreen(_:route:ids:inFront:) (swift.method)
 FirebaseStructuredLogger: View.fslView(_:) (swift.method)
 FirebaseStructuredLogger: calling FSL.initLogger: 'initLogger(appId:releaseId:logFunction:minSeverity:)' has been renamed to 'configure(appId:releaseId:consent:logFunction:)'

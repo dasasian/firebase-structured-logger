@@ -26,7 +26,7 @@ struct NamedScreen: Equatable, Sendable {
 struct Places {
     private struct Mark<Value> {
         var value: Value
-        let enclosing: [UUID]
+        var enclosing: [UUID]
         var order: Int
         var isOnlyPeeking = false
         var coversTheOthers = false
@@ -40,13 +40,18 @@ struct Places {
     private var screens: [UUID: Mark<NamedScreen>] = [:]
     private var views: [UUID: Mark<String>] = [:]
     private var windowsOfMarks: [UUID: WindowOfAMark] = [:]
+    private var surroundingsOfMarks: [UUID: [UUID]] = [:]
     private var namedByCall: (screen: NamedScreen, order: Int)?
     private var appearances = 0
     private var screenOfTheLastStep: NamedScreen?
     private var screenChangedAt: Date?
 
     private var screensOnShow: [UUID: Mark<NamedScreen>] {
-        screens.filter { !$0.value.isOnlyPeeking && !isInAHiddenWindow($0.key) }
+        var onShow = screens.filter { !$0.value.isOnlyPeeking && !isInAHiddenWindow($0.key) }
+        for (id, around) in surroundingsOfMarks {
+            onShow[id]?.enclosing += around
+        }
+        return onShow
     }
 
     private var isCovered: Bool {
@@ -123,6 +128,12 @@ struct Places {
         if screens[id] != nil { hideScreen(id, at: time) }
         hideView(id)
         windowsOfMarks[id] = nil
+        surroundingsOfMarks[id] = nil
+    }
+
+    mutating func surroundMark(_ id: UUID, by screensAroundIt: [UUID], at time: Date) {
+        surroundingsOfMarks[id] = screensAroundIt
+        screenChangedAt = time
     }
 
     mutating func placeMark(_ id: UUID, in window: ObjectIdentifier, isHidden: Bool, at time: Date) {

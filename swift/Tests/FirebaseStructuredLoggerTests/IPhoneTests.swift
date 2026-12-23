@@ -229,6 +229,194 @@ final class IPhoneTests: FSLTestCase {
         XCTAssertEqual(screenAndView(), [nil, nil])
     }
 
+    private func screen(_ name: StaticString? = nil) -> UIViewController {
+        let controller = UIViewController()
+        if let name { controller.fslScreen(name) }
+        return controller
+    }
+
+    private func visibleWindow(_ root: UIViewController) -> UIWindow {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        return window
+    }
+
+    private var screenName: String? { FSL.currentPlaceLabels()["screen"] ?? nil }
+
+    private func waitForScreen(_ name: String?, file: StaticString = #filePath, line: UInt = #line) async {
+        await waitUntil({ screenName == name }, file: file, line: line)
+        await aTurnOfTheMainThread()
+    }
+
+    func testAPushAndAPop() async {
+        configure()
+        let navigation = UINavigationController(rootViewController: screen("Menu"))
+        let shown = visibleWindow(navigation)
+        defer { shown.isHidden = true }
+        await waitForScreen("Menu")
+
+        navigation.pushViewController(screen("Item"), animated: true)
+        await waitForScreen("Item")
+        navigation.popViewController(animated: true)
+        await waitForScreen("Menu")
+
+        let steps = await navSteps()
+        XCTAssertEqual(steps, ["Menu", "Item", "Menu"])
+    }
+
+    func testAChildControllerIsInsideItsParentAndGoesWithItsView() async {
+        configure()
+        let parent = screen("Main"), child = screen("Map")
+        let shown = visibleWindow(parent)
+        defer { shown.isHidden = true }
+        await waitForScreen("Main")
+
+        parent.addChild(child)
+        parent.view.addSubview(child.view)
+        child.didMove(toParent: parent)
+        await waitForScreen("Map")
+        parent.fslScreen("Start")
+        await aTurnOfTheMainThread()
+        XCTAssertEqual(screenName, "Map")
+        child.view.removeFromSuperview()
+        await waitForScreen("Start")
+
+        let steps = await navSteps()
+        XCTAssertEqual(steps, ["Main", "Map", "Start"])
+    }
+
+    func testASwiftUIScreenInsideAMarkedHostingControllerNamesTheEntry() async {
+        configure()
+        let hosting = UIHostingController(rootView: VStack { Text("profile").fslScreen("Profile") })
+        hosting.fslScreen("Settings")
+        let shown = visibleWindow(hosting)
+        defer { shown.isHidden = true }
+
+        await waitUntil { screenName == "Profile" }
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(screenName, "Profile")
+    }
+
+    func testASwiftUIScreenInsideAControllerThatIsMarkedLaterStillNamesTheEntry() async {
+        configure()
+        let hosting = UIHostingController(rootView: Text("profile").fslScreen("Profile"))
+        let shown = visibleWindow(hosting)
+        defer { shown.isHidden = true }
+        await waitForScreen("Profile")
+
+        hosting.fslScreen("Settings")
+        await aTurnOfTheMainThread()
+
+        XCTAssertEqual(screenName, "Profile")
+        let steps = await navSteps()
+        XCTAssertEqual(steps, ["Profile"])
+    }
+
+    private struct ScannerInSwiftUI: UIViewControllerRepresentable {
+        func makeUIViewController(context: Context) -> UIViewController {
+            let scanner = UIViewController()
+            scanner.fslScreen("Scanner")
+            return scanner
+        }
+
+        func updateUIViewController(_ controller: UIViewController, context: Context) {}
+    }
+
+    func testAMarkedControllerInsideASwiftUIScreenNamesTheEntry() async {
+        configure()
+        let shown = visibleWindow(UIHostingController(rootView: ScannerInSwiftUI().fslScreen("Orders")))
+        defer { shown.isHidden = true }
+
+        await waitUntil { screenName == "Scanner" }
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(screenName, "Scanner")
+    }
+
+    func testAControllerInFrontCoversWhatAppearsLaterAndNotWhatIsInsideIt() async {
+        configure()
+        let root = screen()
+        let shown = visibleWindow(root)
+        defer { shown.isHidden = true }
+        let locked = screen()
+        locked.fslScreen("Locked", inFront: true)
+        root.addChild(locked)
+        root.view.addSubview(locked.view)
+        await waitForScreen("Locked")
+
+        let orders = window(showing: Text("orders").fslScreen("Orders"))
+        orders.isHidden = false
+        defer { orders.isHidden = true }
+        let pinPad = screen("PinPad")
+        locked.addChild(pinPad)
+        locked.view.addSubview(pinPad.view)
+        await waitForScreen("PinPad")
+        pinPad.view.removeFromSuperview()
+        await waitForScreen("Locked")
+        locked.view.removeFromSuperview()
+        await waitForScreen("Orders")
+    }
+
+    func testAControllerInAHiddenWindowDoesNotCountUntilItIsShownAgain() async {
+        configure()
+        let beneath = visibleWindow(screen("Orders"))
+        defer { beneath.isHidden = true }
+        await waitForScreen("Orders")
+        let message = visibleWindow(screen("Message"))
+        await waitForScreen("Message")
+
+        message.isHidden = true
+        await waitForScreen("Orders")
+        message.isHidden = false
+        await waitForScreen("Message")
+        message.isHidden = true
+        await waitForScreen("Orders")
+
+        let steps = await navSteps()
+        XCTAssertEqual(steps, ["Orders", "Message", "Orders", "Message", "Orders"])
+    }
+
+    func testAMarkLoadsNoViewAndASecondCallRenamesTheScreen() async {
+        configure()
+        let controller = UIViewController()
+        controller.fslScreen("Item", route: "/items/:id", ids: ["1"])
+        XCTAssertFalse(controller.isViewLoaded)
+        let shown = visibleWindow(controller)
+        defer { shown.isHidden = true }
+        await waitForScreen("Item")
+
+        controller.fslScreen("Item", route: "/items/:id", ids: ["2"])
+
+        XCTAssertEqual(FSL.currentPlaceLabels()["path"], "/items/2")
+        await aTurnOfTheMainThread()
+        controller.fslScreen("Sold out")
+        XCTAssertEqual(screenName, "Sold out")
+        let steps = await navSteps()
+        XCTAssertEqual(steps, ["Item", "Item", "Sold out"])
+    }
+
+    func testAMarkAddsNothingToTheControllerAndDoesNotKeepItAlive() async {
+        configure()
+        let navigation = UINavigationController(rootViewController: screen("Orders"))
+        let shown = visibleWindow(navigation)
+        defer { shown.isHidden = true }
+        await waitForScreen("Orders")
+        weak var released: UIViewController?
+        do {
+            let picker = UIViewController()
+            released = picker
+            picker.fslScreen("Photos")
+            navigation.pushViewController(picker, animated: false)
+            await waitForScreen("Photos")
+            XCTAssertEqual(picker.view.subviews, [])
+            XCTAssertEqual(picker.children, [])
+            navigation.popViewController(animated: false)
+        }
+
+        await waitUntil { released == nil }
+        await waitForScreen("Orders")
+    }
+
     func testTheSystemsOwnNotificationsBecomeSteps() async {
         client = FSLClient(observesSystem: true, folder: temporaryFolder())
         FSLClient.replaceShared(with: client)

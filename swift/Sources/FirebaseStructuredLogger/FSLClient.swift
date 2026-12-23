@@ -221,7 +221,7 @@ package final class FSLClient: Sendable {
         if state.recordsTheTrail { state.trail.add(type, name, at: now()) }
     }
 
-    func navigatedTo(_ screen: String, route: String?, ids: [String]) {
+    package func navigatedTo(_ screen: String, route: String? = nil, ids: [String] = []) {
         changing { state in
             settleScreen(in: &state)
             let named = NamedScreen(screen, route: route, ids: ids)
@@ -233,16 +233,26 @@ package final class FSLClient: Sendable {
         _ id: UUID, _ screen: String, route: String?, ids: [String], enclosing: [UUID], isOnlyPeeking: Bool = false,
         coversTheOthers: Bool = false
     ) {
+        screenAppeared(
+            id, NamedScreen(screen, route: route, ids: ids), enclosing: enclosing, isOnlyPeeking: isOnlyPeeking,
+            coversTheOthers: coversTheOthers
+        )
+    }
+
+    func screenAppeared(
+        _ id: UUID, _ screen: NamedScreen, enclosing: [UUID] = [], isOnlyPeeking: Bool = false, coversTheOthers: Bool
+    ) {
         changePlaces {
-            $0.showScreen(
-                id, NamedScreen(screen, route: route, ids: ids), enclosing: enclosing, isOnlyPeeking: isOnlyPeeking,
-                coversTheOthers: coversTheOthers, at: $1
-            )
+            $0.showScreen(id, screen, enclosing: enclosing, isOnlyPeeking: isOnlyPeeking, coversTheOthers: coversTheOthers, at: $1)
         }
     }
 
     package func screenChanged(_ id: UUID, _ screen: String, route: String?, ids: [String], coversTheOthers: Bool = false) {
-        changePlaces { $0.changeScreen(id, to: NamedScreen(screen, route: route, ids: ids), coversTheOthers: coversTheOthers, at: $1) }
+        screenChanged(id, to: NamedScreen(screen, route: route, ids: ids), coversTheOthers: coversTheOthers)
+    }
+
+    func screenChanged(_ id: UUID, to screen: NamedScreen, coversTheOthers: Bool) {
+        changePlaces { $0.changeScreen(id, to: screen, coversTheOthers: coversTheOthers, at: $1) }
     }
 
     package func screenDisappeared(_ id: UUID) {
@@ -265,12 +275,22 @@ package final class FSLClient: Sendable {
         changePlaces { $0.changeWindow(window, isHidden: isHidden, at: $1) }
     }
 
+    /// The marked view controllers, and for a controller the SwiftUI screens, that a mark is inside.
+    func markIsInside(_ id: UUID, _ screensAroundIt: [UUID]) {
+        changePlaces { $0.surroundMark(id, by: screensAroundIt, at: $1) }
+    }
+
+    func settleScreenChanges() {
+        changing { settleScreen(in: &$0) }
+    }
+
     func markStorageReleased(_ id: UUID) {
         changePlaces { $0.endMark(id, at: $1) }
     }
 
     func currentPlaceLabels() -> FSL.Labels {
-        state.withLockUnchecked { $0.places.labels }
+        lookAtTheControllerMarksIfOnTheMainThread()
+        return state.withLockUnchecked { $0.places.labels }
     }
 
     private func changePlaces(_ change: (inout Places, Date) -> Void) {
@@ -565,11 +585,20 @@ package final class FSLClient: Sendable {
     /// because a run that crashes gets no last word.
     @discardableResult
     private func changing<Result>(_ change: (inout State) -> Result) -> Result {
-        state.withLockUnchecked { state in
+        lookAtTheControllerMarksIfOnTheMainThread()
+        return state.withLockUnchecked { state in
             let result = change(&state)
             keepRecord(&state)
             return result
         }
+    }
+
+    /// A controller that came or went in this turn of the main thread is not yet told of, and what
+    /// is logged now must name the screen it is logged on.
+    private func lookAtTheControllerMarksIfOnTheMainThread() {
+        #if canImport(UIKit)
+        if Thread.isMainThread { MainActor.assumeIsolated { ControllerMarks.shared.look() } }
+        #endif
     }
 
     private func keepRecord(_ state: inout State) {

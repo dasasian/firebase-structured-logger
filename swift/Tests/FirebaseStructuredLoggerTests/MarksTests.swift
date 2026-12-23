@@ -81,9 +81,9 @@ final class ScreenTests: FSLTestCase {
 
     func testASegmentLeftWithoutAnIdStaysAndNoRouteMeansNoPath() async {
         configure()
-        FSL.navigatedTo("Item", route: "/shops/:shop/items/:id", ids: ["4"])
+        client.navigatedTo("Item", route: "/shops/:shop/items/:id", ids: ["4"])
         let short = await report()
-        FSL.navigatedTo("Home")
+        client.navigatedTo("Home")
         let bare = await report("bare")
         XCTAssertEqual(short.labels["path"], "/shops/4/items/:id")
         XCTAssertNil(bare.labels["route"])
@@ -94,7 +94,7 @@ final class ScreenTests: FSLTestCase {
     func testAScreenNamedByCallComesBackWhenTheSheetOverItCloses() async {
         configure()
         let help = UUID()
-        FSL.navigatedTo("Web")
+        client.navigatedTo("Web")
         client.screenAppeared(help, "Help", route: nil, ids: [], enclosing: [])
         let over = await report("over")
         client.screenDisappeared(help)
@@ -107,7 +107,7 @@ final class ScreenTests: FSLTestCase {
     func testTheScreenNamedLastIsInFront() async {
         configure()
         client.screenAppeared(UUID(), "Orders", route: nil, ids: [], enclosing: [])
-        FSL.navigatedTo("Scanner")
+        client.navigatedTo("Scanner")
         let entry = await report()
         XCTAssertEqual(entry.labels["screen"], "Scanner")
         XCTAssertEqual(steps(entry), ["Orders", "Scanner"])
@@ -141,7 +141,7 @@ final class ScreenTests: FSLTestCase {
 
     func testWithoutConsentTheScreenIsStillALabelAndNoStep() async {
         configure(.notGranted)
-        FSL.navigatedTo("Checkout")
+        client.navigatedTo("Checkout")
         FSL.sendFeedback("wrong total")
         let entry = await sent().last!
         XCTAssertEqual(entry.labels["screen"], "Checkout")
@@ -153,7 +153,7 @@ final class ScreenTests: FSLTestCase {
 
     func testSigningOutKeepsTheScreenAndForgettingTheSessionForgetsIt() async {
         configure()
-        FSL.navigatedTo("Account")
+        client.navigatedTo("Account")
         FSL.clearUser()
         let signedOut = await report()
         client.resetSession()
@@ -268,11 +268,11 @@ final class ScreenTests: FSLTestCase {
 
     func testAScreenNamedByCallUnderACoverIsAStepOnceTheCoverGoes() async {
         configure()
-        FSL.navigatedTo("Home")
+        client.navigatedTo("Home")
         let locked = UUID()
         cover(locked)
         _ = await report()
-        FSL.navigatedTo("Order", route: "/orders/:id", ids: ["7"])
+        client.navigatedTo("Order", route: "/orders/:id", ids: ["7"])
         let under = await report("under")
         client.screenDisappeared(locked)
         let after = await report("after")
@@ -360,10 +360,10 @@ final class ScreenTests: FSLTestCase {
 
     func testThePlaceLabelsReplaceEveryLabelOfWhereTheFormIs() async {
         configure()
-        FSL.navigatedTo("Home")
+        client.navigatedTo("Home")
         let home = FSL.currentPlaceLabels()
         XCTAssertEqual(Set(home.keys), ["screen", "route", "path", "view"])
-        FSL.navigatedTo("Feedback", route: "/feedback")
+        client.navigatedTo("Feedback", route: "/feedback")
         client.viewAppeared(UUID(), "attachment", enclosing: [])
         FSL.sendFeedback("lost", labels: home)
         let entry = await sent().last!
@@ -377,15 +377,15 @@ final class ScreenTests: FSLTestCase {
         struct Broken: Error {}
         configure()
         func fail() { FSL.error("broken", Broken()) }
-        FSL.navigatedTo("A")
+        client.navigatedTo("A")
         fail()
-        FSL.navigatedTo("B")
+        client.navigatedTo("B")
         fail()
         FSL.bc.action("first")
-        FSL.navigatedTo("C")
+        client.navigatedTo("C")
         fail()
         FSL.bc.action("second")
-        FSL.navigatedTo("C")
+        client.navigatedTo("C")
         fail()
         let keys = await sent().compactMap { $0.labels["repeatKey"] }
         guard keys.count == 4 else { return XCTFail("\(keys.count) errors were sent in full, not 4") }
@@ -396,10 +396,10 @@ final class ScreenTests: FSLTestCase {
     func testASummaryNamesThePlaceOfTheLastRepeatAndNoView() async {
         struct Broken: Error {}
         configure(limits: RateLimitConfig(duplicateLimit: 1))
-        FSL.navigatedTo("Checkout", route: "/orders/:id", ids: ["7"])
+        client.navigatedTo("Checkout", route: "/orders/:id", ids: ["7"])
         client.viewAppeared(UUID(), "payment", enclosing: [])
         for _ in 0..<3 { FSL.error("broken", Broken()) }
-        FSL.navigatedTo("Home")
+        client.navigatedTo("Home")
         client.enteredBackground()
         let summary = await sent().last!
         XCTAssertEqual(summary.labels["screen"], "Checkout")

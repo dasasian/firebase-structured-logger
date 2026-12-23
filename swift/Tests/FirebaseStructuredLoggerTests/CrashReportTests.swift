@@ -40,7 +40,7 @@ final class CrashReportTests: FSLTestCase {
     private func aRunThatPays(pid: Int32 = 100, step: StaticString = "pay") {
         launch(pid: pid)
         FSL.setUser("user-\(pid)")
-        FSL.navigatedTo("Checkout", route: "/orders/:id", ids: ["42"])
+        client.navigatedTo("Checkout", route: "/orders/:id", ids: ["42"])
         FSL.bc.action(step)
     }
 
@@ -250,7 +250,7 @@ final class CrashReportTests: FSLTestCase {
         launch(pid: 100, crashReports: false)
         FSL.setUser("user-1", labels: ["plan": "pro"])
         FSL.enableCrashReports()
-        FSL.navigatedTo("Checkout", route: "/orders/:id", ids: ["42"])
+        client.navigatedTo("Checkout", route: "/orders/:id", ids: ["42"])
         client.viewAppeared(UUID(), "OrderSummary", enclosing: [])
         clock.set(20)
         FSL.bc.action("pay")

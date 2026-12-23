@@ -1,6 +1,6 @@
 #!/bin/sh
-# Runs the logic tests on the Mac and the tests of what only iOS has on one simulator, then holds
-# the public names against public-names.txt.
+# Runs the logic tests on the Mac and the tests of what only iOS has on one simulator, among them
+# those that need an app of their own, then holds the public names against public-names.txt.
 #
 #   swift/test.sh          the everyday check
 #   swift/test.sh all      every test on the simulator, before a release
@@ -27,6 +27,12 @@ fi
 derived=${DERIVED_DATA:-.build/xcode}
 
 xcodebuild test -scheme FirebaseStructuredLogger-Package -destination "$destination" -derivedDataPath "$derived" $only "$@"
+
+case $destination in
+    *id=*) presenting=${destination##*id=}; presenting=${presenting%%,*} ;;
+    *) presenting=$(xcrun simctl list devices available | grep -m1 -F "${destination##*name=} (" | grep -oE '[0-9A-F-]{36}') ;;
+esac
+swift/PresentationTests/run.sh "$presenting"
 
 found=$(mktemp)
 trap 'rm -f "$found"' EXIT
