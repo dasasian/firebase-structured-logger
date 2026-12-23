@@ -281,12 +281,14 @@ Call `setUser` on sign in and `clearUser` on sign out.
 ### Gives
 - `releaseId` on every entry, tied to the source maps uploaded for that build, so a minified stack resolves to `Checkout.tsx:42`.
 - `fsl upload-sourcemaps` uploads the `.map` files to Cloud Storage, can embed the current release's maps into the backend deploy, and deletes the maps from `dist/`.
+- On iOS, one Xcode build step, `swift/upload-symbols` of the Swift package, uploads each archive's symbols, so a crash or an error names function, file and line.
 
 ### Fits when
 - `vite.config.ts` or `vite.config.js` present.
 - `package.json` has a `deploy` script that runs `firebase deploy` without `fsl upload-sourcemaps`.
 - `initLogger(` with `releaseId` missing or a literal string.
 - `build.sourcemap` absent or `false` in the Vite config.
+- An `.xcodeproj` whose app imports `FirebaseStructuredLogger` and has no build phase that runs `upload-symbols`.
 
 ### Add
 ```ts
@@ -303,6 +305,17 @@ export VITE_RELEASE_ID=$(git rev-parse --short HEAD) && npm run build && npx fsl
 ```
 The Vite config needs `build: { sourcemap: true }`.
 
+On iOS, in the app target's Build Phases add a Run Script phase, keep it the last one, and uncheck "Based on dependency analysis". Its script, for a package added by its address (for a local package, the path to it):
+```bash
+"${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-structured-logger/swift/upload-symbols"
+```
+Its Input Files, the second only in an app with a `GoogleService-Info.plist`; add the file inside the dSYM of each extension and framework of the app too:
+```text
+$(DWARF_DSYM_FOLDER_PATH)/$(DWARF_DSYM_FILE_NAME)/Contents/Resources/DWARF/$(PRODUCT_NAME)
+$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleService-Info.plist
+```
+Only an archive uploads. It needs `gcloud` on the Mac or CI, signed in or with `GOOGLE_APPLICATION_CREDENTIALS`, and the role `roles/storage.objectUser` on the bucket. The bucket is the `STORAGE_BUCKET` of the plist, or the build setting `FIREBASE_STORAGE_BUCKET`, and the receiving handler reads the same one. `FSL_UPLOAD_MAPS=off` builds without maps. A finished archive is uploaded with `upload-symbols MyApp.xcarchive`.
+
 ### Mistakes
 - `.map` files left in the folder hosting serves → the source code is public → run `fsl upload-sourcemaps` before deploy; `fsl doctor` reports `maps-published`.
 - A `releaseId` in `initLogger` that differs from the value used at upload → maps are not found, stacks stay minified → use the same variable in both.
@@ -310,6 +323,9 @@ The Vite config needs `build: { sourcemap: true }`.
 - `--functions=<dir>` on `upload-sourcemaps` → deprecated, removed in 2.0 → `--backend=<dir>`.
 - `FIREBASE_SERVICE_ACCOUNT_PATH` in a script or CI file → deprecated, removed in 2.0 → `GOOGLE_APPLICATION_CREDENTIALS`, with the same path.
 - `releaseId` hard-coded to a constant → a build is no longer tied to its own source maps → pass the git SHA.
+- The `.dSYM` folder as the input file of `upload-symbols` → Xcode's sandbox still refuses to read it → name the file inside, `.dSYM/Contents/Resources/DWARF/<name>`.
+- `ENABLE_USER_SCRIPT_SANDBOXING = NO` for the upload step → it is not needed → keep the sandbox and list the input files.
+- Debug Information Format `DWARF` for the configuration that is archived → there is no dSYM and the archive stops → `DWARF with dSYM File`.
 
 ## Attachments
 

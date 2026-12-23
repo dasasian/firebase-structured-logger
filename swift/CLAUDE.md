@@ -253,21 +253,50 @@ launch, and takes no feedback, warnings, files or traces. An app can use it besi
 One step in Xcode's build runs `swift/upload-symbols` from the package the app already has. It turns each
 dSYM of the build into a source map, cuts it into pieces and uploads them. The rules for both platforms
 are in the root `CLAUDE.md`, "The build uploads its maps". It is written in Swift, because a Mac that
-builds an iOS app has Swift and may have no Node, and it reads the dSYM with `dwarfdump`, which comes with
-Xcode. A build that is no archive does nothing.
+builds an iOS app has Swift and may have no Node. A build that is no archive does nothing: the script
+ends before it compiles anything.
+
+```
+"${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-structured-logger/swift/upload-symbols"
+```
+
+That is the step of an app that names the package by its address, the same in a build and in an archive.
+With a local package it is the path to it.
+
+**The script compiles the tool each time**, from `swift/UploadSymbols/`, with a clean environment, since a
+build step's points the compiler at the iOS SDK. That takes some seconds of an archive, and there is no
+cache to go wrong. It is no target of `Package.swift`, so an app neither builds nor ships it, and no build
+plugin: a plugin runs before the dSYM exists and cannot use the network.
 
 **The same tool takes an archive that is finished**, `upload-symbols MyApp.xcarchive`: for a CI that calls it
-after the archive, for an upload that was missed, and for a version that is out already.
+after the archive, for an upload that was missed, and for a version that is out already. `--prefix` is the
+one of `fsl upload-sourcemaps`. A `.env.local` is not read: the step's settings are Xcode's, and the sandbox
+hides the project's files.
+
+**What it reads of a dSYM.** `dwarfdump` gives the lines and the functions, inlined ones too. The header of
+the DWARF file gives the UUID, the load address and the symbol table. `swift-demangle` and `c++filt` write
+the names. The symbol table names what DWARF does not, such as the thunks the compiler makes. Where two
+symbols share an address the linker has kept one copy of the code for several functions, and the map says
+`<deduplicated_symbol>`, as `atos` does: naming one of them could be wrong. Each processor type in a dSYM
+with a 64-bit build is a build of its own.
 
 **Each map is checked before it is uploaded.** `dwarfdump` prints text that is made to be read, and a new
-Xcode can change it. So the tool looks up some dozens of addresses of each dSYM in the map and with
-Apple's `atos`, and stops when they differ. A wrong map is worse than none: it names the wrong line.
+Xcode can change it. So the tool looks up some dozens of addresses of each dSYM, spread over the code and
+with inlined ones among them, in the map and with `atos -i`. The number of levels, each file and each line
+must be the same, and no more than one name in ten may differ. A wrong map is worse than none: it names the
+wrong line.
 
-**Xcode's script sandbox stays on.** The step names the files it reads, the app's dSYM and
-`GoogleService-Info.plist`, as its input files, and Xcode then lets it read them. A dSYM it may not read
-looks empty, so a dSYM that gives no positions is an error that says which input file to add. The work is
-done in a temporary folder. Xcode starts a step without the person's `PATH`, so `gcloud` is started
-through their login shell.
+**Xcode's script sandbox stays on.** The step names the files it reads as its input files, and Xcode then
+lets it read them: the file inside the dSYM (the `.dSYM` folder is not enough), and the app's
+`GoogleService-Info.plist`, best the copy inside the built app, whose path is the same in every project.
+The input files are the list of what is uploaded, so an extension or a framework of the app's own is one
+line more. The step warns about each dSYM beside them that it was not given. Xcode does not mind an input
+file that is not there, so a Debug build is not stopped by them. The phase runs on every build, with
+"Based on dependency analysis" unchecked, and is the last one.
+
+**An archive read on its own uploads every dSYM in it**, a third party's too. One of an app or an extension
+with no line numbers stops the run. Another with none is left out with a warning, since a vendor's library
+often has only symbols.
 
 **The column is the offset, and the line is the level of inlining.** Swift copies small functions into
 their callers, so one address is often in several functions. Line 1 of the map holds the innermost,
@@ -279,19 +308,34 @@ capitals, as `dwarfdump` and `UUID.uuidString` write it. A position that
 goes on from the piece before is written again at its start, so a piece is read alone.
 
 Names are written as Swift code shows them, not as the compiler stores them. A place with no line, which
-the compiler made up, has the source `<compiler-generated>`. A path is relative to the project's
-folder, and of a file outside it only the name is kept, so no name of a person's home folder is in the
-bucket or the log.
+the compiler made up, has the source `<compiler-generated>`.
+
+**A path starts at the top of the git repository that holds the project**, so a package beside the project
+is still the app's own code, and where there is no repository, at the project's folder. A file outside
+keeps its name only, so no name of a person's home folder is in the bucket or the log. For that the folder
+is never the home folder or above it. The project's folder is `SRCROOT` in a step, and in an archive the
+folder the compiler ran in for the file with `main`. `--project-folder` names another, and the tool warns
+when no file of the app is inside it.
 
 **The bucket is `FIREBASE_STORAGE_BUCKET`, or the `STORAGE_BUCKET` of the app's
 `GoogleService-Info.plist`**, a file with a fixed format. With neither, the build says which to set.
 
 **`gcloud` does the upload**, with the person's login, a key file or a CI's sign-in without a key. It is
 the tool `fsl logs` uses, and a sign-in and an upload written in Swift would be a second copy of what
-Google keeps right.
+Google keeps right. All pieces go in one `gcloud storage cp`, compressed on the way and stored plain, so
+no receiver meets a stored `Content-Encoding`. Uploading again writes the same bytes. Xcode starts a step
+without the person's `PATH`, and `gcloud` run with Xcode's finds the wrong Python, so the tool asks the
+account's own shell for its environment, and an interactive one when the first has no `gcloud`.
+`FSL_GCLOUD` names a `gcloud` that neither finds. A key file is read as the other tools read it (root
+`CLAUDE.md`, "The tools sign in with a key file"), and one inside the project is also an input file.
 
 **The dSYM is still kept**, as Xcode does with each archive. A map can be made from it again, and the
 frames of Apple's own frameworks are in neither: those lines stay addresses.
+
+**Its tests are Mac only** (`UploadSymbolsTests`): they build a made-up app with its dSYM, hold every
+address of it against `atos -i`, and upload to a fake `gcloud`. The maps in
+`go/testdata/buildmaps/converter/` are what the converter writes from the places beside them, and the Node
+and Go tests read them, so the converter and the receivers cannot drift apart.
 
 ## Entries wait on disk
 

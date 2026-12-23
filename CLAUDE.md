@@ -406,12 +406,13 @@ is read only when its `x_fsl` is 1, and another number is said once for the buil
 level, the innermost first, with the binary in front of each. A place that the compiler made up has no line,
 `(<compiler-generated>)`.
 
-**The app's own code is told by its path.** The upload step writes a path from the project's folder, and of a
-file outside it the name only. So a place is the app's own when its path has a folder and is not under `Pods`,
-`Carthage` or a package's `checkouts`, which can lie inside the project. Swift's library copied into the app,
-and a package elsewhere, have no folder. A file at the top of the project's folder has none either, and its
-places are passed over. So is `main`: a crash in Apple's code on the main thread reaches it at the bottom of
-its stack, and would put many bugs in one group. With no place left, the address stays.
+**The app's own code is told by its path.** The upload step writes a path from the folder of the app's
+repository, or of its project where there is none, and of a file outside it the name only. So a place is the
+app's own when its path has a folder and is not under `Pods`, `Carthage` or a package's `checkouts`, which can
+lie inside the project. Swift's library copied into the app, and a package from elsewhere, have no folder. A
+file at the top is written `./App.swift`, so it has one. `main` is passed over: a crash in Apple's code on the
+main thread reaches it at the bottom of its stack, and would put many bugs in one group. With no place left, the
+address stays.
 
 **The place is written as a logged error's**, the file's name and then the function's,
 `CheckoutView.body (MyApp/CheckoutView.swift:12:1)`. The function's name is what `#function` would give:

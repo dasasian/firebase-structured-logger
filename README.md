@@ -102,7 +102,7 @@ func startLogging() {
 }
 ```
 
-This one sends to a server at an address. In a Firebase app, `logFunction` can call the function above: `{ _ = try await functions.httpsCallable("logFrontendEvent").call($0.jsonObject) }`. Whether the person agreed to logging is your app's question to ask, so `consent` has no default. Keep each build's dSYM: fsl does not turn the addresses of an iOS crash into function names yet.
+This one sends to a server at an address. In a Firebase app, `logFunction` can call the function above: `{ _ = try await functions.httpsCallable("logFrontendEvent").call($0.jsonObject) }`. Whether the person agreed to logging is your app's question to ask, so `consent` has no default. For a crash that names function, file and line, add [one build step](https://github.com/dasasian/firebase-structured-logger/blob/main/typescript/CAPABILITIES.md#release-ids-and-source-maps) that uploads each archive's symbols.
 
 In a Go server:
 
