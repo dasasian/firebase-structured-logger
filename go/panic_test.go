@@ -131,12 +131,11 @@ func TestTheCrashOutputKeepsTheValueAndTheFrames(t *testing.T) {
 		return string(output)
 	}
 	logged := crash("logged")
-	t.Log(logged)
 	if !strings.Contains(logged, "panic: unhandled") || !regexp.MustCompile(`(?m)^panic: unhandled.*\[recovered, repanicked\]$`).MatchString(logged) {
-		t.Error("the panic's text changed")
+		t.Error("the panic's text changed:", logged)
 	}
 	trace := logged[strings.LastIndex(logged, "\npanic: "):]
 	if !strings.Contains(trace, "go.explodes()") {
-		t.Error("the crash output lost the frame that panicked")
+		t.Error("the crash output lost the frame that panicked:", logged)
 	}
 }
