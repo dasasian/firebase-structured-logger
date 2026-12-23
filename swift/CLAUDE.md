@@ -385,7 +385,7 @@ one that appeared meanwhile. An app in the background hides no window, so its ma
 **A screen that covers the others says so:** `.fslScreen("Locked", inFront: true)`. An app can draw its lock
 screen over everything, and a list beneath can finish loading after it and appear last. SwiftUI does not say
 what is drawn on top, and the app knows. While such a mark is on show it is in front, whatever appears or is
-named with `navigatedTo` beneath it, and that adds no `nav` step. A screen marked inside it counts with it, so
+is marked beneath it, and that adds no `nav` step. A screen marked inside it counts with it, so
 the innermost names the entry, as elsewhere. Of two, the one shown last wins. When it goes, the screen that
 would have been in front without it is, with its `nav` step. The web has no such mark: there the address
 or `navigatedTo` names the page, and nothing that loads late can.
@@ -419,11 +419,17 @@ that follow and adds a `nav` step. Two windows on an iPad share one trail, and t
 in either is in front. Screens that change places in one update leave one step, for the
 one that stays.
 
-A screen shown by UIKit is named with the web's call, `FSL.navigatedTo("Checkout", route:ids:)`:
-the person is here now. It is made again when a sheet over that screen closes, because UIKit often
-does not tell the screen beneath. A pair of calls, shown and hidden, was left out: one forgotten
-"hidden" puts the wrong screen on every later entry. In an app with both, the screen named last is
-in front. There is no `bc.nav` and no `setScreen`; the web removes both in 2.0.
+**A screen shown by UIKit has the same mark, on its view controller:** `camera.fslScreen("Camera")`, called
+once, where the app makes or shows it. It has the parameters of the SwiftUI one and follows the same rules, so
+one rule covers an app: every screen gets `.fslScreen`. It counts while the controller's view is in a
+window that is shown. When it goes, by a button, a swipe or code, the screen beneath is in front again, with its
+`nav` step, and the app calls nothing. fsl puts a view of no size into the controller's view, as it does for
+SwiftUI, and changes no method of UIKit.
+
+There is no `navigatedTo` on iOS, which the web has. It says "the person is here now" and nothing says when they
+leave, so a camera over a checkout named every later entry `Camera`. A web page has no object that a mark
+could be on; a UIKit screen has. Nor does fsl name a controller by itself: that takes a changed UIKit method, and
+gives names such as `UIHostingController`. There is no `bc.nav` and no `setScreen`; the web removes both in 2.0.
 
 **Anything else is a step from code**, with the web's names: `FSL.bc.action("refresh_menu")`,
 `FSL.bc.state("cart_emptied")` and `FSL.bc.handledError(error)`. A pull to refresh, a tap gesture
@@ -505,7 +511,7 @@ actor and an actor. A name that is not here is not public, and a test pins the l
 
 ```swift
 enum Consent { case pending, granted, notGranted }
-struct FSL.LabelKey: Hashable, Sendable, ExpressibleByStringLiteral   // init(_ name: String)
+struct FSL.LabelKey: Hashable, Sendable, ExpressibleByStringLiteral   // init(_ name: String), let name: String
 typealias FSL.Labels = [LabelKey: String?]
 
 FSL.configure(appId: String, releaseId: String, consent: Consent,
@@ -532,7 +538,6 @@ FSL.enableCrashReports(hangSeverity: LogSeverity = .warning)
 FSL.bc.action(_: StaticString)
 FSL.bc.state(_: StaticString)
 FSL.bc.handledError(_: any Error)
-FSL.navigatedTo(_ screen: StaticString, route: StaticString? = nil, ids: [String] = [])
 FSL.currentPlaceLabels() -> Labels
 
 FSL.configureTraces(_: [String: TraceLimits])
@@ -544,6 +549,7 @@ TraceStep.end(_ error: (any Error)? = nil)
 Trace.end()
 
 View.fslScreen(_: StaticString, route: StaticString? = nil, ids: [String] = [], inFront: Bool = false)
+UIViewController.fslScreen(_: StaticString, route: StaticString? = nil, ids: [String] = [], inFront: Bool = false)
 View.fslView(_: StaticString)
 Button(…, fslAction: StaticString, …)
 Binding.fslAction(_: StaticString)                                   // where Value: Sendable
