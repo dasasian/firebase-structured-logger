@@ -9,6 +9,9 @@
  *   trace     -> parsed from the request header by createHttpLogHandler
  *   storage   -> @google-cloud/storage with FSL_SMOKE_BUCKET (step 2 of the chain)
  *
+ * /log hands the request to the receiver unread; /work writes a line of its own with a file.
+ * go/smoke serves the same two, and the smoke run asks both the same.
+ *
  * The package comes from a local tarball of the working tree, packed by
  * `npm run smoke:deploy:run` — not from npm.
  *
@@ -18,7 +21,7 @@
  */
 
 const http = require('http')
-const { initLogger, createHttpLogHandler } = require('@dasasian/firebase-structured-logger/functions')
+const { initLogger, createHttpLogHandler, withLogging, logWarn } = require('@dasasian/firebase-structured-logger/functions')
 
 initLogger({ appId: process.env.FSL_SMOKE_APP_ID || 'smoke-app', minSeverity: 'DEBUG' })
 
@@ -27,27 +30,34 @@ const logHandler = createHttpLogHandler({
   bucket: process.env.FSL_SMOKE_BUCKET,
 })
 
+const work = withLogging(
+  (request) => ({ functionName: 'fslSmokeWork', labels: { smokeRunId: request.runId } }),
+  async (request) => {
+    logWarn(`[fsl-verify] own line ${request.runId}`, undefined, undefined, { [`own-${request.runId}.txt`]: `own ${request.runId}` })
+  },
+)
+
+const routes = {
+  '/log': (req, res) => logHandler(req, res),
+  '/work': async (req, res, url) => {
+    await work({ runId: url.searchParams.get('run') })
+    res.statusCode = 204
+    res.end()
+  },
+}
+
 const server = http.createServer((req, res) => {
-  if (req.url !== '/log') {
+  const url = new URL(req.url, 'http://smoke')
+  const route = routes[url.pathname]
+  if (!route) {
     res.statusCode = 404
     res.end()
     return
   }
-  let raw = ''
-  req.setEncoding('utf8')
-  req.on('data', (chunk) => (raw += chunk))
-  req.on('end', () => {
-    let body = null
-    try {
-      body = raw ? JSON.parse(raw) : null
-    } catch {
-      // Left null: the handler answers 400 with the hint about parsing the body.
-    }
-    Promise.resolve(logHandler({ method: req.method, headers: req.headers, body }, res)).catch((err) => {
-      console.error('[smoke-cloudrun] handler threw', err)
-      res.statusCode = 500
-      res.end()
-    })
+  Promise.resolve(route(req, res, url)).catch((err) => {
+    console.error('[smoke-cloudrun] handler threw', err)
+    res.statusCode = 500
+    res.end()
   })
 })
 

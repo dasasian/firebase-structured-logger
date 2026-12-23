@@ -124,6 +124,7 @@
     "prepublishOnly": "tsx scripts/refuseCandidateAsLatest.ts && npm run clean && npm run build",
     "smoke:deploy": "bash smoke/functions/deploy.sh",
     "smoke:deploy:run": "bash smoke/cloudrun/deploy.sh",
+    "smoke:deploy:go": "bash ../go/smoke/deploy.sh",
     "smoke": "tsx smoke/run.ts",
     "smoke:install": "tsx smoke/install.ts"
   },

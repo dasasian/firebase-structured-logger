@@ -39,6 +39,7 @@ free tier.
 ```
 npm run smoke:deploy       # packs the WORKING TREE, deploys the functions
 npm run smoke:deploy:run   # packs the WORKING TREE, deploys the Cloud Run service
+npm run smoke:deploy:go    # builds the WORKING TREE, deploys the Go Cloud Run service
 npm run smoke              # invokes, waits for ingestion, asserts, cleans up
 npm run smoke:install      # no cloud: installs the tarball with no optional peers
 ```
@@ -48,22 +49,36 @@ whatever project the Firebase CLI or gcloud last considered active.
 
 ## The Cloud Run leg
 
-`smoke/cloudrun/` is a plain `http` server on Cloud Run with **no `firebase-functions`
-and no `firebase-admin`** — the backend `createHttpLogHandler` is for (#39). It proves
-the fallback paths end to end: JSON lines instead of `write()`, Storage through
-`@google-cloud/storage` with a named bucket, and a trace id whose project comes from
-the metadata server, because Cloud Run puts none in the environment.
+One list of checks runs against two Cloud Run services, one for each server language, so a
+difference between them fails the run:
+
+| Service | Server | Deploy |
+|---|---|---|
+| `fsl-cloudrun-smoke` | `smoke/cloudrun/`, plain `http`, **no `firebase-functions` and no `firebase-admin`** | `npm run smoke:deploy:run` |
+| `fsl-cloudrun-go-smoke` | `../go/smoke/`, plain `net/http` | `npm run smoke:deploy:go` |
+
+Both are built from the working tree. Each serves `/log`, the receiver of the apps' entries,
+and `/work`, a request that logs a line of its own with a file. The Node one proves the
+fallback paths too: JSON lines instead of `write()`, and Storage through
+`@google-cloud/storage` with a named bucket (#39). The Go one is the only place its sign-in
+to Storage runs for real.
+
+The checks: the answer; the file there when the answer has come, for a small entry, for one
+of 150 KB with its full copy, and for the server's own line; the trace; the group in Error
+Reporting; a stack read with a map from Storage; a forged field and `ignoredFields`; an error
+with no text; and `fsl logs attachments` downloading the file.
 
 The trace check asserts what the console does: `trace="projects/<p>/traces/<id>"` must
 find both our entry and Cloud Run's own request log. That is how the bare-id idea was
-ruled out — Cloud Logging stores the bare id as written, so it never meets the
-request log.
+ruled out: Cloud Logging stores the bare id as written, so it never meets the
+request log. Neither service sets a project variable, so it also proves the lookup on the
+metadata server.
 
-The service is private (`--no-allow-unauthenticated`); the run calls it with
+The services are private (`--no-allow-unauthenticated`); the run calls them with
 `gcloud auth print-identity-token`. The first deploy creates an Artifact Registry
 repository and runs Cloud Build, both inside the free tier at this size. A deploy
-can fail once with "Resource readiness deadline exceeded" and no container logs —
-that is on Google's side; deploying again worked.
+can fail once with "Resource readiness deadline exceeded" and no container logs;
+that is on Google's side, and deploying again worked.
 
 ## The big-entry and repeat-summary legs
 

@@ -17,8 +17,10 @@
  */
 
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import { execSync, execFile } from 'child_process'
+import { createHash } from 'crypto'
 import { promisify } from 'util'
 import { fileURLToPath } from 'url'
 import { Logging } from '@google-cloud/logging'
@@ -648,26 +650,41 @@ async function main(): Promise<void> {
   assert('one invocation shares one trace', new Set(backendTraces).size === 1, `got: ${backendTraces.join(', ')}`)
   assert('two invocations do not', traceOf(client) !== backendTraces[0])
 
-  await cloudRunLeg()
+  for (const service of CLOUD_RUN_SERVICES) await cloudRunLeg(service)
   await bigEntryLeg()
   await repeatSummaryLeg()
   await realClientLeg()
   await thrownErrorLeg()
 }
 
-// --- Cloud Run: the backend without firebase-functions or firebase-admin (#39) ---
+// --- Cloud Run: the receiver of each server language (#39, #125) ---
 
-const CLOUD_RUN_SERVICE = 'fsl-cloudrun-smoke'
+interface CloudRunService {
+  language: 'Node' | 'Go'
+  name: string
+  deploy: string
+}
 
 /**
- * The URL of the Cloud Run smoke service, or null if it is not deployed.
+ * The same checks run against every one of these, so a difference between the languages fails.
+ * The Node one has no firebase-functions and no firebase-admin.
+ */
+const CLOUD_RUN_SERVICES: CloudRunService[] = [
+  { language: 'Node', name: 'fsl-cloudrun-smoke', deploy: 'smoke:deploy:run' },
+  { language: 'Go', name: 'fsl-cloudrun-go-smoke', deploy: 'smoke:deploy:go' },
+]
+
+const SHORTENED_CONTEXT_CHARS = 150 * 1024
+
+/**
+ * The URL of a Cloud Run smoke service, or null if it is not deployed.
  * gcloud rather than a client library: the identity token below comes from the
  * same CLI login, and nothing else in the harness needs the Run Admin API.
  */
-function cloudRunUrl(): string | null {
+function cloudRunUrl(service: string): string | null {
   try {
     const url = execSync(
-      `gcloud run services describe ${CLOUD_RUN_SERVICE} --project ${PROJECT} --region ${REGION} --format="value(status.url)"`,
+      `gcloud run services describe ${service} --project ${PROJECT} --region ${REGION} --format="value(status.url)"`,
       { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] },
     ).trim()
     return url || null
@@ -676,92 +693,177 @@ function cloudRunUrl(): string | null {
   }
 }
 
-async function cloudRunLeg(): Promise<void> {
-  console.log('\n  --- Cloud Run: no firebase-functions, no firebase-admin ---')
-  const url = cloudRunUrl()
-  assert('the Cloud Run smoke service is deployed', url !== null, 'run `npm run smoke:deploy:run` first')
+async function firstEntry(
+  filter: string,
+  ready: (entry: SmokeEntry) => boolean = () => true,
+  timeoutMs = 300_000,
+): Promise<SmokeEntry | undefined> {
+  const started = Date.now()
+  let delay = 4_000
+  let entry: SmokeEntry | undefined
+  while (Date.now() - started < timeoutMs) {
+    entry = (await listEntriesRest(filter))[0]
+    if (entry && ready(entry)) return entry
+    await new Promise((r) => setTimeout(r, delay))
+    delay = Math.min(delay * 1.4, 15_000)
+  }
+  return entry
+}
+
+/** The path of the saved file of this name, or undefined when there is none at this moment. */
+async function savedPath(fileName: string): Promise<string | undefined> {
+  const [files] = await storage.bucket(BUCKET).getFiles({ matchGlob: `logAttachments/*/${fileName}` })
+  return files[0]?.name
+}
+
+async function fslDownloads(logId: string, fileName: string): Promise<boolean> {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fsl-smoke-'))
+  const tsx = path.join(HERE, '../node_modules/.bin/tsx')
+  const cli = path.join(HERE, '../src/tools/index.ts')
+  try {
+    await execFileAsync(tsx, [cli, 'logs', 'attachments', logId, `--project=${PROJECT}`, `--bucket=${BUCKET}`], { cwd })
+    return fs.existsSync(path.join(cwd, '.fsl-logs', 'attachments', logId, fileName))
+  } catch {
+    return false
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true })
+  }
+}
+
+async function cloudRunLeg(service: CloudRunService): Promise<void> {
+  const { language } = service
+  console.log(`\n  --- Cloud Run: the ${language} receiver ---`)
+  const check = (name: string, condition: boolean, detail?: string) => assert(`${language}: ${name}`, condition, detail)
+  const url = cloudRunUrl(service.name)
+  check('the Cloud Run smoke service is deployed', url !== null, `run \`npm run ${service.deploy}\` first`)
   if (!url) return
 
   // The service is private; Cloud Run's IAM check is the gate. The token comes from
   // the gcloud login, not ADC.
   const token = execSync('gcloud auth print-identity-token', { encoding: 'utf-8' }).trim()
-  const traceId = RUN_ID.toLowerCase().padEnd(32, '0').replace(/[^0-9a-f]/g, '0')
-  const marker = `[fsl-verify] cloud run ${RUN_ID}`
-  const res = await fetch(`${url}/log`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      'X-Cloud-Trace-Context': `${traceId}/1;o=1`,
-    },
-    body: JSON.stringify({
-      message: marker,
-      severity: 'ERROR',
-      labels: {
-        appId: env.FSL_SMOKE_APP_ID ?? 'smoke-app',
-        releaseId: RELEASE_ID,
-        errorType: 'fsl-cloud-run',
-        smokeRunId: RUN_ID,
-      },
-      jsonPayload: {
-        // The same bundle and release as the client leg, so this resolves from the
-        // map uploaded at the top of the run — through @google-cloud/storage this
-        // time, step 2 of the Storage chain.
-        error: { message: marker, name: 'Error', stack: `duplicate@https://app.example.com/assets/${BUNDLE}:1:4` },
-      },
-      attachments: { note: Buffer.from(`cloud run ${RUN_ID}`).toString('base64') },
-    }),
-  })
-  assert('the service answers 204', res.status === 204, `got ${res.status}: ${(await res.text()).slice(0, 200)}`)
-  if (res.status !== 204) return
-
-  // Polled on the marker until Error Reporting has stamped a group, which also
-  // waits out ingestion.
-  let entry: SmokeEntry | undefined
-  const started = Date.now()
-  let delay = 4_000
-  while (Date.now() - started < 300_000) {
-    entry = (await listEntriesRest(`jsonPayload.message:"${marker}"`))[0]
-    process.stdout.write(`\r  … ${entry ? 'arrived' : 'waiting'}, ${errorGroupIds(entry).length ? 'grouped' : 'not grouped'} after ${Math.round((Date.now() - started) / 1000)}s   `)
-    if (entry && errorGroupIds(entry).length > 0) break
-    await new Promise((r) => setTimeout(r, delay))
-    delay = Math.min(delay * 1.4, 15_000)
+  const run = `${RUN_ID}-${language.toLowerCase()}`
+  const traceId = createHash('sha256').update(run).digest('hex').slice(0, 32)
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
+    'X-Cloud-Trace-Context': `${traceId}/1;o=1`,
   }
-  process.stdout.write('\n')
+  const labelsOf = (errorType: string) => ({
+    appId: env.FSL_SMOKE_APP_ID ?? 'smoke-app',
+    releaseId: RELEASE_ID,
+    errorType,
+    smokeRunId: run,
+  })
+  const send = async (what: string, address: string, body?: unknown): Promise<boolean> => {
+    const res = await fetch(address, { method: 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    check(`${what} is answered 204`, res.status === 204, `got ${res.status}: ${(await res.text()).slice(0, 200)}`)
+    return res.status === 204
+  }
+  const byType = (errorType: string) => `labels.smokeRunId="${run}" AND labels.errorType="${errorType}"`
 
+  const marker = `[fsl-verify] cloud run ${run}`
+  const note = `note-${run}`
+  if (!await send('an error with a file', `${url}/log`, {
+    message: marker,
+    severity: 'ERROR',
+    labels: labelsOf('fsl-cloud-run'),
+    jsonPayload: {
+      // The same bundle and release as the client leg, so this resolves from the
+      // map uploaded at the top of the run.
+      error: { message: marker, name: 'Error', stack: `duplicate@https://app.example.com/assets/${BUNDLE}:1:4` },
+    },
+    attachments: { [note]: Buffer.from(`cloud run ${run}`).toString('base64') },
+  })) return
+  const notePath = await savedPath(note)
+  check('its file is there when the answer has come', notePath !== undefined)
+
+  const big = `big-${run}`
+  await send('an entry of 150 KB with a file', `${url}/log`, {
+    message: `[fsl-verify] 150 KB ${run}`,
+    severity: 'WARNING',
+    labels: labelsOf('fsl-150kb'),
+    jsonPayload: { context: { blob: 'x'.repeat(SHORTENED_CONTEXT_CHARS) } },
+    attachments: { [big]: Buffer.from(run).toString('base64') },
+  })
+  const bigPath = await savedPath(big)
+  const overflowPath = bigPath?.replace(big, 'fsl-overflow.json')
+  const overflowThere = overflowPath !== undefined && (await storage.bucket(BUCKET).file(overflowPath).exists())[0]
+  check('its file and its full copy are there when the answer has come', overflowThere, `looked for ${overflowPath}`)
+
+  await send('an entry with a forged field', `${url}/log`, {
+    message: `[fsl-verify] forged ${run}`,
+    severity: 'WARNING',
+    labels: labelsOf('fsl-forged'),
+    jsonPayload: { severity: 'DEBUG', 'logging.googleapis.com/trace': 'forged', context: { run } },
+  })
+  await send('an error with no text', `${url}/log`, {
+    message: '',
+    severity: 'ERROR',
+    labels: labelsOf('fsl-no-text'),
+    jsonPayload: { error: { message: '', name: 'TypeError', stack: '' } },
+  })
+  const own = `own-${run}`
+  await send('a request that logs a file of its own', `${url}/work?run=${run}`)
+  check('that file is there when the answer has come', await savedPath(`${own}.txt`) !== undefined)
+
+  // Polled until Error Reporting has stamped a group, which also waits out ingestion.
+  const entry = await firstEntry(`jsonPayload.message:"${marker}"`, (e) => errorGroupIds(e).length > 0)
   const meta = entry?.metadata
   const labels = meta?.labels ?? {}
   const resource = meta?.resource as { type?: string } | undefined
-  assert('the entry arrived', entry !== undefined)
-  assert('it came from Cloud Run, not a function', resource?.type === 'cloud_run_revision', `got: ${resource?.type}`)
-  assert('ERROR went to stderr', String(meta?.logName ?? '').endsWith('run.googleapis.com%2Fstderr'), `got: ${meta?.logName}`)
-  assert('labels are entry labels', labels.smokeRunId === RUN_ID && labels.errorType === 'fsl-cloud-run',
+  check('the entry arrived', entry !== undefined)
+  check('it came from Cloud Run, not a function', resource?.type === 'cloud_run_revision', `got: ${resource?.type}`)
+  check('ERROR went to stderr', String(meta?.logName ?? '').endsWith('run.googleapis.com%2Fstderr'), `got: ${meta?.logName}`)
+  check('labels are entry labels', labels.smokeRunId === run && labels.errorType === 'fsl-cloud-run',
     `got: ${JSON.stringify(labels)}`)
-  // Cloud Run sets no project variable, so this also proves the metadata-server
-  // lookup in resolveTraceProject ran (#39).
-  assert('the trace is the header id, as a full resource name',
+  // Cloud Run sets no project variable, so this also proves the metadata-server lookup (#39).
+  check('the trace is the header id, as a full resource name',
     meta?.trace === `projects/${PROJECT}/traces/${traceId}`, `got: ${meta?.trace}`)
 
   // The claim that matters: "show entries for this trace" in Logs Explorer filters on
   // the full resource name, and Cloud Run's own request log is written in that form.
   // A bare id never meets it — an earlier run of this check is how that was found.
   const traced = await listEntriesRest(`trace="projects/${PROJECT}/traces/${traceId}"`)
-  assert("the console's trace filter finds our entry",
+  check("the console's trace filter finds our entry",
     traced.some((e) => String(e.data?.message ?? '') === marker), `found ${traced.length} entries`)
-  assert("and Cloud Run's request log for the same call",
+  check("and Cloud Run's request log for the same call",
     traced.some((e) => String(e.metadata?.logName ?? '').endsWith('run.googleapis.com%2Frequests')),
     `logs: ${traced.map((e) => String(e.metadata?.logName ?? '').split('/').pop()).join(', ')}`)
-  assert('the stack resolved from Storage without firebase-admin',
+  check('the stack resolved with the map in Storage',
     stackOf(entry?.data).includes('catalogProducts.ts'), `got: ${stackOf(entry?.data).slice(0, 160)}`)
-  assert('serviceContext names the app and release',
+  check('serviceContext names the app and release',
     entry?.data?.serviceContext?.version === RELEASE_ID, `got: ${JSON.stringify(entry?.data?.serviceContext)}`)
-  assert('Error Reporting grouped it', errorGroupIds(entry).length > 0)
-  assert('hasAttachments is flagged', labels.hasAttachments === 'true', `got: ${labels.hasAttachments}`)
-  if (labels.logId) {
-    const [exists] = await storage.bucket(BUCKET).file(`logAttachments/${labels.logId}/note`).exists()
-    assert('the attachment was written without firebase-admin', exists,
-      `looked for logAttachments/${labels.logId}/note`)
+  check('Error Reporting grouped it', errorGroupIds(entry).length > 0)
+  check('hasAttachments is flagged', labels.hasAttachments === 'true', `got: ${labels.hasAttachments}`)
+  check('the file is under the logId of the entry', notePath === `logAttachments/${labels.logId}/${note}`,
+    `got ${notePath}, logId ${labels.logId}`)
+  check('`fsl logs attachments` finds it', labels.logId !== undefined && await fslDownloads(labels.logId, note))
+
+  const shortened = await firstEntry(byType('fsl-150kb'))
+  check('the 150 KB entry arrived shortened', shortened?.metadata?.labels?.truncated === 'true'
+    && shortened.data?.context === undefined, `got: ${JSON.stringify(shortened?.metadata?.labels)}`)
+  if (overflowPath !== undefined && overflowThere) {
+    const [content] = await storage.bucket(BUCKET).file(overflowPath).download()
+    const full = JSON.parse(content.toString()) as { context?: { blob?: string } }
+    check('and its full copy holds the whole context', full.context?.blob?.length === SHORTENED_CONTEXT_CHARS,
+      `got ${full.context?.blob?.length}`)
   }
+
+  const forged = await firstEntry(byType('fsl-forged'))
+  check('a forged severity and trace change nothing', forged?.metadata?.severity === 'WARNING'
+    && forged.metadata.trace === `projects/${PROJECT}/traces/${traceId}`,
+    `got: ${forged?.metadata?.severity} ${forged?.metadata?.trace}`)
+  check('ignoredFields names them', forged?.metadata?.labels?.ignoredFields === 'logging.googleapis.com/trace,severity',
+    `got: ${forged?.metadata?.labels?.ignoredFields}`)
+
+  const noText = await firstEntry(byType('fsl-no-text'))
+  check('an error with no text is named by its error', noText?.data?.message === 'TypeError',
+    `got: ${noText?.data?.message}`)
+
+  const ownLine = await firstEntry(`labels.smokeRunId="${run}" AND labels.functionName="fslSmokeWork"`)
+  check('the line of its own carries the labels of its request',
+    ownLine?.metadata?.labels?.functionName === 'fslSmokeWork' && ownLine.metadata.labels.hasAttachments === 'true',
+    `got: ${JSON.stringify(ownLine?.metadata?.labels)}`)
 }
 
 // --- A 300 KB entry: shortened, still JSON, the full copy in Storage (#21) ---
