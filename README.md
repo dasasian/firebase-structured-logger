@@ -13,7 +13,7 @@
 
 # @dasasian/firebase-structured-logger
 
-Structured logging for both halves of a Firebase app.
+Structured logging for web, iOS, and Node or Go backends on Google Cloud.
 
 Your web app crashed at `app-4f2a.js:1:98432`. This tells you it was `Checkout.tsx:42` — in your own Google Cloud project, next to your backend logs. Nothing leaves.
 
@@ -24,7 +24,7 @@ Your web app crashed at `app-4f2a.js:1:98432`. This tells you it was `Checkout.t
 ## What you get
 
 - **A minified stack becomes `Checkout.tsx:42`.** Your source maps stay on your server and never reach the browser. [Source maps](https://fsl.dasasian.com/source-maps/)
-- **Browser and backend logs are one stream.** One query finds all that one user did: `labels.userId="…"`. [Labels](https://fsl.dasasian.com/labels/)
+- **Web, iOS and backend logs are one stream.** One query finds all that one user did: `labels.userId="…"`. [Labels](https://fsl.dasasian.com/labels/)
 - **You see the path to the error.** The pages, the clicks and the open dialog go with each entry. [Breadcrumbs](https://fsl.dasasian.com/breadcrumbs/)
 - **Errors are grouped in Cloud Error Reporting.** You add no second product. [How it works](https://fsl.dasasian.com/errors-in-error-reporting/)
 - **A flood costs three entries and a count.** Repeats are counted, not dropped. [Volume](https://fsl.dasasian.com/volume/)
@@ -32,11 +32,19 @@ Your web app crashed at `app-4f2a.js:1:98432`. This tells you it was `Checkout.t
 
 ## Install
 
+**Web and Node** (Node 22 or later):
+
 ```bash
 npm install @dasasian/firebase-structured-logger
 ```
 
-Needs Node 22 or later.
+**iOS** (17 or later, release candidate): in Xcode, add the package `https://github.com/dasasian/firebase-structured-logger` with the exact version `1.6.0-rc.1`.
+
+**Go** (1.26 or later, release candidate):
+
+```bash
+go get github.com/dasasian/firebase-structured-logger/go@v1.6.0-rc.1
+```
 
 ## Quick start
 
@@ -74,7 +82,48 @@ export const checkout = onCall(
 
 The handler holds no log code. What it throws is logged with `functionName` and the caller's `userId`, and thrown again.
 
-The full setup, with source maps, is in [Get started](https://fsl.dasasian.com/start/).
+In an iOS app, once at launch:
+
+```swift
+import FirebaseStructuredLogger
+import Foundation
+
+func startLogging() {
+    FSL.configure(
+        appId: "my-app",
+        releaseId: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "dev",
+        consent: hasAgreed ? .granted : .pending,
+        logFunction: FSL.httpsLogFunction(
+            URL(string: "https://api.example.com/fsl-client-logs")!,
+            token: { try await signInToken() }
+        )
+    )
+    FSL.enableCrashReports()
+}
+```
+
+This one sends to a server at an address. In a Firebase app, `logFunction` can call the function above: `{ _ = try await functions.httpsCallable("logFrontendEvent").call($0.jsonObject) }`. Whether the person agreed to logging is your app's question to ask, so `consent` has no default. Keep each build's dSYM: fsl does not turn the addresses of an iOS crash into function names yet.
+
+In a Go server:
+
+```go
+fsl.InitLogger(fsl.Config{AppID: "my-app", Bucket: "my-app-logs"})
+
+http.Handle("/fsl-client-logs", fsl.NewHTTPLogHandler(isSignedIn, fsl.HTTPLogConfig{}))
+
+http.Handle("/checkout", fsl.WithRequestTrace(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	err := fsl.WithLogging(r.Context(), fsl.Call{FunctionName: "checkout"}, func(ctx context.Context) error {
+		return chargeCard(ctx, r)
+	})
+	if err != nil {
+		http.Error(w, "Something went wrong", http.StatusInternalServerError)
+	}
+})))
+```
+
+The first handler receives what the web and iOS apps send. The second logs the error that `chargeCard` returns. The bucket holds attachments and source maps, and `isSignedIn` is your own check.
+
+The full web and Node setup, with source maps, is in [Get started](https://fsl.dasasian.com/start/).
 
 ## Say it once, where it happens
 
@@ -95,7 +144,7 @@ The two attributes need `enableActions()` and `enableViews()` once at startup. A
 [fsl.dasasian.com](https://fsl.dasasian.com/) · [Changelog](https://github.com/dasasian/firebase-structured-logger/blob/main/CHANGELOG.md)
 
 - **Start:** [Home](https://fsl.dasasian.com/) · [Get started](https://fsl.dasasian.com/start/) · [How it works](https://fsl.dasasian.com/errors-in-error-reporting/)
-- **Set up:** [Source maps](https://fsl.dasasian.com/source-maps/) · [React](https://fsl.dasasian.com/react/) · [Vue](https://fsl.dasasian.com/vue/) · [Cloud Functions](https://fsl.dasasian.com/cloud-functions/) · [Cloud Run](https://fsl.dasasian.com/cloud-run/)
+- **Set up:** [Source maps](https://fsl.dasasian.com/source-maps/) · [React](https://fsl.dasasian.com/react/) · [Vue](https://fsl.dasasian.com/vue/) · [Cloud Functions](https://fsl.dasasian.com/cloud-functions/) · [Cloud Run](https://fsl.dasasian.com/cloud-run/) · [iOS](https://github.com/dasasian/firebase-structured-logger/blob/main/swift/CLAUDE.md) · [Go](https://github.com/dasasian/firebase-structured-logger/blob/main/go/CLAUDE.md)
 - **Capture more:** [Breadcrumbs](https://fsl.dasasian.com/breadcrumbs/) · [Clicks and submits](https://fsl.dasasian.com/clicks-and-submits/) · [Tabs and dialogs](https://fsl.dasasian.com/tabs-and-dialogs/) · [Slow screens](https://fsl.dasasian.com/slow-screens/) · [Feedback](https://fsl.dasasian.com/feedback/) · [Attachments](https://fsl.dasasian.com/attachments/)
 - **Find and read:** [Labels](https://fsl.dasasian.com/labels/) · [fsl logs](https://fsl.dasasian.com/fsl-logs/) · [Skills](https://fsl.dasasian.com/skills/)
 - **Check and fix:** [Doctor](https://fsl.dasasian.com/doctor/) · [Troubleshooting](https://fsl.dasasian.com/troubleshooting/) · [Volume](https://fsl.dasasian.com/volume/) · [Local development](https://fsl.dasasian.com/local/) · [Testing](https://fsl.dasasian.com/testing/)

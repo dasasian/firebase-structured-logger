@@ -1013,15 +1013,17 @@ The README is the front page: the one npm and GitHub show, and the one a visitor
 the package by in a few seconds. It holds what answers "what is this and why would I
 click": the pitch, the picture of how it works (`assets/how-it-works.svg`, whose `alt`
 text says the same in words), six results that each link to their page, the install
-line, a quick start for both halves, the idea in one table ("Say it once, where it
+lines, a quick start for the web, Node, iOS and Go, the idea in one table ("Say it once, where it
 happens": where, what you write, what you get), and a map of every page of the site.
 Those are its parts. It explains nothing more, and a new part needs a reason this
 paragraph can state: the long README grew one good section at a time. Two copies of one explanation drift, and the long README was where 1.4.0's
 examples that did not compile lived.
 
-So the quick start is compiled. Its two code blocks are the text of two files under
-`tests/`, which the typecheck covers, and a test fails when the README and those files
-differ. Every name in code type in the "Say it once" table must exist in `src/`; the
+So the quick start is compiled. Its code blocks are the text of two files under `tests/`, which
+the typecheck covers, of `ReadmeQuickStart.swift` in the Swift tests and of `go/readme_test.go`,
+and `npm test` fails when the README and those files differ. It compares text, so it needs no Go
+and no Xcode. The iOS and Go links of the map go to `swift/CLAUDE.md` and `go/CLAUDE.md` until
+the site has their pages. Every name in code type in the "Say it once" table must exist in `src/`; the
 same test fails on one that does not, and on one it has no check for. A page list has no such check: when the site adds, moves or removes a page, the
 `dasasian-web` session says so, and the map changes here. README links to the site end
 with a slash, because the site redirects an address without one.
@@ -1048,7 +1050,8 @@ Full process + gotchas: `../PUBLISHING.md`. The short version:
 1. Update `CHANGELOG.md` ([Keep a Changelog](https://keepachangelog.com) format): rename
    `[Unreleased]` to `[X.Y.Z] — <date>`, open a fresh empty `[Unreleased]`, and update the
    two link refs at the bottom of the file.
-2. Bump `version` in `typescript/package.json`.
+2. Bump `version` in `typescript/package.json`, and the iOS and Go versions in the README's install
+   lines, which say "release candidate" only while there is no full release of them.
 3. Commit `chore: release X.Y.Z` and push.
 4. **Wait for CI on `main` to go green** (`gh run list --branch main --limit 1`). 0.7.0
    shipped on a red `main`: `tsconfig.check.json` was never committed, local typecheck

@@ -1,7 +1,8 @@
 /**
- * The README's quick start is the text of two files under tests/readmeQuickStart/, which
- * the typecheck covers. This suite fails when the README and those files differ, and when
- * a name in code type in the "Say it once" table is not in src/.
+ * The README's quick start is the text of files that are compiled: two under
+ * tests/readmeQuickStart/, which the typecheck covers, one of the Swift tests and one of the
+ * Go tests. This suite fails when the README and those files differ, and when a name in code
+ * type in the "Say it once" table is not in src/. It reads text only and needs no Go or Xcode.
  *
  * Run: npx tsx tests/readmeQuickStart.ts
  */
@@ -28,8 +29,14 @@ function readmeSection(heading: string): string {
   return fs.readFileSync('../README.md', 'utf8').split(`\n## ${heading}\n`)[1]?.split('\n## ')[0] ?? ''
 }
 
-function quickStartBlocks(): string[] {
-  return [...readmeSection('Quick start').matchAll(/```ts\n([\s\S]*?)```/g)].map((match) => match[1].trim())
+function quickStartBlocks(language: 'ts' | 'swift' | 'go'): string[] {
+  const blocks = readmeSection('Quick start').matchAll(new RegExp('```' + language + '\\n([\\s\\S]*?)```', 'g'))
+  return [...blocks].map((match) => match[1].trim())
+}
+
+function goExampleBody(file: string): string {
+  const body = fs.readFileSync(file, 'utf8').split('func Example() {\n')[1]?.split('\n}\n')[0] ?? ''
+  return body.replace(/^\t/gm, '').trim()
 }
 
 function namesInCodeType(section: string): string[] {
@@ -45,10 +52,19 @@ function fixtureFromFirstImport(file: string): string {
   return text.slice(text.search(/^import /m)).trim()
 }
 
-const blocks = quickStartBlocks()
+const blocks = quickStartBlocks('ts')
 assert('the quick start has two ts blocks', blocks.length === 2, `found ${blocks.length}`)
 assert('the browser block is tests/readmeQuickStart/browser.ts', blocks[0] === fixtureFromFirstImport('tests/readmeQuickStart/browser.ts'))
 assert('the backend block is tests/readmeQuickStart/backend.ts', blocks[1] === fixtureFromFirstImport('tests/readmeQuickStart/backend.ts'))
+
+const swiftBlocks = quickStartBlocks('swift')
+const swiftFile = '../swift/Tests/FirebaseStructuredLoggerTests/ReadmeQuickStart.swift'
+assert('the quick start has one swift block', swiftBlocks.length === 1, `found ${swiftBlocks.length}`)
+assert('the swift block is ReadmeQuickStart.swift', swiftBlocks[0] === fixtureFromFirstImport(swiftFile))
+
+const goBlocks = quickStartBlocks('go')
+assert('the quick start has one go block', goBlocks.length === 1, `found ${goBlocks.length}`)
+assert('the go block is the Example of go/readme_test.go', goBlocks[0] === goExampleBody('../go/readme_test.go'))
 
 const namesInTheTable = namesInCodeType(readmeSection('Say it once, where it happens'))
 assert('the "Say it once" section names what an app writes', namesInTheTable.length >= 5, `found ${namesInTheTable.length}`)
