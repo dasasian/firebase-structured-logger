@@ -150,6 +150,30 @@ public enum FSL {
         FSLClient.shared.currentPlaceLabels()
     }
 
+    /// The limits of each trace, by its name. Replaces every limit. Read when a run starts, so set
+    /// them before the first. A trace with no limits is never reported.
+    public static func configureTraces(_ limits: [String: TraceLimits]) {
+        FSLClient.shared.configureTraces(limits)
+    }
+
+    /// Runs `body` as one run of the trace `name`, ended when `body` returns or throws. The result
+    /// and the error are passed on unchanged, and `body` runs where the caller runs.
+    public static func trace<T>(
+        _ name: StaticString,
+        isolation: isolated (any Actor)? = #isolation,
+        _ body: (Trace) async throws -> T
+    ) async rethrows -> T {
+        let run = startTrace(name)
+        defer { run.end() }
+        return try await body(run)
+    }
+
+    /// One run of the trace `name`, for a flow that begins in one place and ends in another. Call
+    /// `end()` when it is over: a run that is not ended is reported as slow once its limit passes.
+    public static func startTrace(_ name: StaticString) -> Trace {
+        FSLClient.shared.startTrace(named: name.description)
+    }
+
     /// Sends an error, a warning and an info entry labelled `errorType: fsl-verify`, to check a new
     /// setup. The info entry goes only where the severity floor lets it through.
     public static func sendTestLog() {

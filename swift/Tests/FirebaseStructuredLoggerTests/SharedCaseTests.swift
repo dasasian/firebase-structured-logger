@@ -32,10 +32,12 @@ private typealias JSON = [String: Any]
 
 private let casesThatPass = [
     "budget-keeps-a-part-for-errors.json",
+    "cancelled-step-is-not-a-failure.json",
     "connection-and-background-are-steps.json",
     "error-counted-as-repeat-is-still-a-step.json",
     "error-is-a-step-in-later-trails.json",
     "error-step-never-twice-in-a-row.json",
+    "failed-step-is-in-the-trail.json",
     "feedback-passes-every-limit.json",
     "feedback-takes-the-place-it-was-opened-from.json",
     "repeats-become-one-summary.json",
@@ -47,8 +49,6 @@ private let casesThatPass = [
 ]
 
 private let casesForALaterPart = [
-    "cancelled-step-is-not-a-failure.json": "part 2: traces",
-    "failed-step-is-in-the-trail.json": "part 2: traces",
     "unsent-entry-goes-later-as-written.json": "part 3: waiting on disk",
     "unsent-entry-goes-on-the-next-start.json": "part 3: waiting on disk",
     "waiting-entry-goes-when-the-connection-comes-back.json": "part 3: waiting on disk",
@@ -165,7 +165,7 @@ private final class Session {
 
     private func launch() {
         openViews = []
-        client = FSLClient(now: { [clock] in clock.now }, environment: [:])
+        client = FSLClient(now: { [clock] in clock.now }, elapsed: { [clock] in clock.elapsed }, environment: [:])
         FSLClient.replaceShared(with: client)
         client.connectionStartsAs(isOnline: true)
         client.appStartsInFront()
@@ -204,6 +204,8 @@ private final class Session {
             }
             client.viewDisappeared(openViews.remove(at: index).id)
         case "takePlaceLabels": placeLabels[step["as"] as! String] = FSL.currentPlaceLabels()
+        case "step":
+            try await playTraceStep(step["name"] as! String, outcome: step["outcome"] as! String)
         case "action": client.addStep(action: step["name"] as! String)
         case "setUser": FSL.setUser(step["id"] as! String, labels: labels)
         case "clearUser": FSL.clearUser()
@@ -234,6 +236,25 @@ private final class Session {
             throw CaseFailure(reason: "the runner cannot play the step \(name) yet")
         }
         await client.settled()
+    }
+
+    private func playTraceStep(_ name: String, outcome: String) async throws {
+        struct StepFailed: Error {}
+        let thrown: (any Error)? = switch outcome {
+        case "fails": StepFailed()
+        case "cancelled": CancellationError()
+        default: nil
+        }
+        let run = client.startTrace(named: "case")
+        defer { run.end() }
+        do {
+            try await run.step(named: name) { if let thrown { throw thrown } }
+            if thrown != nil { throw CaseFailure(reason: "the step's error did not reach the caller") }
+        } catch let failure as CaseFailure {
+            throw failure
+        } catch {
+            if thrown.map({ type(of: $0) == type(of: error) }) != true { throw CaseFailure(reason: "the step's error changed") }
+        }
     }
 }
 

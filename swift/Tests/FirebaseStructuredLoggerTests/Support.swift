@@ -6,8 +6,12 @@ import XCTest
 final class TestClock: Sendable {
     static let sessionStart = Date(timeIntervalSince1970: 1_893_456_000)
     private let seconds = OSAllocatedUnfairLock(initialState: 0.0)
+    private let dateChange = OSAllocatedUnfairLock(initialState: 0.0)
 
-    var now: Date { Self.sessionStart.addingTimeInterval(seconds.withLock { $0 }) }
+    var now: Date { Self.sessionStart.addingTimeInterval(seconds.withLock { $0 } + dateChange.withLock { $0 }) }
+    var elapsed: Duration { .milliseconds(Int64((seconds.withLock { $0 } * 1000).rounded())) }
+
+    func changeThePhonesDate(by value: Double) { dateChange.withLock { $0 += value } }
 
     func set(_ value: Double) { seconds.withLock { $0 = value } }
     func advance(_ value: Double) { seconds.withLock { $0 += value } }
@@ -90,7 +94,7 @@ class FSLTestCase: XCTestCase {
 
     @discardableResult
     func startNewClient(environment: [String: String] = [:]) -> FSLClient {
-        client = FSLClient(now: { [clock] in clock.now }, environment: environment)
+        client = FSLClient(now: { [clock] in clock.now }, elapsed: { [clock] in clock.elapsed }, environment: environment)
         FSLClient.replaceShared(with: client)
         return client
     }

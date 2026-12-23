@@ -19,6 +19,9 @@ package final class FSLClient: Sendable {
         var userLabels: FSL.Labels = [:]
         var trail = Trail()
         var places = Places()
+        var traceLimits: [String: TraceLimits] = [:]
+        var judgedRuns: [Trace] = []
+        var isCheckingTraces = false
         var limiter: RateLimiter?
         var waiting = WaitingEntries()
         var isOnline: Bool?
@@ -41,17 +44,25 @@ package final class FSLClient: Sendable {
 
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
     private let now: @Sendable () -> Date
+    private let elapsed: @Sendable () -> Duration
     private let isPreview: Bool
     private let observesSystem: Bool
 
     package init(
         now: @escaping @Sendable () -> Date = { Date() },
+        elapsed: @escaping @Sendable () -> Duration = FSLClient.timeThatTheDeviceClockCannotMove(),
         environment: [String: String] = ProcessInfo.processInfo.environment,
         observesSystem: Bool = false
     ) {
         self.now = now
+        self.elapsed = elapsed
         isPreview = environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
         self.observesSystem = observesSystem
+    }
+
+    package static func timeThatTheDeviceClockCannotMove() -> @Sendable () -> Duration {
+        let start = ContinuousClock.now
+        return { start.duration(to: .now) }
     }
 
     func configure(
@@ -183,6 +194,49 @@ package final class FSLClient: Sendable {
 
     private func addStep(to screen: NamedScreen, at time: Date, in state: inout State) {
         if state.recordsTheTrail { state.trail.add(.nav, screen.name, data: screen.stepData, at: time) }
+    }
+
+    func configureTraces(_ limits: [String: TraceLimits]) {
+        state.withLockUnchecked { $0.traceLimits = limits }
+    }
+
+    package func startTrace(named name: String) -> Trace {
+        state.withLockUnchecked { state in
+            let limits = state.traceLimits[name]
+            let run = Trace(name: name, limits: limits, client: self, elapsed: elapsed)
+            guard limits != nil, state.isInBackground != true else { return run }
+            state.judgedRuns.append(run)
+            if observesSystem, !state.isCheckingTraces {
+                state.isCheckingTraces = true
+                Task.detached(priority: .utility) {
+                    while self.checkTraces() {
+                        try? await Task.sleep(for: .seconds(1))
+                    }
+                }
+            }
+            return run
+        }
+    }
+
+    func stopJudging(_ run: Trace) {
+        state.withLockUnchecked { $0.judgedRuns.removeAll { $0 === run } }
+    }
+
+    @discardableResult
+    package func checkTraces() -> Bool {
+        let (slow, areRunsLeft) = state.withLockUnchecked { state in
+            let slow = state.judgedRuns.compactMap { run in run.slowNow().map { (run, $0) } }
+            state.judgedRuns.removeAll { run in slow.contains { $0.0 === run } }
+            if state.judgedRuns.isEmpty { state.isCheckingTraces = false }
+            return (slow, !state.judgedRuns.isEmpty)
+        }
+        for (run, report) in slow {
+            write(
+                report.message(of: run.name), .warning, labels: report.labels(of: run),
+                context: ["timing": report.timing], attachments: [:]
+            )
+        }
+        return areRunsLeft
     }
 
     func logError(
@@ -352,6 +406,7 @@ package final class FSLClient: Sendable {
 
     private func visibilityChanged(isInBackground: Bool) {
         state.withLockUnchecked { state in
+            state.judgedRuns = []
             guard state.isInBackground != isInBackground else { return }
             state.isInBackground = isInBackground
             addToTrail(.state, isInBackground ? "app_background" : "app_foreground", in: &state)
