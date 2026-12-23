@@ -63,6 +63,7 @@ final class WaitingTests: FSLTestCase {
         XCTAssertEqual(files().count, 2)
         outbox.works = true
         await aMinutePasses()
+        await aMinutePasses()
         XCTAssertEqual(outbox.messages, ["waits"])
         XCTAssertEqual(outbox.delivered[0].attachments, ["shot": Data([1, 2, 3])])
         XCTAssertEqual(files(), [])
@@ -140,6 +141,7 @@ final class WaitingTests: FSLTestCase {
         FSL.warning("second")
         _ = await sent()
         outbox.works = true
+        clock.advance(60)
         client.enteredBackground()
         entries = await sent()
         XCTAssertEqual(entries.map(\.message), ["first", "second"])
@@ -168,6 +170,7 @@ final class WaitingTests: FSLTestCase {
         outbox.hold()
         FSL.warning("in flight")
         await outbox.waitUntilStarted(2)
+        clock.advance(60)
         client.minutePassed()
         FSL.warning("queued behind the pass")
         client.minutePassed()
@@ -243,6 +246,7 @@ final class WaitingTests: FSLTestCase {
         FSL.warning("waits")
         _ = await sent()
         outbox.hold()
+        clock.advance(60)
         client.minutePassed()
         await outbox.waitUntilStarted(2)
         FSL.setConsent(.notGranted)
@@ -373,7 +377,7 @@ final class WaitingTests: FSLTestCase {
         clock.advance(7 * 24 * 3600)
         startNewClient()
         configure(.pending)
-        XCTAssertEqual(files(), [], "deleted at the next start, not sent")
+        XCTAssertEqual(files(), ["dropped.json"], "deleted at the next start, not sent, and counted")
     }
 
     func testAttachmentsOverTheLimitOfTheWholeListGoWithTheFirstSendAndAreNotSaved() async {

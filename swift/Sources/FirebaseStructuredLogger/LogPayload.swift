@@ -22,6 +22,7 @@ public struct LogPayload: Encodable, Sendable {
     /// server's time. An entry sent later has it, with the label `sentLate`, and a repeat summary has
     /// the time of the last repeat it counts.
     public internal(set) var timestamp: String?
+    var dropped: DroppedReport?
 
     /// The values given as `context`, as JSON reads them. Empty where the entry has none.
     public var context: [String: Any] {
@@ -44,6 +45,8 @@ public struct LogPayload: Encodable, Sendable {
         jsonPayload["breadcrumbs"] = breadcrumbs.map { .array($0.map(\.json)) }
         jsonPayload["context"] = contextValues.map(JSONValue.object)
         jsonPayload["error"] = error?.json
+        jsonPayload["droppedEntries"] = dropped?.counts.json
+        jsonPayload["lastAnswer"] = dropped?.lastAnswer.map(JSONValue.string)
 
         var fields: [String: JSONValue] = [
             "message": .string(message),

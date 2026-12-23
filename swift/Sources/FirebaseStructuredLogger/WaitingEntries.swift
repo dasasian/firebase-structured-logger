@@ -4,23 +4,46 @@ struct Entry: Sendable {
     var payload: LogPayload
     let writtenAt: Date
     let isFeedback: Bool
-    let refusalsBefore: Int
+    let consentRefusalsBefore: Int
     let resetsBefore: Int
 
     var id: String { payload.labels["clientEntryId"] ?? "" }
 }
 
-struct StoredEntry: Codable, Sendable {
-    var payload: LogPayload
-    let attachmentNames: [String]
+/// The sends of one entry that failed, and when it may be tried again.
+struct FailedSends: Codable, Sendable {
+    private static let minutesToWaitAfterEach = [1, 2, 4, 8, 16, 32, 60]
+    private static let earlyTimerTick: TimeInterval = 1
 
-    private enum CodingKeys: CodingKey {
-        case payload, attachmentNames
+    var count: Int
+    var lastAnswer: String
+    var nextSendAtMilliseconds: Int64?
+
+    static func wait(after count: Int) -> TimeInterval {
+        TimeInterval(minutesToWaitAfterEach[max(0, min(count, minutesToWaitAfterEach.count) - 1)] * 60)
     }
 
-    init(payload: LogPayload, attachmentNames: [String]) {
+    func isDue(at now: Date) -> Bool {
+        guard let next = nextSendAtMilliseconds else { return true }
+        let left = TimeInterval(next - now.millisecondsSince1970) / 1000
+        let wasTheDateSetBack = left > Self.wait(after: count)
+        return left <= Self.earlyTimerTick || wasTheDateSetBack
+    }
+}
+
+struct StoredEntry: Codable, Sendable {
+    var payload: LogPayload
+    var attachmentNames: [String]
+    var failedSends: FailedSends?
+
+    private enum CodingKeys: CodingKey {
+        case payload, attachmentNames, failedSends
+    }
+
+    init(payload: LogPayload, attachmentNames: [String], failedSends: FailedSends? = nil) {
         self.payload = payload
         self.attachmentNames = attachmentNames
+        self.failedSends = failedSends
     }
 
     init(from decoder: any Decoder) throws {
@@ -28,7 +51,11 @@ struct StoredEntry: Codable, Sendable {
         guard let payload = try LogPayload(json: fields.decode(JSONValue.self, forKey: .payload)) else {
             throw DecodingError.dataCorruptedError(forKey: .payload, in: fields, debugDescription: "not a log entry")
         }
-        self.init(payload: payload, attachmentNames: try fields.decodeIfPresent([String].self, forKey: .attachmentNames) ?? [])
+        self.init(
+            payload: payload,
+            attachmentNames: try fields.decodeIfPresent([String].self, forKey: .attachmentNames) ?? [],
+            failedSends: try? fields.decodeIfPresent(FailedSends.self, forKey: .failedSends)
+        )
     }
 }
 
@@ -47,6 +74,7 @@ struct WaitingEntries {
         let isFeedback: Bool
         var bytes: Int
         var onlyInMemory: (entry: StoredEntry, attachments: [String: Data])?
+        var failedSendsNotOnDisk: FailedSends?
 
         var writtenAt: Date { Date(timeIntervalSince1970: Double(writtenAtMilliseconds) / 1000) }
         var entryFile: String { "\(position)_\(writtenAtMilliseconds)_\(id).\(isFeedback ? Self.feedbackFile : Self.otherFile)" }
@@ -85,11 +113,15 @@ struct WaitingEntries {
     }
 
     let folder: FolderOutOfBackups
+    var dropped: DroppedEntries
     private var items: [Item] = []
     private var isLoaded = false
+    private var idsBeingSent: Set<String> = []
+    private var droppedWhileBeingSent: [String: DroppedEntries.Reason] = [:]
 
     init(folder: FolderOutOfBackups) {
         self.folder = folder
+        dropped = DroppedEntries(folder: folder)
     }
 
     var count: Int { items.count }
@@ -110,7 +142,7 @@ struct WaitingEntries {
                 known.insert(attached.name)
             }
         }
-        for file in files where !known.contains(file.name) {
+        for file in files where !known.contains(file.name) && file.name != DroppedEntries.fileName {
             folder.delete(file.name)
         }
         keepWithinLimits(at: now)
@@ -201,13 +233,102 @@ struct WaitingEntries {
 
     mutating func keepWithinLimits(at now: Date) {
         for item in items where now.timeIntervalSince(item.writtenAt) >= Self.ageLimit {
-            remove(item.id)
+            drop(item.id, .expired)
         }
         var bytes = items.reduce(0) { $0 + $1.bytes }
         while items.count > Self.countLimit || bytes > Self.byteLimit {
             guard let oldest = items.min(by: { ($0.writtenAtMilliseconds, $0.position) < ($1.writtenAtMilliseconds, $1.position) }) else { return }
             bytes -= oldest.bytes
-            remove(oldest.id)
+            drop(oldest.id, .noRoom)
+        }
+    }
+
+    mutating func isDue(_ id: String, at now: Date) -> Bool {
+        failedSends(of: id)?.isDue(at: now) ?? true
+    }
+
+    mutating func makeEveryEntryDue() {
+        for id in ids {
+            guard var failed = failedSends(of: id), failed.nextSendAtMilliseconds != nil else { continue }
+            failed.nextSendAtMilliseconds = nil
+            keep(failed, of: id)
+        }
+    }
+
+    mutating func sendStarts(_ id: String) {
+        idsBeingSent.insert(id)
+    }
+
+    mutating func sendNotMade(_ id: String) {
+        idsBeingSent.remove(id)
+        if let reason = droppedWhileBeingSent.removeValue(forKey: id) { dropped.count(reason, answer: nil) }
+    }
+
+    /// A sent entry is removed, a refused one is removed and counted, and any other waits. One
+    /// that was dropped while it was being sent is counted only if it was not sent.
+    mutating func sendEnded(_ id: String, _ failure: SendFailure?, startedAt: Date) {
+        idsBeingSent.remove(id)
+        let reasonItWasDropped = droppedWhileBeingSent.removeValue(forKey: id)
+        guard let failure else {
+            remove(id)
+            return
+        }
+        if let reasonItWasDropped {
+            dropped.count(failure.isRefusal ? .refused : reasonItWasDropped, answer: failure.answer)
+        } else if !items.contains(where: { $0.id == id }) {
+            return
+        } else if failure.isRefusal {
+            remove(id)
+            dropped.count(.refused, answer: failure.answer)
+        } else {
+            let count = (failedSends(of: id)?.count ?? 0) + 1
+            let next = startedAt.addingTimeInterval(FailedSends.wait(after: count)).millisecondsSince1970
+            keep(FailedSends(count: count, lastAnswer: failure.answer, nextSendAtMilliseconds: next), of: id)
+        }
+    }
+
+    /// Deletes an entry's attachments and has it sent without them from now on, naming them.
+    mutating func leaveOutAttachments(of id: String, naming attachmentsFailed: String?) {
+        guard let index = items.firstIndex(where: { $0.id == id }), var entry = read(id)?.entry else { return }
+        entry.attachmentNames = []
+        entry.payload.labels["attachmentsFailed"] = attachmentsFailed
+        folder.deleteAttachmentsLater(items[index].attachmentsFile)
+        if items[index].onlyInMemory != nil { items[index].onlyInMemory?.attachments = [:] }
+        replace(id, with: entry)
+    }
+
+    private mutating func drop(_ id: String, _ reason: DroppedEntries.Reason) {
+        if idsBeingSent.contains(id) {
+            droppedWhileBeingSent[id] = reason
+            remove(id)
+            return
+        }
+        let answer = failedSends(of: id)?.lastAnswer
+        remove(id)
+        dropped.count(reason, answer: answer)
+    }
+
+    private mutating func failedSends(of id: String) -> FailedSends? {
+        guard let item = items.first(where: { $0.id == id }) else { return nil }
+        if let kept = item.failedSendsNotOnDisk { return kept }
+        if let kept = item.onlyInMemory { return kept.entry.failedSends }
+        return (try? folder.read(item.entryFile)).flatMap { try? JSONDecoder().decode(StoredEntry.self, from: $0) }?.failedSends
+    }
+
+    private mutating func keep(_ failed: FailedSends, of id: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        if items[index].onlyInMemory != nil {
+            items[index].onlyInMemory?.entry.failedSends = failed
+            return
+        }
+        items[index].failedSendsNotOnDisk = failed
+        guard var entry = read(id)?.entry else { return }
+        entry.failedSends = failed
+        do {
+            try folder.write(JSONEncoder().encode(entry), to: items[index].entryFile)
+            items[index].failedSendsNotOnDisk = nil
+        } catch {
+            Diagnostics.log.debug("The wait of a log entry could not be saved: \(String(describing: error), privacy: .private)")
         }
     }
 
@@ -218,6 +339,9 @@ struct WaitingEntries {
         }
         items = []
         isLoaded = true
+        idsBeingSent = []
+        droppedWhileBeingSent = [:]
+        dropped.reset()
     }
 
     private var nextPosition: Int {

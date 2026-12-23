@@ -40,9 +40,10 @@ public enum FSL {
     ///   - maxAttachmentBytes: The most one entry's attachments may hold together. One that does not
     ///     fit is left out and named in the label `attachmentsFailed`; the entry is sent.
     ///   - logFunction: Sends one entry; `httpsLogFunction` is a ready one for a log receiver at an
-    ///     address. The send failed when it throws, and the entry is then tried again: after
-    ///     `configure`, when the connection comes back, each minute in front and when the app goes to
-    ///     the background, for 7 days. At most 50 entries and 50 MB wait. An entry can arrive twice,
+    ///     address. The send failed when it throws. With `EntryRefused` the entry is dropped; with
+    ///     any other error it is tried again, after 1, 2, 4, 8, 16 and 32 minutes and then each hour,
+    ///     and at once after `configure` and when the connection comes back, for 7 days. At most 50
+    ///     entries and 50 MB wait. An entry can arrive twice,
     ///     with the same `clientEntryId`. It is called off the main actor, one entry at a time.
     public static func configure(
         appId: String,

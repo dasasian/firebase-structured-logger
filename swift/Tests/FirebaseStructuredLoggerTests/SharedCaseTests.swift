@@ -34,7 +34,7 @@ private let casesFolder = URL(filePath: #filePath)
     .deletingLastPathComponent().appending(path: "../../../payload-cases").standardized
 
 private enum CaseFormat {
-    enum Kind { case text, seconds, count, flag, object, list, textMap, outcome }
+    enum Kind { case text, seconds, count, numberOfEntries, flag, object, list, textList, textMap, outcome, refusal }
 
     static let steps: [String: [String: (Kind, optional: Bool)]] = [
         "screen": ["name": (.text, false), "route": (.text, true), "ids": (.textMap, true)],
@@ -45,11 +45,11 @@ private enum CaseFormat {
         "clearUser": [:],
         "error": ["type": (.text, false), "message": (.text, false), "labels": (.textMap, true), "times": (.count, true)],
         "warning": ["message": (.text, false), "labels": (.textMap, true), "times": (.count, true)],
-        "feedback": ["text": (.text, false), "labels": (.textMap, true), "placeLabels": (.text, true), "times": (.count, true)],
+        "feedback": ["text": (.text, false), "labels": (.textMap, true), "placeLabels": (.text, true), "files": (.textList, true), "times": (.count, true)],
         "takePlaceLabels": ["as": (.text, false)],
         "step": ["name": (.text, false), "outcome": (.outcome, false)],
         "offline": [:], "online": [:], "background": [:], "foreground": [:], "wait": [:],
-        "sends": ["work": (.flag, false)],
+        "sends": ["work": (.flag, false), "refusal": (.refusal, true)],
         "restart": ["releaseId": (.text, true)],
     ]
 
@@ -62,7 +62,10 @@ private enum CaseFormat {
         case .count: return !isFlag && (number?.doubleValue ?? 0) > 0 && number?.doubleValue.rounded() == number?.doubleValue
         case .flag: return isFlag
         case .object: return value is JSON
+        case .numberOfEntries: return !isFlag && (number?.doubleValue ?? -1) >= 0 && number?.doubleValue.rounded() == number?.doubleValue
         case .list: return value is [Any]
+        case .textList: return (value as? [String])?.isEmpty == false && !(value as! [String]).contains("")
+        case .refusal: return ["entry", "files"].contains(value as? String)
         case .textMap: return value is [String: String]
         case .outcome: return ["succeeds", "fails", "cancelled"].contains(value as? String)
         }
@@ -104,7 +107,7 @@ private enum CaseFormat {
             let checked = try check(entry, [
                 "severity": (.text, false), "message": (.text, false), "labels": (.object, false), "breadcrumbs": (.list, true),
                 "carriesError": (.flag, true), "timeSeconds": (.seconds, true), "repeat": (.object, true),
-                "refusedFirst": (.flag, true), "times": (.count, true),
+                "refusedFirst": (.flag, true), "report": (.object, true), "times": (.count, true),
             ], place)
             for (key, label) in checked["labels"] as! JSON {
                 let platformLabels = ["platform", "browser", "routeSource", "deviceModel", "deviceKind", "osVersion", "clientEntryId"]
@@ -114,6 +117,12 @@ private enum CaseFormat {
             }
             for crumb in checked["breadcrumbs"] as? [Any] ?? [] {
                 _ = try check(crumb, ["type": (.text, false), "name": (.text, false), "atSeconds": (.seconds, false), "data": (.object, true)], "\(place), a breadcrumb")
+            }
+            if let report = checked["report"] {
+                _ = try check(report, [
+                    "refused": (.numberOfEntries, false), "expired": (.numberOfEntries, false), "noRoom": (.numberOfEntries, false),
+                    "lastAnswer": (.text, true),
+                ], "\(place), report")
             }
             if let repeated = checked["repeat"] {
                 _ = try check(repeated, ["count": (.count, false), "firstSeen": (.seconds, false), "lastSeen": (.seconds, false)], "\(place), repeat")
@@ -203,13 +212,16 @@ private final class Session {
                 withThePlace = place
             }
             withThePlace.merge(labels) { _, given in given }
-            for _ in 0..<times { FSL.sendFeedback(step["text"] as! String, labels: withThePlace) }
+            let files = Dictionary(uniqueKeysWithValues: (step["files"] as? [String] ?? []).map { ($0, Data("content".utf8)) })
+            for _ in 0..<times { FSL.sendFeedback(step["text"] as! String, labels: withThePlace, attachments: files) }
         case "offline": client.connectionChanged(isOnline: false)
         case "online": client.connectionChanged(isOnline: true)
         case "background": client.enteredBackground()
         case "foreground": client.enteredForeground()
         case "wait": break
-        case "sends": outbox.works = step["work"] as! Bool
+        case "sends":
+            outbox.works = step["work"] as! Bool
+            outbox.refusal = step["refusal"] as? String
         case "restart":
             releaseId = step["releaseId"] as? String ?? releaseId
             launch()
@@ -261,7 +273,7 @@ private struct Comparison {
             field(number, key, nil, sent[key])
         }
         let jsonPayload = sent["jsonPayload"] as? JSON ?? [:]
-        for key in jsonPayload.keys where !["breadcrumbs", "context", "error"].contains(key) {
+        for key in jsonPayload.keys where !["breadcrumbs", "context", "error", "droppedEntries", "lastAnswer"].contains(key) {
             field(number, "jsonPayload.\(key)", nil, jsonPayload[key])
         }
         field(number, "severity", expected["severity"], sent["severity"])
@@ -284,6 +296,10 @@ private struct Comparison {
         }
         field(number, "carriesError", expected["carriesError"] as? Bool ?? false, jsonPayload["error"] != nil)
         field(number, "timeSeconds", expected["timeSeconds"], Self.seconds(sent["timestamp"]))
+
+        var report = jsonPayload["droppedEntries"] as? JSON
+        if (expected["report"] as? JSON)?["lastAnswer"] != nil { report?["lastAnswer"] = jsonPayload["lastAnswer"] }
+        field(number, "report", expected["report"], report)
 
         var context = jsonPayload["context"] as? JSON
         if var repeated = context?["repeat"] as? JSON {
@@ -361,7 +377,8 @@ private func mismatches(playing found: JSON) async throws -> [String] {
         let wasRefused = refusedIds.remove(payload.labels["clientEntryId"]!) != nil
         comparison.field(index + 1, "refusedFirst", index < expected.count ? expected[index]["refusedFirst"] as? Bool ?? false : false, wasRefused)
     }
-    if !refusedIds.isEmpty { comparison.mismatches.append("a refused entry was never delivered") }
+    refusedIds.subtract(session.outbox.refusedForGood)
+    if !refusedIds.isEmpty { comparison.mismatches.append("an entry that failed was never delivered") }
     return comparison.mismatches
 }
 

@@ -187,8 +187,7 @@ final class ConsentTests: FSLTestCase {
         }
         FSL.setConsent(.granted)
         let messages = await sent().map(\.message)
-        XCTAssertEqual(messages.count, 50)
-        XCTAssertEqual(messages.first, "w10")
+        XCTAssertEqual(messages, ["w10", "fsl dropped 10 entries"] + (11..<60).map { "w\($0)" })
     }
 
     func testWaitingEntriesHoldAtMostFiftyMegabytes() async {
@@ -199,7 +198,7 @@ final class ConsentTests: FSLTestCase {
         }
         FSL.setConsent(.granted)
         let messages = await sent().map(\.message)
-        XCTAssertEqual(messages, ["w1", "w2", "w3", "w4", "w5", "w6", "w7"])
+        XCTAssertEqual(messages, ["w1", "fsl dropped 1 entry", "w2", "w3", "w4", "w5", "w6", "w7"])
     }
 
     func testAnEntryThatWaitedSevenDaysIsDeleted() async {
@@ -210,6 +209,6 @@ final class ConsentTests: FSLTestCase {
         clock.set(7 * 24 * 3600)
         FSL.setConsent(.granted)
         let messages = await sent().map(\.message)
-        XCTAssertEqual(messages, ["newer"])
+        XCTAssertEqual(messages, ["newer", "fsl dropped 1 entry"])
     }
 }

@@ -29,7 +29,7 @@ package final class FSLClient: Sendable {
         var reportedFailures: Set<String> = []
         var isOnline: Bool?
         var isInBackground: Bool?
-        var refusals = 0
+        var consentRefusals = 0
         var resets = 0
         var newestSend: Task<Void, Never>?
         var signals: SystemSignals?
@@ -129,7 +129,10 @@ package final class FSLClient: Sendable {
                 state.limiter?.config = rateLimitOptions
             }
             if observesSystem, state.signals == nil { state.signals = SystemSignals(self) }
-            if !isPreview { state.waiting.load(at: now()) }
+            if !isPreview {
+                state.waiting.load(at: now())
+                state.waiting.makeEveryEntryDue()
+            }
             apply(consent, to: &state)
             sendWhatWaits(&state)
             deliverReportsFromBeforeSetup(&state)
@@ -416,7 +419,7 @@ package final class FSLClient: Sendable {
                 contextValues: contextValues, error: error, attachments: fitting
             )
             saveAndSend(
-                Entry(payload: payload, writtenAt: writtenAt, isFeedback: isFeedback, refusalsBefore: state.refusals, resetsBefore: state.resets),
+                Entry(payload: payload, writtenAt: writtenAt, isFeedback: isFeedback, consentRefusalsBefore: state.consentRefusals, resetsBefore: state.resets),
                 in: &state
             )
         }
@@ -431,7 +434,9 @@ package final class FSLClient: Sendable {
             guard state.isOnline != isOnline else { return }
             state.isOnline = isOnline
             addToTrail(.state, isOnline ? "connection_back" : "connection_lost", in: &state)
-            if isOnline { sendWhatWaits(&state) }
+            guard isOnline else { return }
+            state.waiting.makeEveryEntryDue()
+            sendWhatWaits(&state)
         }
     }
 
@@ -487,6 +492,7 @@ package final class FSLClient: Sendable {
 
     private func apply(_ consent: Consent, to state: inout State) {
         state.consent = consent
+        state.waiting.dropped.isCounting = consent != .notGranted
         switch consent {
         case .pending:
             break
@@ -497,7 +503,8 @@ package final class FSLClient: Sendable {
             state.trail.clear()
             if !isPreview { state.waiting.keepOnlyFeedbackAndWithoutItsTrail(at: now()) }
             state.limiter?.forgetRepeatCounts()
-            state.refusals += 1
+            state.consentRefusals += 1
+            if !isPreview { state.waiting.dropped.forget() }
             if !isPreview { state.runs.deleteEveryRecord() }
             state.recorded = nil
         }
@@ -512,7 +519,7 @@ package final class FSLClient: Sendable {
                 if LogSeverity.warning.rank > settings.minSeverity.rank { continue }
                 let payload = Self.payload(of: summary, settings: settings, state: state)
                 saveAndSend(
-                    Entry(payload: payload, writtenAt: writtenAt, isFeedback: false, refusalsBefore: state.refusals, resetsBefore: state.resets),
+                    Entry(payload: payload, writtenAt: writtenAt, isFeedback: false, consentRefusalsBefore: state.consentRefusals, resetsBefore: state.resets),
                     in: &state
                 )
             }
@@ -580,7 +587,7 @@ package final class FSLClient: Sendable {
                 if severity.rank > settings.minSeverity.rank { continue }
                 let payload = payload(of: report, severity: severity, settings: settings, state: state)
                 saveAndSend(
-                    Entry(payload: payload, writtenAt: now(), isFeedback: false, refusalsBefore: state.refusals, resetsBefore: state.resets),
+                    Entry(payload: payload, writtenAt: now(), isFeedback: false, consentRefusalsBefore: state.consentRefusals, resetsBefore: state.resets),
                     in: &state
                 )
             }
@@ -659,8 +666,10 @@ package final class FSLClient: Sendable {
     }
 
     private func saveAndSend(_ entry: Entry, in state: inout State) {
+        let waitsForConsent = !entry.isFeedback && state.consent == .pending
+        if !waitsForConsent { state.waiting.sendStarts(entry.id) }
         state.waiting.add(entry, at: now())
-        if !entry.isFeedback, state.consent == .pending { return }
+        if waitsForConsent { return }
         state.firstAttemptsQueued.insert(entry.id)
         queue(in: &state) { await self.sendForTheFirstTime(entry) }
     }
@@ -686,7 +695,7 @@ package final class FSLClient: Sendable {
         let ready: (LogPayload, @Sendable (LogPayload) async throws -> Void)? = state.withLockUnchecked { state in
             guard let settings = state.settings, entry.resetsBefore == state.resets else { return nil }
             var payload = entry.payload
-            let wasRefusedSince = entry.refusalsBefore != state.refusals
+            let wasRefusedSince = entry.consentRefusalsBefore != state.consentRefusals
             if entry.isFeedback {
                 if wasRefusedSince || state.consent != .granted { payload.breadcrumbs = nil }
             } else if wasRefusedSince {
@@ -697,8 +706,11 @@ package final class FSLClient: Sendable {
             }
             return (payload, settings.logFunction)
         }
-        guard let (payload, logFunction) = ready else { return }
-        await attempt(payload, id: entry.id, with: logFunction)
+        guard let (payload, logFunction) = ready else {
+            state.withLockUnchecked { $0.waiting.sendNotMade(entry.id) }
+            return
+        }
+        if await attempt(payload, id: entry.id, with: logFunction) == nil { await reportDroppedEntries() }
     }
 
     private func sendWaitingOneAtATime() async {
@@ -708,6 +720,7 @@ package final class FSLClient: Sendable {
             return state.waiting.ids.filter { !state.firstAttemptsQueued.contains($0) }
         }
         for id in ids {
+            if !state.withLockUnchecked({ $0.waiting.isDue(id, at: now()) }) { continue }
             let file = state.withLockUnchecked { $0.waiting.attachmentsFile(of: id) }
             let attachmentsOnDisk = file.map(folder.readAttachments) ?? [:]
             let ready: (LogPayload, @Sendable (LogPayload) async throws -> Void)? = state.withLockUnchecked { state in
@@ -718,27 +731,69 @@ package final class FSLClient: Sendable {
                 payload.attachments = found.attachmentsInMemory ?? attachmentsOnDisk
                 payload.nameAsFailed(found.entry.attachmentNames.filter { payload.attachments[$0] == nil })
                 payload.markSentLate(writtenAt: found.writtenAt)
+                state.waiting.sendStarts(id)
                 return (payload, settings.logFunction)
             }
             guard let (payload, logFunction) = ready else { continue }
-            if await attempt(payload, id: id, with: logFunction) { continue }
+            guard let failure = await attempt(payload, id: id, with: logFunction) else {
+                await reportDroppedEntries()
+                continue
+            }
+            if failure.isRefusal { continue }
             state.withLockUnchecked { $0.waiting.moveToBack(id) }
             return
         }
     }
 
-    @discardableResult
-    private func attempt(_ payload: LogPayload, id: String, with logFunction: @Sendable (LogPayload) async throws -> Void) async -> Bool {
+    /// Sends one waiting entry, a second time without its attachments if it is too large with
+    /// them, and returns what failed.
+    private func attempt(_ payload: LogPayload, id: String, with logFunction: @Sendable (LogPayload) async throws -> Void) async -> SendFailure? {
+        let startedAt = now()
+        var payload = payload
+        var failure = await send(payload, id: id, with: logFunction)
+        if failure?.tooLarge == true, !payload.attachments.isEmpty {
+            payload.nameAsFailed(payload.attachments.keys.sorted())
+            payload.attachments = [:]
+            state.withLockUnchecked { $0.waiting.leaveOutAttachments(of: id, naming: payload.labels["attachmentsFailed"]) }
+            failure = await send(payload, id: id, with: logFunction)
+        }
+        state.withLockUnchecked { $0.waiting.sendEnded(id, failure, startedAt: startedAt) }
+        return failure
+    }
+
+    private func send(_ payload: LogPayload, id: String, with logFunction: @Sendable (LogPayload) async throws -> Void) async -> SendFailure? {
         do {
             try await logFunction(payload)
+            return nil
         } catch {
             if state.withLockUnchecked({ $0.reportedFailures.insert(id).inserted }) {
-                Diagnostics.log.error("A log entry could not be sent and waits: \(String(describing: error), privacy: .private)")
+                Diagnostics.log.error("A log entry could not be sent: \(String(describing: error), privacy: .private)")
             }
-            return false
+            return SendFailure(error)
         }
-        state.withLockUnchecked { $0.waiting.remove(id) }
-        return true
+    }
+
+    private func reportDroppedEntries() async {
+        let ready: (LogPayload, DroppedCounts, @Sendable (LogPayload) async throws -> Void)? = changing { state in
+            guard let settings = state.settings, !isPreview else { return nil }
+            if LogSeverity.warning.rank > settings.minSeverity.rank {
+                state.waiting.dropped.forget()
+                return nil
+            }
+            guard state.consent == .granted, let report = state.waiting.dropped.report else { return nil }
+            settleScreen(in: &state)
+            var labels = Self.withoutMissingValues(Self.standingLabels(settings: settings, state: state))
+            labels["clientEntryId"] = UUID().uuidString
+            let total = report.counts.total
+            var payload = LogPayload(message: "fsl dropped \(total) \(total == 1 ? "entry" : "entries")", severity: .warning, labels: labels)
+            payload.dropped = report
+            return (payload, report.counts, settings.logFunction)
+        }
+        guard let (payload, counts, logFunction) = ready else { return }
+        let failure = await send(payload, id: payload.labels["clientEntryId"] ?? "", with: logFunction)
+        if failure == nil || failure?.isRefusal == true {
+            state.withLockUnchecked { $0.waiting.dropped.subtract(counts) }
+        }
     }
 
     private static func withoutMissingValues(_ labels: FSL.Labels) -> [String: String] {

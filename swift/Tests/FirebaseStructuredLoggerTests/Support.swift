@@ -25,6 +25,9 @@ final class Outbox: Sendable {
         var refused: [LogPayload] = []
         var works = true
         var alwaysRefused: Set<String> = []
+        var refusal: String?
+        var refusedForGood: Set<String> = []
+        var failures: [String: any Error] = [:]
         var holds = false
         var held: [CheckedContinuation<Void, Never>] = []
         var started = 0
@@ -41,6 +44,18 @@ final class Outbox: Sendable {
         get { state.withLock { $0.works } }
         set { state.withLock { $0.works = newValue } }
     }
+
+    /// The entries this threw `FSL.EntryRefused` for.
+    var refusedForGood: Set<String> { state.withLock { $0.refusedForGood } }
+
+    /// `entry` refuses every entry, `files` each one with attachments, as too large. `nil` ends it.
+    var refusal: String? {
+        get { state.withLock { $0.refusal } }
+        set { state.withLock { $0.refusal = newValue } }
+    }
+
+    /// Throws `failure` for the entry with this message, every time, until it is taken away.
+    func fail(_ message: String, with failure: (any Error)?) { state.withLock { $0.failures[message] = failure } }
 
     func alwaysRefuse(_ message: String) { _ = state.withLock { $0.alwaysRefused.insert(message) } }
 
@@ -69,6 +84,16 @@ final class Outbox: Sendable {
             if goesOn { continuation.resume() }
         }
         try state.withLock { state in
+            let isTooLarge = state.refusal == "files" && !payload.attachments.isEmpty
+            if state.refusal == "entry" || isTooLarge {
+                state.refused.append(payload)
+                state.refusedForGood.insert(payload.labels["clientEntryId"] ?? "")
+                throw FSL.EntryRefused(isTooLarge ? "413" : "400", tooLarge: isTooLarge)
+            }
+            if let failure = state.failures[payload.message] {
+                state.refused.append(payload)
+                throw failure
+            }
             if state.works, !state.alwaysRefused.contains(payload.message) {
                 state.delivered.append(payload)
             } else {

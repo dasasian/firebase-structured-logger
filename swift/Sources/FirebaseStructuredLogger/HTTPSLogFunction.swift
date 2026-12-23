@@ -3,9 +3,10 @@ import Foundation
 extension FSL {
     /// A ready `logFunction` for a log receiver at an address: it posts the entry as JSON to `url`.
     ///
-    /// It throws, so the entry waits and is sent again, when the answer is outside 200 to 299, when
-    /// it is a redirect, when the server cannot be reached or nothing has moved for a minute, and
-    /// when `token` or `headers` throws.
+    /// An answer 400 throws `EntryRefused`, and the entry is dropped. 413 throws it with `tooLarge`,
+    /// and the entry goes once more without its attachments. It throws another error, so the entry
+    /// waits and is sent again, for any other answer outside 200 to 299, for a redirect, when the
+    /// server cannot be reached or nothing has moved for a minute, and when `token` or `headers` throws.
     ///
     /// - Parameters:
     ///   - url: The receiver's address.
@@ -40,13 +41,10 @@ extension FSL {
             }
             let (_, response) = try await URLSession.shared.data(for: request, delegate: RedirectRefusal())
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard 200..<300 ~= status else { throw LogRefused(status: status) }
+            if status == 400 || status == 413 { throw FSL.EntryRefused(String(status), tooLarge: status == 413) }
+            guard 200..<300 ~= status else { throw LogNotAccepted(status: status) }
         }
     }
-}
-
-private struct LogRefused: Error {
-    let status: Int
 }
 
 private final class RedirectRefusal: NSObject, URLSessionTaskDelegate {

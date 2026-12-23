@@ -32,10 +32,10 @@ public func captureEntries() -> Capture {
     Capture()
 }
 
-/// Empties the trail, the counts and the entries waiting to be sent, and forgets every screen and
-/// view, marked or named with `FSL.navigatedTo`. A marked view that is still on show is not known
-/// again until it appears again. The setup, the consent and the user stay. The next connection or
-/// background change adds its step, whatever an earlier test left.
+/// Empties the trail, the counts of repeats and of dropped entries, and the entries waiting to be
+/// sent, and forgets every screen and view, marked or named with `FSL.navigatedTo`. A marked view
+/// that is still on show is not known again until it appears again. The setup, the consent and the
+/// user stay. The next connection or background change adds its step, whatever an earlier test left.
 public func resetSession() {
     FSLClient.shared.resetSession()
 }
