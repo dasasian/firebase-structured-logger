@@ -12,6 +12,7 @@ cd "$(dirname "$0")/.."
 if [ "${1:-}" = all ]; then
     shift
     only=
+    swift test --filter UploadSymbolsTests
 else
     only=-only-testing:FirebaseStructuredLoggerTests/IPhoneTests
     swift test

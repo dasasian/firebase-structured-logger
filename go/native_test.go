@@ -52,6 +52,44 @@ func TestTheAddressesOfAMapGiveTheLevelsOfNodesLibrary(t *testing.T) {
 	}
 }
 
+func TestTheMapsOfTheIOSUploadStepGiveThePlacesTheyWereMadeFrom(t *testing.T) {
+	const pieceBytes = 262_144
+	places := jsonLines[struct {
+		Offset int
+		Levels []struct {
+			Name, Source string
+			Line         int
+		}
+	}](t, "testdata/buildmaps/converter/places.jsonl")
+	for i, place := range places {
+		next := place.Offset + 100
+		if i+1 < len(places) {
+			next = places[i+1].Offset
+		}
+		offsets := []int{place.Offset, next - 1}
+		if place.Offset < pieceBytes && next > pieceBytes {
+			offsets = append(offsets, pieceBytes)
+		}
+		var want []level
+		for _, at := range place.Levels {
+			want = append(want, level{at.Name, at.Source, at.Line})
+		}
+		for _, offset := range offsets {
+			data, err := os.ReadFile(fmt.Sprintf("testdata/buildmaps/converter/%d.map", offset/pieceBytes))
+			if err != nil {
+				t.Fatal(err)
+			}
+			piece, err := parseSourceMap(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := piece.levelsAt(map[int]bool{offset: true})[offset]; !reflect.DeepEqual(got, want) {
+				t.Errorf("offset %d: got %+v, not %+v", offset, got, want)
+			}
+		}
+	}
+}
+
 func TestANameGivesItsFunctionAsOnNode(t *testing.T) {
 	for _, name := range jsonLines[struct{ Shown, Bare string }](t, "testdata/buildmaps/names.jsonl") {
 		if got := swiftFunctionName(name.Shown); got != name.Bare {

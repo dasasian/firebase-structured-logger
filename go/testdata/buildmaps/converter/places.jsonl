@@ -1,0 +1,9 @@
+{"offset":16384,"levels":[{"name":"startCheckout()","source":"MyApp/Checkout.swift","line":12}]}
+{"offset":16400,"levels":[{"name":"Checkout.discount(_:)","source":"MyApp/Checkout.swift","line":40},{"name":"closure #1 in Checkout.applyDiscount(_:)","source":"MyApp/Checkout.swift","line":44},{"name":"specialized Collection.map<A, B>(_:)","source":"<compiler-generated>","line":1},{"name":"Checkout.applyDiscount(_:)","source":"Packages/Core/Sources/Core/Pricing.swift","line":7}]}
+{"offset":16420,"levels":[{"name":"<deduplicated_symbol>","source":"<compiler-generated>","line":1}]}
+{"offset":16440,"levels":[{"name":"","source":"./App.swift","line":3}]}
+{"offset":16460,"levels":[]}
+{"offset":262100,"levels":[{"name":"Zahlung.prüfen()","source":"MyApp/My Views/Zahlung.swift","line":5},{"name":"static App.$main()","source":"MyApp/App.swift","line":9}]}
+{"offset":262200,"levels":[{"name":"Checkout.total()","source":"Vendor.swift","line":2}]}
+{"offset":524300,"levels":[{"name":"outlined destroy of Cart","source":"<compiler-generated>","line":1}]}
+{"offset":524400,"levels":[]}

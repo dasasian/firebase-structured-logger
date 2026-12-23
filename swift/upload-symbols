@@ -1,0 +1,46 @@
+#!/bin/sh
+# Makes source maps from the dSYMs of an iOS archive and uploads them, for fsl's receivers to read.
+#
+#   As an Xcode build step, with no archive: only an archive uploads.
+#   upload-symbols MyApp.xcarchive   after the fact
+#
+# Options: --prefix=<path> (default sourcemaps), --project-folder=<folder>.
+# FSL_UPLOAD_MAPS=off uploads nothing.
+#
+# The tool is compiled here, from UploadSymbols/, with a clean environment: a build step's points
+# the compiler at the iOS SDK, which the tools that read a dSYM on the Mac must not see either.
+set -eu
+
+archive=no
+for argument in "$@"; do
+    case "$argument" in *.xcarchive | *.xcarchive/) archive=yes ;; esac
+done
+if [ "$archive" = no ]; then
+    case "${ACTION-}" in
+        install) ;;
+        "")
+            echo "error: upload-symbols: name the archive, as in upload-symbols MyApp.xcarchive" >&2
+            exit 2
+            ;;
+        *) exit 0 ;;
+    esac
+fi
+if [ "${FSL_UPLOAD_MAPS-}" = off ]; then
+    echo "note: upload-symbols: FSL_UPLOAD_MAPS=off, so no symbol maps were uploaded."
+    exit 0
+fi
+
+sources=$(cd "$(dirname "$0")" && pwd)/UploadSymbols
+work=$(mktemp -d "${TMPDIR:-/tmp}/fsl-upload-symbols.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT TERM
+
+if ! env -i HOME="$HOME" PATH=/usr/bin:/bin TMPDIR="${TMPDIR:-/tmp}" ${DEVELOPER_DIR:+DEVELOPER_DIR="$DEVELOPER_DIR"} \
+    /usr/bin/xcrun --sdk macosx swiftc -O -wmo -module-name UploadSymbols "$sources"/*.swift -o "$work/upload-symbols" \
+    > "$work/compile.log" 2>&1; then
+    sed "s|$HOME|~|g" "$work/compile.log"
+    echo "error: upload-symbols: it did not compile, so no symbol maps were uploaded. It needs the Swift of Xcode 16 or later."
+    exit 1
+fi
+unset SDKROOT
+"$work/upload-symbols" "$@"

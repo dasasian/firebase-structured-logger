@@ -126,6 +126,27 @@ async function testTheAddressesOfAMap() {
   assert(`${answers.length} addresses read as listed`, answers.length > 1000 && differing === 0, `${differing} stacks differ`)
 }
 
+async function testTheMapsTheConverterWrites() {
+  console.log("\nTest: the maps of iOS's upload step give the places they were made from")
+  forgetEverything()
+  const folder = path.join(TEST_DATA, 'converter')
+  for (const number of [0, 1, 2]) objects.set(pieceName(APP, number), fs.readFileSync(path.join(folder, `${number}.map`), 'utf-8'))
+  const places = jsonLines<{ offset: number; levels: { name: string; source: string; line: number }[] }>('converter/places.jsonl')
+  const wrong: string[] = []
+  for (const [i, { offset, levels }] of places.entries()) {
+    const nextChange = places[i + 1]?.offset ?? offset + 100
+    for (const at of new Set([offset, nextChange - 1, ...(offset < 262144 && nextChange > 262144 ? [262144] : [])])) {
+      const sent = `MyApp ${APP} 0x${at.toString(16)} pc`
+      const expected = levels.length === 0
+        ? undefined
+        : levels.map(({ name, source, line }) => `MyApp  ${name || '<unknown>'} (${source === '<compiler-generated>' ? source : `${source}:${line}`})`).join('\n')
+      const { readable } = await read(sent)
+      if (readable !== expected) wrong.push(`${at}: ${readable}`)
+    }
+  }
+  assert('each place is read as it was written', places.length > 5 && wrong.length === 0, wrong.join('; '))
+}
+
 function testTheNames() {
   console.log('\nTest: a name gives its function')
   const names = jsonLines<{ shown: string; bare: string }>('names.jsonl')
@@ -280,6 +301,7 @@ async function run() {
   resetStorageResolution()
   try {
     await testTheAddressesOfAMap()
+    await testTheMapsTheConverterWrites()
     testTheNames()
     await testAStackWhoseLinesAreKnownReadsNoMap()
     await testWhatWasNotFoundIsNotRemembered()
