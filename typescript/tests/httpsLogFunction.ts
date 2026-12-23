@@ -6,7 +6,7 @@
  * Run: FUNCTIONS_EMULATOR=true npx tsx tests/httpsLogFunction.ts
  */
 
-import { localStorageStub, setVisibility } from './browserStubs.js'
+import { localStorageStub, setVisibility, aMinuteLater } from './browserStubs.js'
 import { IDBFactory } from 'fake-indexeddb'
 import fs from 'fs'
 import http from 'http'
@@ -270,7 +270,7 @@ async function testTokenAndHeadersAreAskedForEachSend() {
       }),
     )
     status = 204
-    await hideTheTab()
+    await aMinuteLater(hideTheTab)
     assert('two attempts', server.requests.length === 2, String(server.requests.length))
     assert(
       'each with its own token',

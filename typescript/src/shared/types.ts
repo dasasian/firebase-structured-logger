@@ -136,6 +136,13 @@ export interface ErrorPayload {
   readableStack?: string
 }
 
+/** How many entries the client gave up on, by why. */
+export interface DroppedEntryCounts {
+  refused: number
+  expired: number
+  noRoom: number
+}
+
 export interface LogPayload {
   message: string
   severity: LogSeverity
@@ -144,6 +151,10 @@ export interface LogPayload {
     breadcrumbs?: BreadcrumbEntry[]
     context?: Record<string, unknown>
     error?: ErrorPayload
+    /** Only on the client's report of dropped entries, with `lastAnswer`. */
+    droppedEntries?: DroppedEntryCounts
+    /** The last answer a dropped entry got: a status, a code or an error's name. */
+    lastAnswer?: string
   }
   /** Base64-encoded attachments keyed by name. Uploaded to GCS, stripped before writing to Cloud Logging. */
   attachments?: Record<string, string>

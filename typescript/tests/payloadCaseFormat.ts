@@ -17,12 +17,21 @@ export type Step = { atSeconds: number } & (
   | { do: 'clearUser' | 'offline' | 'online' | 'background' | 'foreground' | 'wait' }
   | { do: 'error'; type: string; message: string; labels?: Labels; times?: number }
   | { do: 'warning'; message: string; labels?: Labels; times?: number }
-  | { do: 'feedback'; text: string; labels?: Labels; placeLabels?: string; times?: number }
+  | { do: 'feedback'; text: string; labels?: Labels; placeLabels?: string; files?: string[]; times?: number }
   | { do: 'takePlaceLabels'; as: string }
   | { do: 'step'; name: string; outcome: 'succeeds' | 'fails' | 'cancelled' }
-  | { do: 'sends'; work: boolean }
+  | { do: 'sends'; work: boolean; refusal?: Refusal }
   | { do: 'restart'; releaseId?: string }
 )
+
+export type Refusal = 'entry' | 'files'
+
+export interface ExpectedReport {
+  refused: number
+  expired: number
+  noRoom: number
+  lastAnswer?: string
+}
 
 export interface ExpectedBreadcrumb {
   type: string
@@ -40,6 +49,7 @@ export interface ExpectedEntry {
   timeSeconds?: number
   repeat?: { count: number; firstSeen: number; lastSeen: number }
   refusedFirst?: boolean
+  report?: ExpectedReport
   times?: number
 }
 
@@ -56,6 +66,7 @@ export interface Launch {
   startSeconds: number
   steps: Step[]
   sendsWork: boolean
+  refusal?: Refusal
   storage: Record<string, string>
 }
 
@@ -64,6 +75,9 @@ export interface LaunchResult {
   refused: LogPayload[]
   storage: Record<string, string>
   sendsWork: boolean
+  refusal?: Refusal
+  /** The `clientEntryId` of each entry the log function refused for good or as too large. */
+  refusedForGood: string[]
 }
 
 export const PLATFORM_LABELS = ['platform', 'browser', 'routeSource', 'deviceModel', 'deviceKind', 'osVersion']
@@ -79,6 +93,9 @@ const isCount: Check = (value) => Number.isInteger(value) && (value as number) >
 const isFlag: Check = (value) => typeof value === 'boolean'
 const isObject: Check = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isList: Check = (value) => Array.isArray(value)
+const isTextList: Check = (value) => Array.isArray(value) && value.length > 0 && value.every(isText)
+const isNumberOfEntries: Check = (value) => Number.isInteger(value) && (value as number) >= 0
+const isRefusal: Check = (value) => value === 'entry' || value === 'files'
 const isTextMap: Check = (value) => isObject(value) && Object.values(value as object).every((item) => typeof item === 'string')
 const isOutcome: Check = (value) => value === 'succeeds' || value === 'fails' || value === 'cancelled'
 
@@ -94,7 +111,7 @@ const STEP_FIELDS: Record<Step['do'], Fields> = {
   clearUser: {},
   error: { type: need(isText), message: need(isText), labels: may(isTextMap), times: may(isCount) },
   warning: { message: need(isText), labels: may(isTextMap), times: may(isCount) },
-  feedback: { text: need(isText), labels: may(isTextMap), placeLabels: may(isText), times: may(isCount) },
+  feedback: { text: need(isText), labels: may(isTextMap), placeLabels: may(isText), files: may(isTextList), times: may(isCount) },
   takePlaceLabels: { as: need(isText) },
   step: { name: need(isText), outcome: need(isOutcome) },
   offline: {},
@@ -102,7 +119,7 @@ const STEP_FIELDS: Record<Step['do'], Fields> = {
   background: {},
   foreground: {},
   wait: {},
-  sends: { work: need(isFlag) },
+  sends: { work: need(isFlag), refusal: may(isRefusal) },
   restart: { releaseId: may(isText) },
 }
 
@@ -117,10 +134,17 @@ const ENTRY_FIELDS: Fields = {
   timeSeconds: may(isSeconds),
   repeat: may(isObject),
   refusedFirst: may(isFlag),
+  report: may(isObject),
   times: may(isCount),
 }
 const BREADCRUMB_FIELDS: Fields = { type: need(isText), name: need(isText), atSeconds: need(isSeconds), data: may(isObject) }
 const REPEAT_FIELDS: Fields = { count: need(isCount), firstSeen: need(isSeconds), lastSeen: need(isSeconds) }
+const REPORT_FIELDS: Fields = {
+  refused: need(isNumberOfEntries),
+  expired: need(isNumberOfEntries),
+  noRoom: need(isNumberOfEntries),
+  lastAnswer: may(isText),
+}
 
 function checkFields(value: unknown, fields: Fields, where: string): void {
   if (!isObject(value)) throw new Error(`${where} is not an object`)
@@ -168,6 +192,7 @@ export function checkCase(value: unknown): PayloadCase {
     checkExpectedLabels(entry.labels, where)
     entry.breadcrumbs?.forEach((crumb) => checkFields(crumb, BREADCRUMB_FIELDS, `${where}, a breadcrumb`))
     if (entry.repeat) checkFields(entry.repeat, REPEAT_FIELDS, `${where}, repeat`)
+    if (entry.report) checkFields(entry.report, REPORT_FIELDS, `${where}, report`)
   })
   return found
 }

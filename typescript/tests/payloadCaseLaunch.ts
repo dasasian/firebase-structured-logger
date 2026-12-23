@@ -39,6 +39,8 @@ async function play(launch: Launch): Promise<LaunchResult> {
   const { trace } = await import('../src/client/timing.js')
 
   let sendsWork = launch.sendsWork
+  let refusal = launch.refusal
+  const refusedForGood: string[] = []
   const delivered: LogPayload[] = []
   const refused: LogPayload[] = []
   const placeLabels = new Map<string, ReturnType<typeof client.currentPlaceLabels>>()
@@ -73,6 +75,12 @@ async function play(launch: Launch): Promise<LaunchResult> {
     minSeverity: 'WARNING',
     async logFunction(payload) {
       const asSent = JSON.parse(JSON.stringify(payload)) as LogPayload
+      if (refusal === 'entry' || (refusal === 'files' && asSent.attachments)) {
+        refused.push(asSent)
+        refusedForGood.push(asSent.labels.clientEntryId ?? '')
+        const isTooLarge = refusal === 'files'
+        throw new client.EntryRefused(isTooLarge ? '413' : '400', { tooLarge: isTooLarge })
+      }
       if (!sendsWork) {
         refused.push(asSent)
         throw new Error('the send was refused')
@@ -124,7 +132,8 @@ async function play(launch: Launch): Promise<LaunchResult> {
       case 'feedback': {
         const taken = step.placeLabels === undefined ? {} : placeLabels.get(step.placeLabels)
         if (!taken) throw new Error(`no place labels were taken as "${step.placeLabels}"`)
-        client.sendFeedback(step.text, { labels: { ...taken, ...step.labels } })
+        const files = step.files && Object.fromEntries(step.files.map((name) => [name, new Blob(['content'])]))
+        client.sendFeedback(step.text, { labels: { ...taken, ...step.labels }, attachments: files })
         return
       }
       case 'takePlaceLabels':
@@ -142,6 +151,7 @@ async function play(launch: Launch): Promise<LaunchResult> {
         return
       case 'sends':
         sendsWork = step.work
+        refusal = step.refusal
         return
       case 'wait':
         return
@@ -163,7 +173,7 @@ async function play(launch: Launch): Promise<LaunchResult> {
     const key = jsdomWindow.localStorage.key(i) as string
     storage[key] = jsdomWindow.localStorage.getItem(key) as string
   }
-  return { delivered, refused, storage, sendsWork }
+  return { delivered, refused, refusedForGood, storage, sendsWork, refusal }
 }
 
 async function main(): Promise<void> {

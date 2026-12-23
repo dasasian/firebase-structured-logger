@@ -6,6 +6,8 @@ export { initLogger, getClientLogger, sendFeedback, sendTestLog, triggerTestLog 
 // independent. Use initLogger() / getClientLogger(); annotate with Logger<T>.
 export type { Logger, InitLoggerConfig, FeedbackOptions, RateLimitConfig } from './logger'
 export { httpsLogFunction } from './httpsLogFunction'
+export { EntryRefused } from './entryRefused'
+export type { EntryRefusedOptions } from './entryRefused'
 export { setupGlobalErrorHandler, handleReactError, handleVueError } from './errorHandler'
 export { addBreadcrumb, bc, currentPlaceLabels } from './breadcrumbs'
 export type { LogSeverity, LogPayload, BreadcrumbEntry, BaseLabels } from '../shared/types'

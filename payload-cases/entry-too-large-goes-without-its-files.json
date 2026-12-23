@@ -1,0 +1,12 @@
+{
+  "promise": "An entry that is too large goes once more at once, without its files and naming them.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 0, "do": "sends", "work": true, "refusal": "files"},
+    {"atSeconds": 5, "do": "feedback", "text": "The total is wrong", "files": ["screenshot"]},
+    {"atSeconds": 100, "do": "wait"}
+  ],
+  "entries": [
+    {"severity": "NOTICE", "message": "The total is wrong", "labels": {"appId": "example-app", "releaseId": "1.0.0", "feedback": "true", "attachmentsFailed": "screenshot"}, "refusedFirst": true}
+  ]
+}

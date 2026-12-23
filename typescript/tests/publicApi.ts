@@ -33,6 +33,7 @@ const EXPECTED: Record<string, string[]> = {
     'addBreadcrumb',
     'bc',
     'currentPlaceLabels',
+    'EntryRefused',
     'getClientLogger',
     'handleReactError',
     'handleVueError',

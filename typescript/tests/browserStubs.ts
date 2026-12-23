@@ -328,6 +328,17 @@ globals.sessionStorage = sessionStorageStub
 export const localStorageStub = new FailableStorage(win.localStorage)
 globals.localStorage = localStorageStub
 
+/** Runs `fn` with the date a minute ahead, when an entry that failed once is due again. */
+export async function aMinuteLater(fn: () => unknown): Promise<void> {
+  const realNow = Date.now
+  Date.now = () => realNow() + 61_000
+  try {
+    await fn()
+  } finally {
+    Date.now = realNow
+  }
+}
+
 /** Run `fn` with `Date.now()` frozen at `now`, then restore the real clock. */
 export function withFrozenTime<T>(now: number, fn: () => T): T {
   const realNow = Date.now

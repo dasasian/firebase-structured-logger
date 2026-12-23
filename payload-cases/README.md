@@ -58,7 +58,8 @@ needs no way to change one, and the defaults are held to be the same everywhere:
 | a count of repeats is sent | 60 minutes after the first counted one, or when the app goes to the background |
 | entries that can go at once | 50, the last 10 only for errors |
 | one more entry can go | every 60 seconds |
-| a waiting entry is sent again | at the next start, when the connection comes back, and at least once a minute |
+| an entry that failed is not tried again for | 1, 2, 4, 8, 16 and 32 minutes, then 60; none after a start or when the connection is back |
+| waiting entries that are due go | at the next start, when the connection comes back, and once a minute |
 
 **Control the clock.** `atSeconds` counts from the start of the session, when the logger is
 set up. Steps are in time order. Before a step, move the clock to its time and let every
@@ -84,12 +85,12 @@ Every step has `atSeconds` and `do`. A field marked `?` can be left out.
 | `clearUser` | | | `clearUser` |
 | `error` | `type`, `message`, `labels?`, `times?` | The app logs an error of this type. | `logger.error` |
 | `warning` | `message`, `labels?`, `times?` | | `logger.warning` |
-| `feedback` | `text`, `labels?`, `placeLabels?`, `times?` | Feedback is sent. `placeLabels` names labels taken earlier; they are passed as labels, and `labels` win over them. | `sendFeedback` |
+| `feedback` | `text`, `labels?`, `placeLabels?`, `files?`, `times?` | Feedback is sent. `placeLabels` names labels taken earlier; they are passed as labels, and `labels` win over them. `files` names attachments, each a few bytes. | `sendFeedback` |
 | `takePlaceLabels` | `as` | Keep the labels of the current place under this name. | `currentPlaceLabels` |
 | `step` | `name`, `outcome` | A trace with no limits runs one step. `outcome` is `succeeds`, `fails`, or `cancelled` (the platform's own cancellation error). The error must reach the caller unchanged. | `trace`, `step` |
 | `offline`, `online` | | The device loses or finds a connection, as the system reports it. | browser events |
 | `background`, `foreground` | | The app goes out of sight or comes back. | `visibilitychange` |
-| `sends` | `work` | From now on the log function accepts (`true`) or fails (`false`). It accepts at the start. | the runner's `logFunction` |
+| `sends` | `work`, `refusal?` | From now on the log function accepts (`true`) or fails (`false`). It accepts at the start. `refusal` `entry` makes it throw `EntryRefused` with the answer `400` for every entry; `files` makes it throw `EntryRefused` with `tooLarge` and the answer `413` for each entry that carries attachments, and `work` holds for the others. A `sends` step with no `refusal` ends it. | the runner's `logFunction` |
 | `restart` | `releaseId?` | The app is closed and started again, as this release if one is given. What was saved to disk stays; everything in memory goes. The log function goes on as it was. | a new process with the same `localStorage` |
 | `wait` | | Only time passes. | |
 
@@ -113,6 +114,7 @@ more, one fewer or another order is a failure.
 | `timeSeconds?` | the entry's `timestamp`, counted from the start of the session. Left out: the entry has no `timestamp`. |
 | `repeat?` | `jsonPayload.context.repeat`: `count`, and `firstSeen` and `lastSeen` in seconds from the start. Left out: the entry has no `context`. |
 | `refusedFirst?` | whether the log function failed for this entry before it accepted it, with the same `clientEntryId`. Left out: `false`. |
+| `report?` | `jsonPayload.droppedEntries`, the counts `refused`, `expired` and `noRoom`, and `lastAnswer?`, which is `jsonPayload.lastAnswer` and is not compared when left out. Left out: the entry reports nothing. |
 | `times?` | this many entries in a row, the same in all but their ids. |
 
 A payload field or a `jsonPayload` field that is none of these is a failure.
@@ -127,7 +129,9 @@ one case. `clientEntryId` is not listed: every entry must have one, unlike that 
 accepted entry.
 
 **A failed send** is not an entry. How often a client tries again is not compared. But an
-entry that was refused and never accepted by the end of the case is a failure.
+entry that failed and was never accepted by the end of the case is a failure, unless the log
+function threw `EntryRefused` for it. One that is sent again after that, and accepted, is an
+entry, and so one too many.
 
 **Platform labels** are ignored, and a case never lists them: `platform`, `browser`,
 `routeSource`, `deviceModel`, `deviceKind`, `osVersion`. Any other label that a case does not

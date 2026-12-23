@@ -33,6 +33,8 @@ const SUITES: Suite[] = [
   { name: 'rateLimiter' },
   { name: 'rateLimiterStorageFails' },
   { name: 'waitingEntries' },
+  { name: 'droppedEntries' },
+  { name: 'callableAnswers' },
   { name: 'errorHandler' },
   { name: 'attachments' },
   { name: 'feedback' },

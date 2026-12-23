@@ -3,6 +3,7 @@ import { setSendWatcher, forgetLastKnownConnectionAndVisibility } from './client
 import { resetBreadcrumbSession } from './client/breadcrumbs'
 import { resetRateLimiter, clearPendingSummaries } from './client/rateLimiter'
 import { clearWaitingEntries } from './client/waitingEntries'
+import { resetDroppedEntries } from './client/droppedEntries'
 
 export interface Capture {
   /** Pass this as `initLogger({ logFunction })`. */
@@ -46,7 +47,7 @@ export function captureEntries(): Capture {
 
 /**
  * Clears the breadcrumb trail, the current page, the rate-limit budget, duplicate
- * counts, and every entry waiting to be sent with its attachments. The next connection or
+ * counts, every entry waiting to be sent with its attachments, and the counts of dropped entries. The next connection or
  * visibility event adds its breadcrumb, whatever an earlier test left. Leaves configuration — `enableNavigation()`/a
  * router adapter, `enableViews()`'s reader — in place.
  */
@@ -55,5 +56,6 @@ export function resetSession(): void {
   resetRateLimiter()
   clearPendingSummaries()
   clearWaitingEntries()
+  resetDroppedEntries()
   forgetLastKnownConnectionAndVisibility()
 }

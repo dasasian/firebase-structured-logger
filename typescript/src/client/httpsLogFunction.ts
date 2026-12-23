@@ -1,4 +1,5 @@
 import type { LogPayload } from '../shared/types'
+import { EntryRefused } from './entryRefused'
 
 const TIME_LIMIT_MS = 120_000
 
@@ -43,7 +44,10 @@ export function httpsLogFunctionWithTimeLimit(
         redirect: 'error',
         signal: noAnswerInTime.signal,
       })
-      if (!response.ok) throw new Error(`log refused: ${response.status}`)
+      if (response.status === 400 || response.status === 413) {
+        throw new EntryRefused(String(response.status), { tooLarge: response.status === 413 })
+      }
+      if (!response.ok) throw Object.assign(new Error(`log not accepted: ${response.status}`), { status: response.status })
     } finally {
       clearTimeout(timer)
     }
@@ -55,9 +59,10 @@ export function httpsLogFunctionWithTimeLimit(
  * which can be relative (`/fsl-client-logs`). The second argument is the token function, or
  * `{ token, headers }`.
  *
- * It throws, so the entry waits and is sent again, when the answer is outside 200 to 299, when
- * it is a redirect, when the server cannot be reached or has not answered in 2 minutes, and when
- * `token` or `headers` throws.
+ * An answer 400 throws `EntryRefused`, and the entry is dropped. 413 throws it with `tooLarge`,
+ * and the entry goes once more without its attachments. It throws another error, so the entry
+ * waits and is sent again, for any other answer outside 200 to 299, for a redirect, when the
+ * server cannot be reached or has not answered in 2 minutes, and when `token` or `headers` throws.
  */
 export function httpsLogFunction(
   url: string,

@@ -1,9 +1,13 @@
 import type { LogPayload } from '../shared/types'
 import { deleteWaitingAttachments, closeAttachmentDatabase, setWaitingEntryIdReader } from './waitingAttachments'
+import { countDroppedEntry, type DropReason } from './droppedEntries'
+import type { SendResult } from './entryRefused'
 
 const STORAGE_KEY = 'fsl_waiting_entries'
 const MAX_LIST_CHARACTERS = 1_000_000
 const DAY_MS = 24 * 60 * 60 * 1000
+const MINUTES_TO_WAIT_AFTER_EACH_FAILURE = [1, 2, 4, 8, 16, 32, 60]
+const EARLY_TIMER_TICK_MS = 1_000
 
 /** An entry as it was written, waiting until its send succeeds. */
 export interface WaitingEntry {
@@ -13,12 +17,17 @@ export interface WaitingEntry {
   payload: LogPayload
   /** The files the entry was written with; their contents are in IndexedDB under `id`. */
   attachmentNames?: string[]
+  failedSends?: number
+  /** Not tried before this time. Absent where the entry is due at once. */
+  nextSendAt?: number
+  lastAnswer?: string
 }
 
 let maxEntries = 50
 let maxAgeDays = 7
 let listWhenLocalStorageFails: WaitingEntry[] | undefined
 const idsBeingSent = new Set<string>()
+const droppedWhileBeingSent = new Map<string, DropReason>()
 let runningPass: symbol | undefined
 
 /** Limits of the whole list, for the deprecated rate limiter options. A field left out is unchanged. */
@@ -72,6 +81,18 @@ function withinLimits(entries: WaitingEntry[]): WaitingEntry[] {
   return fresh.filter((entry) => !dropped.has(entry))
 }
 
+function waitAfter(failedSends: number): number {
+  const step = Math.min(failedSends, MINUTES_TO_WAIT_AFTER_EACH_FAILURE.length) - 1
+  return MINUTES_TO_WAIT_AFTER_EACH_FAILURE[step] * 60_000
+}
+
+function isDue(entry: WaitingEntry, now: number): boolean {
+  if (!entry.nextSendAt || !entry.failedSends) return true
+  const left = entry.nextSendAt - now
+  const theClockWasSetBack = left > waitAfter(entry.failedSends)
+  return left <= EARLY_TIMER_TICK_MS || theClockWasSetBack
+}
+
 function deleteFilesOf(entry: WaitingEntry): void {
   if (entry.attachmentNames) deleteWaitingAttachments(entry.id)
 }
@@ -88,8 +109,13 @@ function storeList(entries: WaitingEntry[]): WaitingEntry[] {
     }
   }
   const keptIds = new Set(kept.map((entry) => entry.id))
+  const now = Date.now()
   for (const entry of entries) {
-    if (!keptIds.has(entry.id)) deleteFilesOf(entry)
+    if (keptIds.has(entry.id)) continue
+    deleteFilesOf(entry)
+    const reason = isExpired(entry, now) ? 'expired' : 'noRoom'
+    if (idsBeingSent.has(entry.id)) droppedWhileBeingSent.set(entry.id, reason)
+    else countDroppedEntry(reason, entry.lastAnswer)
   }
   return kept
 }
@@ -120,11 +146,12 @@ function copyThatFitsTheList(entry: WaitingEntry): WaitingEntry | undefined {
 
 /**
  * Saves a copy of the entry before the next line runs. An entry that cannot be written as
- * JSON, or is larger than the whole list may be, is not saved.
+ * JSON, or is larger than the whole list may be, is not saved, and the result is `false`.
  */
-export function keepWaiting(entry: WaitingEntry): void {
+export function keepWaiting(entry: WaitingEntry): boolean {
   const copy = copyThatFitsTheList(entry)
   if (copy) storeList([...loadList(), copy])
+  return !!copy
 }
 
 export function removeWaitingEntry(id: string): void {
@@ -135,6 +162,39 @@ export function removeWaitingEntry(id: string): void {
   deleteFilesOf(removed)
 }
 
+function dropRefusedEntry(id: string, answer: string): void {
+  if (!isStillWaiting(id)) return
+  removeWaitingEntry(id)
+  countDroppedEntry('refused', answer)
+}
+
+function changeWaitingEntry(id: string, change: (entry: WaitingEntry) => WaitingEntry): void {
+  const entries = loadList()
+  if (entries.some((entry) => entry.id === id)) storeList(entries.map((entry) => (entry.id === id ? change(entry) : entry)))
+}
+
+function waitLonger(id: string, failedAt: number, answer: string): void {
+  changeWaitingEntry(id, (entry) => {
+    const failedSends = (entry.failedSends ?? 0) + 1
+    return { ...entry, failedSends, nextSendAt: failedAt + waitAfter(failedSends), lastAnswer: answer }
+  })
+}
+
+/** Deletes an entry's files and has it sent without them from now on, naming them. */
+export function leaveOutWaitingFiles(id: string, attachmentsFailed: string): void {
+  changeWaitingEntry(id, ({ attachmentNames, ...entry }) => ({
+    ...entry,
+    payload: { ...entry.payload, labels: { ...entry.payload.labels, attachmentsFailed } },
+  }))
+  deleteWaitingAttachments(id)
+}
+
+/** For a start of the app and a connection that is back: no entry waits any longer. */
+export function makeEveryEntryDue(): void {
+  const entries = loadList()
+  if (entries.some((entry) => entry.nextSendAt)) storeList(entries.map(({ nextSendAt, ...entry }) => entry))
+}
+
 function moveToBack(id: string): void {
   const entries = loadList()
   const moved = entries.find((entry) => entry.id === id)
@@ -142,25 +202,37 @@ function moveToBack(id: string): void {
 }
 
 /**
- * Runs one send of a saved entry, removes the entry if `send` resolves `true`, and keeps
- * `sendWaitingEntriesOneAtATime` away from it while it runs. `send` must not reject.
+ * Runs one send of a saved entry and keeps `sendWaitingEntriesOneAtATime` away from it while it
+ * runs. A sent entry is removed, a refused one is removed and counted, and any other waits.
+ * One that was dropped from the list while this ran is counted only if it was not sent.
+ * `send` must not reject.
  */
-export async function sendThenStopWaiting(id: string, send: () => Promise<boolean>): Promise<boolean> {
+export async function sendThenStopWaiting(id: string, send: () => Promise<SendResult>): Promise<SendResult> {
   idsBeingSent.add(id)
   try {
-    const sent = await send()
-    if (sent) removeWaitingEntry(id)
-    return sent
+    const startedAt = Date.now()
+    const result = await send()
+    if (result === 'sent') removeWaitingEntry(id)
+    else if (result.refused) dropRefusedEntry(id, result.answer)
+    else waitLonger(id, startedAt, result.answer)
+    const reasonItWasDropped = droppedWhileBeingSent.get(id)
+    if (reasonItWasDropped && result !== 'sent') countDroppedEntry(result.refused ? 'refused' : reasonItWasDropped, result.answer)
+    return result
   } finally {
     idsBeingSent.delete(id)
+    droppedWhileBeingSent.delete(id)
   }
 }
 
 /**
- * Sends the waiting entries in list order. The first that fails ends the pass and goes to the
- * back. A call while a pass is running does nothing.
+ * Sends the entries that are due, in list order. The first that fails ends the pass and goes to
+ * the back; a refused one is dropped and the pass goes on. A call while a pass is running does
+ * nothing.
  */
-export async function sendWaitingEntriesOneAtATime(send: (entry: WaitingEntry) => Promise<boolean>): Promise<void> {
+export async function sendWaitingEntriesOneAtATime(
+  send: (entry: WaitingEntry) => Promise<SendResult>,
+  afterEachSent: () => Promise<void>,
+): Promise<void> {
   if (runningPass) return
   const pass = Symbol()
   runningPass = pass
@@ -168,10 +240,13 @@ export async function sendWaitingEntriesOneAtATime(send: (entry: WaitingEntry) =
     for (const { id } of readWaitingEntries()) {
       if (runningPass !== pass) return
       const entry = readWaitingEntries().find((waiting) => waiting.id === id)
-      if (!entry || idsBeingSent.has(id)) continue
-      if (await sendThenStopWaiting(id, () => send(entry))) continue
-      moveToBack(id)
-      return
+      if (!entry || idsBeingSent.has(id) || !isDue(entry, Date.now())) continue
+      const result = await sendThenStopWaiting(id, () => send(entry))
+      if (result === 'sent') await afterEachSent()
+      else if (!result.refused) {
+        moveToBack(id)
+        return
+      }
     }
   } finally {
     if (runningPass === pass) runningPass = undefined
@@ -184,6 +259,7 @@ export function clearWaitingEntries(): void {
   closeAttachmentDatabase()
   listWhenLocalStorageFails = undefined
   idsBeingSent.clear()
+  droppedWhileBeingSent.clear()
   runningPass = undefined
   try {
     localStorage.removeItem(STORAGE_KEY)

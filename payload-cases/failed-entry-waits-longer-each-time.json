@@ -1,0 +1,15 @@
+{
+  "promise": "An entry that failed waits 1, 2 and then 4 minutes, and holds nothing else back.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 0, "do": "sends", "work": false},
+    {"atSeconds": 10, "do": "error", "type": "SaveError", "message": "Save failed"},
+    {"atSeconds": 250, "do": "sends", "work": true},
+    {"atSeconds": 310, "do": "warning", "message": "Goes first"},
+    {"atSeconds": 500, "do": "wait"}
+  ],
+  "entries": [
+    {"severity": "WARNING", "message": "Goes first", "labels": {"appId": "example-app", "releaseId": "1.0.0"}},
+    {"severity": "ERROR", "message": "Save failed", "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "SaveError", "repeatKey": "save", "sentLate": "true"}, "carriesError": true, "timeSeconds": 10, "refusedFirst": true}
+  ]
+}

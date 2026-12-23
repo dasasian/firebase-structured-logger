@@ -26,12 +26,16 @@ import {
 import {
   isStillWaiting,
   keepWaiting,
+  leaveOutWaitingFiles,
+  makeEveryEntryDue,
   newEntryId,
   sendThenStopWaiting,
   sendWaitingEntriesOneAtATime,
   type WaitingEntry,
 } from './waitingEntries'
 import { deleteAttachmentsLeftBehind, keepWaitingAttachments, readWaitingAttachments } from './waitingAttachments'
+import { countDroppedEntry, finishDroppedReport, forgetDroppedCounts, startDroppedReport } from './droppedEntries'
+import { readSendFailure, type SendResult } from './entryRefused'
 
 export type { RateLimitConfig }
 
@@ -241,7 +245,7 @@ export class Logger<
 
   /**
    * Sends the error. An entry that cannot be sent, this one or any other, waits in the browser
-   * and is sent later, in this visit or the next.
+   * and is sent later, in this visit or the next, unless the server refuses it (`EntryRefused`).
    *
    * Every error that reaches the logger also leaves one `error` breadcrumb named
    * with its `errorType`, with no data, so the trail of every later entry shows it. That holds
@@ -340,6 +344,18 @@ export class Logger<
     sendWatcher?.(delivering)
   }
 
+  private labelsOfThisMoment(): LogPayload['labels'] {
+    return {
+      appId: this.config.appId,
+      releaseId: this.config.releaseId,
+      ...currentPlaceLabels(),
+      userId: this.userId,
+      platform: PLATFORM,
+      browser: BROWSER,
+      ...this.userLabels,
+    }
+  }
+
   private isBelowFloor(severity: LogSeverity): boolean {
     return SEVERITY_ORDER[severity] > this.minLevel
   }
@@ -356,16 +372,7 @@ export class Logger<
   ): Promise<void> {
     if (!isFeedback && this.isBelowFloor(severity)) return
 
-    const allLabels: LogPayload['labels'] = {
-      appId: this.config.appId,
-      releaseId: this.config.releaseId,
-      ...currentPlaceLabels(),
-      userId: this.userId,
-      platform: PLATFORM,
-      browser: BROWSER,
-      ...this.userLabels,
-      ...labels,
-    }
+    const allLabels: LogPayload['labels'] = { ...this.labelsOfThisMoment(), ...labels }
 
     const trailBeforeThisEntry = getLastBreadcrumbs(MAX_BREADCRUMBS)
     if (error) {
@@ -418,41 +425,72 @@ export class Logger<
     }
 
     const attachmentNames = Object.keys(fitting)
-    keepWaiting({
+    const isSaved = keepWaiting({
       id: clientEntryId,
       writtenAt: Date.now(),
       payload,
       ...(attachmentNames.length > 0 ? { attachmentNames } : {}),
     })
 
-    await sendThenStopWaiting(clientEntryId, async () => {
+    const result = await this.sendThenReportDropped(clientEntryId, async () => {
       if (attachmentNames.length === 0) return this.attempt(payload)
 
       const { converted, failedNames } = await convertReadableAttachmentsKeepingTheEntry(fitting)
       if (converted && isStillWaiting(clientEntryId)) keepWaitingAttachments(clientEntryId, converted)
       if (failedNames.length > 0) allLabels.attachmentsFailed = [...tooLargeNames, ...failedNames].join(',')
-      return this.attempt({ ...payload, ...(converted ? { attachments: converted } : {}) })
+      return this.attemptWithoutFilesIfTooLarge(clientEntryId, { ...payload, ...(converted ? { attachments: converted } : {}) })
     })
+    if (!isSaved && result !== 'sent') countDroppedEntry(result.refused ? 'refused' : 'noRoom', result.answer)
   }
 
-  private async attempt(payload: LogPayload): Promise<boolean> {
+  private async attempt(payload: LogPayload): Promise<SendResult> {
     try {
       await this.config.logFunction(payload)
-      return true
+      return 'sent'
     } catch (err) {
       console.error('[fsl] Failed to send log:', err instanceof Error ? err.message : err)
-      return false
+      return readSendFailure(err)
     }
   }
 
-  private async sendFromWaitingList(entry: WaitingEntry): Promise<boolean> {
+  private async attemptWithoutFilesIfTooLarge(id: string, payload: LogPayload): Promise<SendResult> {
+    const result = await this.attempt(payload)
+    const { attachments, ...withoutFiles } = payload
+    if (result === 'sent' || !result.tooLarge || !attachments) return result
+    const attachmentsFailed = [payload.labels.attachmentsFailed, ...Object.keys(attachments)].filter(Boolean).join(',')
+    leaveOutWaitingFiles(id, attachmentsFailed)
+    return this.attempt({ ...withoutFiles, labels: { ...payload.labels, attachmentsFailed } })
+  }
+
+  private async sendThenReportDropped(id: string, send: () => Promise<SendResult>): Promise<SendResult> {
+    const result = await sendThenStopWaiting(id, send)
+    if (result === 'sent') await this.reportDroppedEntries()
+    return result
+  }
+
+  private async reportDroppedEntries(): Promise<void> {
+    if (this.isBelowFloor('WARNING')) return forgetDroppedCounts()
+    const report = startDroppedReport()
+    if (!report) return
+    const { counts, lastAnswer } = report
+    const total = counts.refused + counts.expired + counts.noRoom
+    const result = await this.attempt({
+      message: `fsl dropped ${total} ${total === 1 ? 'entry' : 'entries'}`,
+      severity: 'WARNING',
+      labels: { ...this.labelsOfThisMoment(), clientEntryId: newEntryId() },
+      jsonPayload: { droppedEntries: counts, ...(lastAnswer ? { lastAnswer } : {}) },
+    })
+    finishDroppedReport(report, result !== 'sent' && !result.refused)
+  }
+
+  private async sendFromWaitingList(entry: WaitingEntry): Promise<SendResult> {
     const names = entry.attachmentNames ?? []
     const stored = names.length > 0 ? await readWaitingAttachments(entry.id) : undefined
     const found = names.filter((name) => stored?.[name] !== undefined)
     const missing = names.filter((name) => !found.includes(name))
     const sentWithout = [entry.payload.labels.attachmentsFailed, ...missing].filter(Boolean)
 
-    return this.attempt({
+    return this.attemptWithoutFilesIfTooLarge(entry.id, {
       ...entry.payload,
       labels: {
         ...entry.payload.labels,
@@ -466,7 +504,10 @@ export class Logger<
 
   private sendWaiting(): void {
     this.takeQueuedSummariesIntoTheList()
-    const passing = sendWaitingEntriesOneAtATime((entry) => this.sendFromWaitingList(entry))
+    const passing = sendWaitingEntriesOneAtATime(
+      (entry) => this.sendFromWaitingList(entry),
+      () => this.reportDroppedEntries(),
+    )
     sendWatcher?.(passing)
   }
 
@@ -480,7 +521,7 @@ export class Logger<
       keepWaiting({ id: summary.id, writtenAt: summary.createdAt, payload })
       acknowledgeSummary(summary.id)
       if (summary.sentLate) continue
-      const sending = sendThenStopWaiting(summary.id, () => this.attempt(payload))
+      const sending = this.sendThenReportDropped(summary.id, () => this.attempt(payload))
       sendWatcher?.(sending)
     }
   }
@@ -564,6 +605,7 @@ function sendWhatIsWaitingOnceInitHasFinished(): void {
   if (typeof setTimeout !== 'undefined') {
     setTimeout(() => {
       void deleteAttachmentsLeftBehind()
+      makeEveryEntryDue()
       instance?.['sendWaiting']()
     }, 0)
   }
@@ -656,6 +698,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener?.('offline', () => addStateBreadcrumbOnChange('connection', 'connection_lost'))
   window.addEventListener?.('online', () => {
     addStateBreadcrumbOnChange('connection', 'connection_back')
+    makeEveryEntryDue()
     if (!isTabHidden()) instance?.['sendWaiting']()
   })
 

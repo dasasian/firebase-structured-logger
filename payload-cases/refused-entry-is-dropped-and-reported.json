@@ -1,0 +1,17 @@
+{
+  "promise": "An entry the log function refuses is not sent again, and one WARNING says so after the next send that succeeds.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 0, "do": "sends", "work": false, "refusal": "entry"},
+    {"atSeconds": 1, "do": "action", "name": "save"},
+    {"atSeconds": 5, "do": "error", "type": "SaveError", "message": "Save failed"},
+    {"atSeconds": 10, "do": "sends", "work": true},
+    {"atSeconds": 200, "do": "restart"},
+    {"atSeconds": 210, "do": "warning", "message": "Still here"},
+    {"atSeconds": 300, "do": "wait"}
+  ],
+  "entries": [
+    {"severity": "WARNING", "message": "Still here", "labels": {"appId": "example-app", "releaseId": "1.0.0"}},
+    {"severity": "WARNING", "message": "fsl dropped 1 entry", "labels": {"appId": "example-app", "releaseId": "1.0.0"}, "report": {"refused": 1, "expired": 0, "noRoom": 0, "lastAnswer": "400"}}
+  ]
+}

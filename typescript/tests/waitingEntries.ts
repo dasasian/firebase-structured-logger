@@ -6,7 +6,7 @@
  * Run: npx tsx tests/waitingEntries.ts
  */
 
-import { localStorageStub, withFrozenTime, setVisibility, setOnline, installFakeClock, uninstallFakeClock, advanceFakeTime } from './browserStubs.js'
+import { localStorageStub, withFrozenTime, setVisibility, setOnline, aMinuteLater, installFakeClock, uninstallFakeClock, advanceFakeTime } from './browserStubs.js'
 import { IDBFactory } from 'fake-indexeddb'
 import { initLogger, sendFeedback, type InitLoggerConfig } from '../src/client/logger.js'
 import { configureRateLimiter, resetRateLimiter } from '../src/client/rateLimiter.js'
@@ -248,7 +248,8 @@ async function testAnEntryPastSevenDaysIsDeletedNotSent() {
   const second = sender()
   await visit(second.logFunction)
   await wait()
-  assert('only the 6-day entry is sent', second.attempts.map((p) => p.message).join() === 'recent', second.attempts.map((p) => p.message).join())
+  const entriesSent = second.attempts.filter((p) => !p.message.startsWith('fsl dropped'))
+  assert('only the 6-day entry is sent', entriesSent.map((p) => p.message).join() === 'recent', second.attempts.map((p) => p.message).join())
   assert('nothing is left', waiting().length === 0, listText())
   assert('no file is left', (await fileKeys()).length === 0)
 }
@@ -428,8 +429,10 @@ async function testTheMinuteTimerSendsWhatWaits() {
   await wait()
   assert('it failed and waits', to.delivered.length === 0 && waiting().length === 1, listText())
   online = true
-  everyMinute()
-  await wait()
+  await aMinuteLater(async () => {
+    everyMinute()
+    await wait()
+  })
   assert('the timer sent it once, marked late', to.delivered.length === 1 && to.delivered[0]?.labels.sentLate === 'true', JSON.stringify(to.delivered.map((p) => p.labels)))
   assert('nothing waits any more', waiting().length === 0, listText())
 }
@@ -709,7 +712,7 @@ async function testWithNoLocalStorageTheListIsInMemory() {
     logger.error(new Error('no storage'), undefined, { nested: { n: 1 } })
     await wait()
     down = false
-    await hideTab()
+    await aMinuteLater(hideTab)
     assert('it is sent later in the same page', to.delivered.length === 1 && to.delivered[0].labels.sentLate === 'true', JSON.stringify(to.attempts.length))
     await hideTab()
     assert('and only once', to.delivered.length === 1)
@@ -736,7 +739,7 @@ async function testAStoreThatFailsInOneDirectionStillHoldsTheList() {
       sendFeedback('kept')
       await wait()
       down = false
-      await hideTab()
+      await aMinuteLater(hideTab)
       assert(`${broken} fails: sent later`, to.delivered.length === 1, String(to.delivered.length))
     } finally {
       localStorageStub[broken] = real[broken] as never

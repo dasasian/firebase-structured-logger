@@ -6,7 +6,7 @@
  */
 
 import { spawnSync } from 'child_process'
-import { setOnline, setVisibility } from './browserStubs.js'
+import { setOnline, setVisibility, aMinuteLater } from './browserStubs.js'
 import type { LogPayload } from '../src/shared/types.js'
 import { assert, reportResults } from './testHelpers.js'
 
@@ -143,7 +143,7 @@ async function run() {
   await capture.settled()
   console.error = realConsoleError
   refusing = false
-  setVisibility('hidden')
+  await aMinuteLater(() => setVisibility('hidden'))
   const late = await sent('waits')
   assert('it was sent on hidden', late?.labels.sentLate === 'true', JSON.stringify(late?.labels))
   assert('its trail has no later step', trailOf(late) === trailOf(refused[0]), `${trailOf(late)} / ${trailOf(refused[0])}`)

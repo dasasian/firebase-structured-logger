@@ -27,13 +27,14 @@ import { assert, reportResults } from './testHelpers.js'
 
 const CASES = path.resolve(process.cwd(), '..', 'payload-cases')
 const PAYLOAD_FIELDS = ['message', 'severity', 'labels', 'jsonPayload', 'timestamp']
-const JSON_PAYLOAD_FIELDS = ['breadcrumbs', 'context', 'error']
+const JSON_PAYLOAD_FIELDS = ['breadcrumbs', 'context', 'error', 'droppedEntries', 'lastAnswer']
 const execFileAsync = promisify(execFile)
 const UTC_ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/
 
 interface Sent {
   delivered: LogPayload[]
   refused: LogPayload[]
+  refusedForGood: string[]
 }
 
 function launchesOf(found: PayloadCase): { releaseId: string; startSeconds: number; steps: Step[] }[] {
@@ -69,13 +70,14 @@ async function runLaunch(launch: Launch, folder: string): Promise<LaunchResult> 
 async function play(found: PayloadCase): Promise<Sent> {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'fsl-payload-case-'))
   try {
-    const sent: Sent = { delivered: [], refused: [] }
-    let carried: Pick<Launch, 'storage' | 'sendsWork'> = { storage: {}, sendsWork: true }
+    const sent: Sent = { delivered: [], refused: [], refusedForGood: [] }
+    let carried: Pick<Launch, 'storage' | 'sendsWork' | 'refusal'> = { storage: {}, sendsWork: true }
     for (const launch of launchesOf(found)) {
       const result = await runLaunch({ appId: found.setup.appId, ...launch, ...carried }, folder)
       sent.delivered.push(...result.delivered)
       sent.refused.push(...result.refused)
-      carried = { storage: result.storage, sendsWork: result.sendsWork }
+      sent.refusedForGood.push(...result.refusedForGood)
+      carried = { storage: result.storage, sendsWork: result.sendsWork, refusal: result.refusal }
     }
     return sent
   } finally {
@@ -156,6 +158,11 @@ class Comparison {
     this.field(entry, 'carriesError', expected.carriesError ?? false, jsonPayload.error !== undefined)
     this.field(entry, 'timeSeconds', expected.timeSeconds, secondsOf(sent.timestamp))
 
+    const { droppedEntries, lastAnswer } = jsonPayload as NonNullable<LogPayload['jsonPayload']>
+    const comparesTheAnswer = expected.report?.lastAnswer !== undefined
+    const report = droppedEntries && { ...droppedEntries, ...(comparesTheAnswer ? { lastAnswer } : {}) }
+    this.field(entry, 'report', expected.report, report)
+
     const repeat = sent.jsonPayload?.context?.repeat as { count: number; firstSeen: string; lastSeen: string } | undefined
     const context = repeat && {
       repeat: { ...repeat, firstSeen: secondsOf(repeat.firstSeen), lastSeen: secondsOf(repeat.lastSeen) },
@@ -172,6 +179,7 @@ class Comparison {
     })
     for (const payload of sent.refused) {
       if (!refusedIds.delete(payload.labels.clientEntryId)) continue
+      if (sent.refusedForGood.includes(payload.labels.clientEntryId ?? '')) continue
       this.mismatches.push(`a refused entry was never delivered: ${shown(payload.message)}`)
     }
   }
