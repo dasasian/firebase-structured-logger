@@ -1,0 +1,40 @@
+{
+  "promise": "A run within its limits writes nothing, also when a step of it fails.",
+  "setup": {
+    "appId": "example-app",
+    "traces": {
+      "place_order": {
+        "warnAfterMs": 5000,
+        "steps": {
+          "charge_card": 2000
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": "trace",
+      "as": "t",
+      "name": "place_order"
+    },
+    {
+      "do": "step",
+      "trace": "t",
+      "name": "charge_card",
+      "takes": 20
+    },
+    {
+      "do": "step",
+      "trace": "t",
+      "name": "send_receipt",
+      "takes": 10,
+      "type": "PaymentError",
+      "message": "No paper"
+    },
+    {
+      "do": "end",
+      "trace": "t"
+    }
+  ],
+  "lines": []
+}

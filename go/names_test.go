@@ -75,12 +75,13 @@ func TestThePublicNames(t *testing.T) {
 	want := strings.Fields(`
 		AttachmentConfig AttachmentConfig.AnswerBeforeSaved AttachmentConfig.Bucket AttachmentConfig.Prefix
 		Attachments Call Call.FunctionName Call.Labels Call.RefusalOf Call.UserID
-		Config Config.AppID Config.Attachments Config.Bucket Config.LogLocalDir Config.MinSeverity Config.SourceMaps
+		Config Config.AppID Config.Attachments Config.Bucket Config.LogLocalDir Config.MinSeverity Config.SourceMaps Config.Traces
 		Context Extra HTTPLogConfig HTTPLogConfig.AllowOrigin HTTPLogConfig.MaxBodyBytes InitLogger Labels
 		LogDebug LogError LogInfo LogWarn NewHTTPLogHandler SourceMapConfig SourceMapConfig.Bucket
 		SourceMapConfig.Prefix Unauthenticated
 		Severity SeverityDebug SeverityError SeverityInfo SeverityWarning
-		WithLogging WithRequestTrace WithTraceHeaders`)
+		WithLogging WithRequestTrace WithTraceHeaders
+		StartTrace Trace Trace.End Trace.Step TraceLimits TraceLimits.Steps TraceLimits.WarnAfter WithTrace`)
 	slices.Sort(want)
 	if got := exportedNames(t); !slices.Equal(got, want) {
 		t.Errorf("the public names are\n%v\nnot\n%v", got, want)

@@ -1,0 +1,126 @@
+{
+  "promise": "A run writes one line although it passes more limits than one, the next run writes its own, and a step after the end is not timed.",
+  "setup": {
+    "appId": "example-app",
+    "traces": {
+      "place_order": {
+        "warnAfterMs": 50,
+        "steps": {
+          "charge_card": 50,
+          "send_receipt": 50
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": "trace",
+      "as": "a",
+      "name": "place_order"
+    },
+    {
+      "do": "step",
+      "trace": "a",
+      "name": "charge_card",
+      "takes": 100
+    },
+    {
+      "do": "step",
+      "trace": "a",
+      "name": "send_receipt",
+      "takes": 100
+    },
+    {
+      "do": "end",
+      "trace": "a"
+    },
+    {
+      "do": "end",
+      "trace": "a"
+    },
+    {
+      "do": "trace",
+      "as": "b",
+      "name": "place_order"
+    },
+    {
+      "do": "step",
+      "trace": "b",
+      "name": "send_receipt",
+      "takes": 100
+    },
+    {
+      "do": "end",
+      "trace": "b"
+    },
+    {
+      "do": "trace",
+      "as": "c",
+      "name": "place_order"
+    },
+    {
+      "do": "end",
+      "trace": "c"
+    },
+    {
+      "do": "step",
+      "trace": "c",
+      "name": "charge_card",
+      "takes": 100
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "place_order slow: charge_card passed 50 ms, still waiting",
+      "labels": {
+        "appId": "example-app",
+        "trace": "place_order",
+        "slow": "step",
+        "step": "charge_card"
+      },
+      "context": {
+        "timing": {
+          "elapsedMs": {
+            "atLeast": 100,
+            "under": 2000
+          },
+          "limitMs": 50,
+          "steps": {
+            "charge_card": {
+              "atLeast": 100,
+              "under": 2000
+            }
+          },
+          "waiting": []
+        }
+      }
+    },
+    {
+      "severity": "WARNING",
+      "message": "place_order slow: send_receipt passed 50 ms, still waiting",
+      "labels": {
+        "appId": "example-app",
+        "trace": "place_order",
+        "slow": "step",
+        "step": "send_receipt"
+      },
+      "context": {
+        "timing": {
+          "elapsedMs": {
+            "atLeast": 100,
+            "under": 2000
+          },
+          "limitMs": 50,
+          "steps": {
+            "send_receipt": {
+              "atLeast": 100,
+              "under": 2000
+            }
+          },
+          "waiting": []
+        }
+      }
+    }
+  ]
+}

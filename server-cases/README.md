@@ -33,6 +33,9 @@ this folder and `receiver/`, the cases of the receiver of the apps' entries.
 The four top fields above are required, and `files` is the only other. In `setup` only `appId` is required.
 Without `minSeverity` the logger's own default holds, which is `WARNING` on a live server.
 
+`setup.traces` holds the limits of the traces, by name, in milliseconds:
+`{"place_order": {"warnAfterMs": 2000, "steps": {"charge_card": 1000}}}`. Without it there is no limit.
+
 ## Steps
 
 They happen one after the other. Requests can be open at the same time, and `in` says which one a
@@ -53,6 +56,18 @@ An error that ends a handler must reach the caller unchanged. Every request must
 another before that one.
 
 A message can be `{"repeat": "x", "times": 9, "then": "…"}` in place of a text.
+
+## A trace's steps
+
+| `do` | Fields | What happens |
+|---|---|---|
+| `trace` | `in?`, `as`, `name` | A run of the trace `name` starts. |
+| `step` | `in?`, `trace`, `name`, `takes`, `type?`, `message?` | A step of the run `trace` takes `takes` milliseconds or more. With `type` and `message` it fails with that error. |
+| `wait` | `in?`, `ms` | `ms` milliseconds or more pass, in no step. |
+| `end` | `in?`, `trace` | The run ends. A later `step` of it still happens. |
+
+A step must give its caller its own result, or its own error, unchanged. Every run must end. `takes`
+and `ms` are waits that really happen, so a case keeps them short, and far from its limits.
 
 ## A receiver's steps
 
@@ -100,6 +115,11 @@ A field of a line that is none of these is a failure. So is a line of 102,400 by
 Cloud Run cuts it.
 
 **`logId`** is not listed. Every line must have one, unlike that of any other.
+
+**The line of a slow run** has a `context.timing`. Its `elapsedMs` and each of its `steps` are measured,
+so a case states a range: `{"atLeast": 100, "under": 2000}` is a whole number from 100 up to, and not,
+2000. The names in `steps` are compared as the rest is. Its label `run` is not listed: every such line
+must have one, unlike that of any other.
 
 **`errorType`** is compared after its last dot, because a language can write the package in front:
 `shop.PaymentError` is `PaymentError`. The one of a refused call is the platform's own; it must be

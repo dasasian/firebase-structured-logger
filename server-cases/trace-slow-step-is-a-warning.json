@@ -1,0 +1,84 @@
+{
+  "promise": "A step past its limit is one warning with the time of that step alone and of every finished step.",
+  "setup": {
+    "appId": "example-app",
+    "traces": {
+      "place_order": {
+        "warnAfterMs": 5000,
+        "steps": {
+          "charge_card": 50
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": "trace",
+      "as": "t",
+      "name": "place_order"
+    },
+    {
+      "do": "step",
+      "trace": "t",
+      "name": "reserve_stock",
+      "takes": 10
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "step",
+      "trace": "t",
+      "name": "charge_card",
+      "takes": 100
+    },
+    {
+      "do": "warning",
+      "message": "Order placed"
+    },
+    {
+      "do": "end",
+      "trace": "t"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "place_order slow: charge_card passed 50 ms, still waiting",
+      "labels": {
+        "appId": "example-app",
+        "trace": "place_order",
+        "slow": "step",
+        "step": "charge_card"
+      },
+      "context": {
+        "timing": {
+          "elapsedMs": {
+            "atLeast": 100,
+            "under": 300
+          },
+          "limitMs": 50,
+          "steps": {
+            "reserve_stock": {
+              "atLeast": 10,
+              "under": 2000
+            },
+            "charge_card": {
+              "atLeast": 100,
+              "under": 300
+            }
+          },
+          "waiting": []
+        }
+      }
+    },
+    {
+      "severity": "WARNING",
+      "message": "Order placed",
+      "labels": {
+        "appId": "example-app"
+      }
+    }
+  ]
+}

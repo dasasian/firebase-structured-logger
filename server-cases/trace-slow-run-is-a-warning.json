@@ -1,0 +1,121 @@
+{
+  "promise": "A run past its limit is one warning, written when a step or the run ends and at no other moment.",
+  "setup": {
+    "appId": "example-app",
+    "traces": {
+      "place_order": {
+        "warnAfterMs": 200
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": "trace",
+      "as": "a",
+      "name": "place_order"
+    },
+    {
+      "do": "step",
+      "trace": "a",
+      "name": "check_cart",
+      "takes": 20
+    },
+    {
+      "do": "wait",
+      "ms": 220
+    },
+    {
+      "do": "warning",
+      "message": "Packing"
+    },
+    {
+      "do": "end",
+      "trace": "a"
+    },
+    {
+      "do": "trace",
+      "as": "b",
+      "name": "place_order"
+    },
+    {
+      "do": "step",
+      "trace": "b",
+      "name": "pack",
+      "takes": 220
+    },
+    {
+      "do": "warning",
+      "message": "Sending"
+    },
+    {
+      "do": "end",
+      "trace": "b"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "Packing",
+      "labels": {
+        "appId": "example-app"
+      }
+    },
+    {
+      "severity": "WARNING",
+      "message": "place_order slow: passed 200 ms, still waiting",
+      "labels": {
+        "appId": "example-app",
+        "trace": "place_order",
+        "slow": "trace"
+      },
+      "context": {
+        "timing": {
+          "elapsedMs": {
+            "atLeast": 240,
+            "under": 2000
+          },
+          "limitMs": 200,
+          "steps": {
+            "check_cart": {
+              "atLeast": 20,
+              "under": 200
+            }
+          },
+          "waiting": []
+        }
+      }
+    },
+    {
+      "severity": "WARNING",
+      "message": "place_order slow: passed 200 ms, still waiting",
+      "labels": {
+        "appId": "example-app",
+        "trace": "place_order",
+        "slow": "trace"
+      },
+      "context": {
+        "timing": {
+          "elapsedMs": {
+            "atLeast": 220,
+            "under": 2000
+          },
+          "limitMs": 200,
+          "steps": {
+            "pack": {
+              "atLeast": 220,
+              "under": 2000
+            }
+          },
+          "waiting": []
+        }
+      }
+    },
+    {
+      "severity": "WARNING",
+      "message": "Sending",
+      "labels": {
+        "appId": "example-app"
+      }
+    }
+  ]
+}

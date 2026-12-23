@@ -25,6 +25,10 @@ import {
   logDebug,
   configureAttachments,
   createHttpLogHandler,
+  configureTraces,
+  startTrace,
+  type Trace,
+  type TraceConfig,
 } from '../src/functions/index.js'
 import { resetAttachmentConfig } from '../src/functions/sourceMapCache.js'
 import { runWithTrace, traceIdFromHeaders } from '../src/functions/traceContext.js'
@@ -40,10 +44,15 @@ type HandlerStep =
   | { do: 'returns' | 'failsWithLoggedError' | 'failsWithInnerError'; in: string }
   | { do: 'refuses'; in: string; code: FunctionsErrorCode; status: number; message: string }
   | { do: 'fails'; in: string; type: string; message: string }
+type TraceStep =
+  | { do: 'trace'; in?: string; as: string; name: string }
+  | { do: 'step'; in?: string; trace: string; name: string; takes: number; type?: string; message?: string }
+  | { do: 'wait'; in?: string; ms: number }
+  | { do: 'end'; in?: string; trace: string }
 type ReceiverStep =
   | { do: 'receive'; entry?: unknown; body?: Text; headers?: Labels; authorized?: boolean; answer: number }
   | { do: 'preflight'; asks: string; authorized?: boolean; answer: number }
-type Step = RequestStep | HandlerStep | ReceiverStep
+type Step = RequestStep | HandlerStep | TraceStep | ReceiverStep
 
 interface ExpectedFile {
   line: number
@@ -65,14 +74,14 @@ interface ExpectedLine {
 
 interface ServerCase {
   promise: string
-  setup: { appId: string; minSeverity?: LogSeverity; project?: string; saves?: 'fail' }
+  setup: { appId: string; minSeverity?: LogSeverity; project?: string; saves?: 'fail'; traces?: TraceConfig }
   steps: Step[]
   lines: ExpectedLine[]
   files?: ExpectedFile[]
 }
 
 interface OpenRequest {
-  play(step: HandlerStep): Promise<void>
+  play(step: HandlerStep | TraceStep): Promise<void>
   openInside(request: RequestStep): OpenRequest
   endedWith(): Error | undefined
   outcome: Promise<unknown>
@@ -83,7 +92,9 @@ const CLOUD_RUN_CUTS_A_LINE_AT = 102_400
 const LABELS = 'logging.googleapis.com/labels'
 const TRACE = 'logging.googleapis.com/trace'
 const CASE_FIELDS = ['promise', 'setup', 'steps', 'lines', 'files']
-const SETUP_FIELDS = ['appId', 'minSeverity', 'project', 'saves']
+const SETUP_FIELDS = ['appId', 'minSeverity', 'project', 'saves', 'traces']
+const LIMIT_FIELDS = ['warnAfterMs', 'steps']
+const TRACE_STEPS = ['trace', 'step', 'wait', 'end']
 const EXPECTED_FIELDS = ['severity', 'message', 'labels', 'context', 'error', 'trace', 'reportedAs', 'fields']
 const FILE_FIELDS = ['line', 'name', 'text', 'fields']
 const WRITTEN_FIELDS = ['severity', 'message', LABELS, TRACE, 'stack_trace', 'serviceContext', 'error', 'context']
@@ -98,6 +109,10 @@ const STEP_FIELDS: Record<string, string[]> = {
   fails: ['in', 'type', 'message'],
   failsWithLoggedError: ['in'],
   failsWithInnerError: ['in'],
+  trace: ['in', 'as', 'name'],
+  step: ['in', 'trace', 'name', 'takes', 'type', 'message'],
+  wait: ['in', 'ms'],
+  end: ['in', 'trace'],
   receive: ['entry', 'body', 'headers', 'authorized', 'answer'],
   preflight: ['asks', 'authorized', 'answer'],
 }
@@ -126,7 +141,10 @@ function expandRepeats(value: unknown): unknown {
 function checkCase(found: ServerCase): void {
   refuseUnknownFields(found, CASE_FIELDS, 'the case')
   refuseUnknownFields(found.setup, SETUP_FIELDS, 'setup')
+  for (const [name, limits] of Object.entries(found.setup.traces ?? {})) refuseUnknownFields(limits, LIMIT_FIELDS, `the limits of ${name}`)
   const open = new Map<string, string | undefined>()
+  const traces = new Set<string>()
+  const unended = new Set<string>()
   for (const step of found.steps) {
     const fields = STEP_FIELDS[step.do]
     if (!fields) throw new Error(`unknown step ${step.do}`)
@@ -134,12 +152,19 @@ function checkCase(found: ServerCase): void {
     if (step.do === 'receive' || step.do === 'preflight') continue
     if (step.in !== undefined && !open.has(step.in)) throw new Error(`${step.do} is in the request ${step.in}, which is not open`)
     if (step.do === 'request') open.set(step.as, step.in)
+    if (step.do === 'trace') {
+      traces.add(step.as)
+      unended.add(step.as)
+    }
+    if ((step.do === 'step' || step.do === 'end') && !traces.has(step.trace)) throw new Error(`${step.do} is of the trace ${step.trace}, which never started`)
+    if (step.do === 'end') unended.delete(step.trace)
     if (!ENDS_A_REQUEST.includes(step.do)) continue
     const ending = (step as { in: string }).in
     if ([...open.values()].includes(ending)) throw new Error(`the request ${ending} ends while one inside it is open`)
     open.delete(ending)
   }
   if (open.size > 0) throw new Error(`the request ${[...open.keys()].join(', ')} never ends`)
+  if (unended.size > 0) throw new Error(`the trace ${[...unended].join(', ')} never ends`)
   for (const line of found.lines) refuseUnknownFields(line, EXPECTED_FIELDS, 'a line')
   for (const file of found.files ?? []) refuseUnknownFields(file, FILE_FIELDS, 'a file')
 }
@@ -170,9 +195,41 @@ function errorThatEnds(step: HandlerStep, lastLogged: Error | undefined, inner: 
   return refusal
 }
 
+const startedTraces = new Map<string, Trace>()
+
+async function takeAtLeast(ms: number): Promise<void> {
+  const until = Date.now() + ms
+  do await new Promise((resolve) => setTimeout(resolve, until - Date.now()))
+  while (Date.now() < until)
+}
+
+async function runStep(step: TraceStep & { do: 'step' }): Promise<void> {
+  const failure = step.type === undefined ? undefined : errorOfType(step.type, step.message!)
+  const result = {}
+  const [outcome] = await Promise.allSettled([
+    startedTraces.get(step.trace)!.step(step.name, async () => {
+      await takeAtLeast(step.takes)
+      if (failure) throw failure
+      return result
+    }),
+  ])
+  const received = outcome.status === 'fulfilled' ? outcome.value : outcome.reason
+  if (received !== (failure ?? result)) throw new Error(`the step ${step.name} did not give the caller its own ${failure ? 'error' : 'result'}`)
+}
+
+async function playTrace(step: TraceStep): Promise<void> {
+  if (step.do === 'trace') startedTraces.set(step.as, startTrace(step.name))
+  if (step.do === 'step') await runStep(step)
+  if (step.do === 'wait') await takeAtLeast(step.ms)
+  if (step.do === 'end') startedTraces.get(step.trace)!.end()
+}
+
+const isTraceStep = (step: Step): step is TraceStep => TRACE_STEPS.includes(step.do)
+
 function openRequest(request: RequestStep): OpenRequest {
-  let giveNext: (step: HandlerStep) => void = () => {}
-  let nextStep = new Promise<HandlerStep>((resolve) => (giveNext = resolve))
+  let giveNext: (step: HandlerStep | TraceStep) => void = () => {}
+  let nextStep = new Promise<HandlerStep | TraceStep>((resolve) => (giveNext = resolve))
+  let tracePlayed: (played: Promise<void>) => void = () => {}
   let thrown: Error | undefined
   let lastInside: OpenRequest | undefined
   let openInside: (inner: RequestStep) => OpenRequest
@@ -185,6 +242,12 @@ function openRequest(request: RequestStep): OpenRequest {
       for (;;) {
         const step = await nextStep
         nextStep = new Promise((resolve) => (giveNext = resolve))
+        if (isTraceStep(step)) {
+          const played = playTrace(step)
+          tracePlayed(played)
+          await played.catch(() => {})
+          continue
+        }
         if (ENDS_A_REQUEST.includes(step.do)) {
           thrown = errorThatEnds(step, lastLogged, lastInside?.endedWith())
           if (thrown) throw thrown
@@ -205,8 +268,9 @@ function openRequest(request: RequestStep): OpenRequest {
     openInside: (inner) => openInside(inner),
     endedWith: () => thrown,
     async play(step) {
+      const traced = isTraceStep(step) ? new Promise<void>((resolve) => (tracePlayed = resolve)) : undefined
       giveNext(step)
-      await new Promise((resolve) => setImmediate(resolve))
+      await (traced ?? new Promise((resolve) => setImmediate(resolve)))
     },
   }
 }
@@ -263,7 +327,7 @@ async function play(found: ServerCase, savedByAnAnswer: Map<string, string>): Pr
   for (const step of found.steps) {
     if (step.do === 'receive' || step.do === 'preflight') await receive(step, savedByAnAnswer)
     else if (step.do === 'request') requests.set(step.as, step.in === undefined ? openRequest(step) : requests.get(step.in)!.openInside(step))
-    else if (step.in === undefined) log(step)
+    else if (step.in === undefined) await (isTraceStep(step) ? playTrace(step) : log(step))
     else await requests.get(step.in)!.play(step)
   }
   await Promise.all([...requests.values()].map((request) => request.outcome))
@@ -300,6 +364,24 @@ function asExpectedLine(written: Record<string, unknown>, expected: ExpectedLine
   }
 }
 
+function withinItsRange(written: unknown, expected: unknown): unknown {
+  if (typeof expected !== 'object' || expected === null || !isDeepStrictEqual(Object.keys(expected).sort(), ['atLeast', 'under'])) return written
+  const { atLeast, under } = expected as { atLeast: number; under: number }
+  return Number.isInteger(written) && (written as number) >= atLeast && (written as number) < under ? expected : written
+}
+
+function judgeMeasuredTimes(written: Record<string, any>, expected: ExpectedLine, runs: Set<string>): void {
+  const timing = written.context?.timing
+  const listed = expected.context?.timing as { elapsedMs?: unknown; steps?: Record<string, unknown> } | undefined
+  if (!timing || !listed) return
+  const { run } = written[LABELS] as Labels
+  if (!run || runs.has(run)) throw new Error('every line of a slow run needs a run of its own')
+  runs.add(run)
+  delete written[LABELS].run
+  timing.elapsedMs = withinItsRange(timing.elapsedMs, listed.elapsedMs)
+  for (const name of Object.keys(timing.steps ?? {})) timing.steps[name] = withinItsRange(timing.steps[name], listed.steps?.[name])
+}
+
 function endsWithoutAListedType(found: ServerCase, line: Record<string, unknown>): boolean {
   return found.steps.some((step) => step.do === 'refuses' && step.message === line.message)
 }
@@ -330,6 +412,8 @@ function compare(found: ServerCase, raw: string[], savedByAnAnswer: Map<string, 
     if (isRefusal && !hasType) throw new Error(`line ${i + 1} has no errorType`)
     if (!isRefusal && hasType && found.lines[i]?.labels.errorType === undefined) throw new Error(`line ${i + 1} has an errorType the case does not list`)
   }
+  const runs = new Set<string>()
+  lines.forEach((line, i) => { if (found.lines[i]) judgeMeasuredTimes(line, found.lines[i], runs) })
   const written = lines.map((line, i) => asExpectedLine(line, found.lines[i]))
   const expected = found.lines.map(comparable)
   compareFiles(found.files ?? [], lines, savedByAnAnswer)
@@ -354,6 +438,8 @@ async function main(): Promise<void> {
       else delete process.env.GOOGLE_CLOUD_PROJECT
       initLogger({ appId: found.setup.appId, minSeverity: found.setup.minSeverity })
       resetAttachmentConfig()
+      configureTraces(found.setup.traces ?? {})
+      startedTraces.clear()
       if (found.files) configureAttachments({ bucket: 'case-bucket' })
       savesFail = found.setup.saves === 'fail'
       saved.clear()

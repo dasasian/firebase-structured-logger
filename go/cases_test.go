@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	fsl "github.com/dasasian/firebase-structured-logger/go"
 )
@@ -38,6 +40,10 @@ var stepFields = map[string][]string{
 	"fails":                {"in", "type", "message"},
 	"failsWithLoggedError": {"in"},
 	"failsWithInnerError":  {"in"},
+	"trace":                {"in", "as", "name"},
+	"step":                 {"in", "trace", "name", "takes", "type", "message"},
+	"wait":                 {"in", "ms"},
+	"end":                  {"in", "trace"},
 	"receive":              {"entry", "body", "headers", "authorized", "answer"},
 	"preflight":            {"asks", "authorized", "answer"},
 }
@@ -85,6 +91,10 @@ type step struct {
 	Authorized   *bool             `json:"authorized"`
 	Answer       int               `json:"answer"`
 	Asks         string            `json:"asks"`
+	Trace        string            `json:"trace"`
+	Name         string            `json:"name"`
+	Takes        int               `json:"takes"`
+	Ms           int               `json:"ms"`
 }
 
 type expectedFile struct {
@@ -110,6 +120,24 @@ type expectedLine struct {
 	Fields     map[string]any `json:"fields"`
 }
 
+type caseLimits struct {
+	WarnAfterMs int            `json:"warnAfterMs"`
+	Steps       map[string]int `json:"steps"`
+}
+
+func traceLimitsOf(listed map[string]caseLimits) map[string]fsl.TraceLimits {
+	milliseconds := func(count int) time.Duration { return time.Duration(count) * time.Millisecond }
+	limits := map[string]fsl.TraceLimits{}
+	for name, one := range listed {
+		steps := map[string]time.Duration{}
+		for step, limit := range one.Steps {
+			steps[step] = milliseconds(limit)
+		}
+		limits[name] = fsl.TraceLimits{WarnAfter: milliseconds(one.WarnAfterMs), Steps: steps}
+	}
+	return limits
+}
+
 type serverCase struct {
 	Promise string `json:"promise"`
 	Setup   struct {
@@ -117,6 +145,8 @@ type serverCase struct {
 		MinSeverity fsl.Severity `json:"minSeverity"`
 		Project     string       `json:"project"`
 		Saves       string       `json:"saves"`
+
+		Traces map[string]caseLimits `json:"traces"`
 	} `json:"setup"`
 	Steps []json.RawMessage `json:"steps"`
 	Lines []expectedLine    `json:"lines"`
@@ -172,6 +202,7 @@ func decodeStrictly(data []byte, into any) error {
 func stepsOf(found serverCase) ([]step, error) {
 	var steps []step
 	open := map[string]string{}
+	traces, unended := map[string]bool{}, map[string]bool{}
 	for _, raw := range found.Steps {
 		var fields map[string]any
 		var next step
@@ -197,6 +228,15 @@ func stepsOf(found serverCase) ([]step, error) {
 		if next.Do == "request" {
 			open[next.As] = next.In
 		}
+		if next.Do == "trace" {
+			traces[next.As], unended[next.As] = true, true
+		}
+		if (next.Do == "step" || next.Do == "end") && !traces[next.Trace] {
+			return nil, fmt.Errorf("%s is of the trace %s, which never started", next.Do, next.Trace)
+		}
+		if next.Do == "end" {
+			delete(unended, next.Trace)
+		}
 		if slices.Contains(endsARequest, next.Do) {
 			if slices.Contains(slices.Collect(maps.Values(open)), next.In) {
 				return nil, fmt.Errorf("the request %s ends while one inside it is open", next.In)
@@ -208,6 +248,9 @@ func stepsOf(found serverCase) ([]step, error) {
 	if len(open) > 0 {
 		return nil, fmt.Errorf("the requests %v never end", open)
 	}
+	if len(unended) > 0 {
+		return nil, fmt.Errorf("the traces %v never end", unended)
+	}
 	return steps, nil
 }
 
@@ -217,8 +260,32 @@ type openRequest struct {
 	endedWith error
 }
 
-func logStep(t *testing.T, ctx context.Context, s step) error {
+type startedTraces map[string]*fsl.Trace
+
+func runStep(t *testing.T, traces startedTraces, s step) {
+	var failure error
+	if s.Type != "" {
+		failure = errorOfType(t, s.Type, string(s.Message), "")
+	}
+	received := traces[s.Trace].Step(s.Name, func() error {
+		time.Sleep(time.Duration(s.Takes) * time.Millisecond)
+		return failure
+	})
+	if received != failure {
+		t.Errorf("the caller of the step %s got %v, not its own %v", s.Name, received, failure)
+	}
+}
+
+func playStep(t *testing.T, ctx context.Context, traces startedTraces, s step) error {
 	switch s.Do {
+	case "trace":
+		traces[s.As] = fsl.StartTrace(ctx, s.Name)
+	case "step":
+		runStep(t, traces, s)
+	case "wait":
+		time.Sleep(time.Duration(s.Ms) * time.Millisecond)
+	case "end":
+		traces[s.Trace].End()
 	case "debug":
 		fsl.LogDebug(ctx, string(s.Message), s.Labels, s.Context)
 	case "info":
@@ -235,7 +302,7 @@ func logStep(t *testing.T, ctx context.Context, s step) error {
 	return nil
 }
 
-func startRequest(t *testing.T, ctx context.Context, request step, requests map[string]*openRequest) {
+func startRequest(t *testing.T, ctx context.Context, request step, requests map[string]*openRequest, traces startedTraces) {
 	open := &openRequest{steps: make(chan step), played: make(chan struct{})}
 	requests[request.As] = open
 	headers := http.Header{}
@@ -252,7 +319,7 @@ func startRequest(t *testing.T, ctx context.Context, request step, requests map[
 			for next := range open.steps {
 				switch next.Do {
 				case "request":
-					startRequest(t, ctx, next, requests)
+					startRequest(t, ctx, next, requests, traces)
 					inside = requests[next.As]
 				case "returns":
 					return nil
@@ -269,7 +336,7 @@ func startRequest(t *testing.T, ctx context.Context, request step, requests map[
 					thrown = inside.endedWith
 					return thrown
 				default:
-					if logged := logStep(t, ctx, next); logged != nil {
+					if logged := playStep(t, ctx, traces, next); logged != nil {
 						lastLogged = logged
 					}
 				}
@@ -358,6 +425,7 @@ func sendToReceiver(t *testing.T, next step) {
 
 func play(t *testing.T, steps []step, storage *fakeStorage, savedByAnAnswer map[string]string) {
 	requests := map[string]*openRequest{}
+	traces := startedTraces{}
 	for _, next := range steps {
 		switch {
 		case next.Do == "receive" || next.Do == "preflight":
@@ -366,9 +434,9 @@ func play(t *testing.T, steps []step, storage *fakeStorage, savedByAnAnswer map[
 				maps.Copy(savedByAnAnswer, storage.objects())
 			}
 		case next.Do == "request" && next.In == "":
-			startRequest(t, context.Background(), next, requests)
+			startRequest(t, context.Background(), next, requests, traces)
 		case next.In == "":
-			logStep(t, context.Background(), next)
+			playStep(t, context.Background(), traces, next)
 		default:
 			open := requests[next.In]
 			open.steps <- next
@@ -459,9 +527,44 @@ func compareFiles(expected []expectedFile, written []string, saved map[string]st
 	return nil
 }
 
+func withinItsRange(written, expected any) any {
+	asRange, ok := expected.(map[string]any)
+	atLeast, hasLow := asRange["atLeast"].(float64)
+	under, hasHigh := asRange["under"].(float64)
+	number, isNumber := written.(float64)
+	if ok && len(asRange) == 2 && hasLow && hasHigh && isNumber && number == math.Trunc(number) && number >= atLeast && number < under {
+		return expected
+	}
+	return written
+}
+
+func judgeMeasuredTimes(written map[string]any, expected expectedLine, runs map[string]bool) error {
+	context, _ := written["context"].(map[string]any)
+	timing, _ := context["timing"].(map[string]any)
+	listedContext, _ := expected.Context.(map[string]any)
+	listed, _ := listedContext["timing"].(map[string]any)
+	if timing == nil || listed == nil {
+		return nil
+	}
+	labels := written[labelsKey].(map[string]any)
+	run, _ := labels["run"].(string)
+	if run == "" || runs[run] {
+		return errors.New("every line of a slow run needs a run of its own")
+	}
+	runs[run] = true
+	delete(labels, "run")
+	timing["elapsedMs"] = withinItsRange(timing["elapsedMs"], listed["elapsedMs"])
+	steps, _ := timing["steps"].(map[string]any)
+	listedSteps, _ := listed["steps"].(map[string]any)
+	for name := range steps {
+		steps[name] = withinItsRange(steps[name], listedSteps[name])
+	}
+	return nil
+}
+
 func compare(found serverCase, steps []step, written []string) error {
 	var lines []map[string]any
-	logIDs := map[string]bool{}
+	logIDs, runs := map[string]bool{}, map[string]bool{}
 	for i, raw := range written {
 		if len(raw) >= cloudRunCutsALineAt {
 			return errors.New("a line is longer than Cloud Run takes")
@@ -483,6 +586,11 @@ func compare(found serverCase, steps []step, written []string) error {
 		}
 		logIDs[logID] = true
 		delete(labels, "logId")
+		if i < len(found.Lines) {
+			if err := judgeMeasuredTimes(line, found.Lines[i], runs); err != nil {
+				return err
+			}
+		}
 
 		isRefusal := slices.ContainsFunc(steps, func(s step) bool { return s.Do == "refuses" && string(s.Message) == line["message"] })
 		kind, hasType := labels["errorType"].(string)
@@ -563,7 +671,7 @@ func TestServerCases(t *testing.T) {
 			t.Setenv("K_SERVICE", "")
 			t.Setenv("GCLOUD_PROJECT", "")
 			t.Setenv("GOOGLE_CLOUD_PROJECT", found.Setup.Project)
-			config := fsl.Config{AppID: found.Setup.AppID, MinSeverity: found.Setup.MinSeverity}
+			config := fsl.Config{AppID: found.Setup.AppID, MinSeverity: found.Setup.MinSeverity, Traces: traceLimitsOf(found.Setup.Traces)}
 			var storage *fakeStorage
 			if found.Files != nil {
 				storage = startFakeStorage(t, found.Setup.Saves == "fail")

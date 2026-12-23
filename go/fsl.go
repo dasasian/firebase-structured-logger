@@ -10,7 +10,8 @@
 // full copy of a line that was too long, and the source maps that make a browser's stack
 // readable are in the Cloud Storage bucket named in [Config].
 //
-// This package is not complete: it does not trace slow work.
+// [WithTrace] and [StartTrace] say which step of a slow request was slow, by the limits in
+// [Config].
 package fsl
 
 import (
@@ -51,6 +52,9 @@ type Config struct {
 	Attachments AttachmentConfig
 	// SourceMaps says where source maps are read from, when it is not the default.
 	SourceMaps SourceMapConfig
+	// Traces are the limits of each kind of run, by the name given to [WithTrace] or
+	// [StartTrace]. [InitLogger] takes a copy.
+	Traces map[string]TraceLimits
 }
 
 // AttachmentConfig is where files are saved, and whether a request waits for them.
@@ -156,6 +160,7 @@ func InitLogger(config Config) {
 		notice("Unknown MinSeverity %q, so the floor is WARNING.", config.MinSeverity)
 		config.MinSeverity = ""
 	}
+	config.Traces = copyOfTraceLimits(config.Traces)
 	settings.Store(&config)
 	startProjectLookup()
 	openLocalFile(config.LogLocalDir)

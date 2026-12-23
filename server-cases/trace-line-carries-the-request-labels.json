@@ -1,0 +1,139 @@
+{
+  "promise": "The line of a slow run has the labels and the trace of its own request, and the name of the slow step wins over a label of the request.",
+  "setup": {
+    "appId": "example-app",
+    "project": "example-project",
+    "traces": {
+      "place_order": {
+        "steps": {
+          "charge_card": 50
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": "request",
+      "as": "a",
+      "functionName": "orders",
+      "userId": "u1",
+      "labels": {
+        "storeId": "s1",
+        "step": "start"
+      },
+      "headers": {
+        "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+      }
+    },
+    {
+      "do": "request",
+      "as": "b",
+      "functionName": "refunds",
+      "userId": "u2"
+    },
+    {
+      "do": "trace",
+      "in": "a",
+      "as": "x",
+      "name": "place_order"
+    },
+    {
+      "do": "trace",
+      "in": "b",
+      "as": "y",
+      "name": "place_order"
+    },
+    {
+      "do": "step",
+      "in": "a",
+      "trace": "x",
+      "name": "charge_card",
+      "takes": 100
+    },
+    {
+      "do": "step",
+      "in": "b",
+      "trace": "y",
+      "name": "charge_card",
+      "takes": 100
+    },
+    {
+      "do": "end",
+      "in": "a",
+      "trace": "x"
+    },
+    {
+      "do": "end",
+      "in": "b",
+      "trace": "y"
+    },
+    {
+      "do": "returns",
+      "in": "b"
+    },
+    {
+      "do": "returns",
+      "in": "a"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "place_order slow: charge_card passed 50 ms, still waiting",
+      "labels": {
+        "appId": "example-app",
+        "functionName": "orders",
+        "userId": "u1",
+        "storeId": "s1",
+        "trace": "place_order",
+        "slow": "step",
+        "step": "charge_card"
+      },
+      "context": {
+        "timing": {
+          "elapsedMs": {
+            "atLeast": 100,
+            "under": 2000
+          },
+          "limitMs": 50,
+          "steps": {
+            "charge_card": {
+              "atLeast": 100,
+              "under": 2000
+            }
+          },
+          "waiting": []
+        }
+      },
+      "trace": "projects/example-project/traces/4bf92f3577b34da6a3ce929d0e0e4736"
+    },
+    {
+      "severity": "WARNING",
+      "message": "place_order slow: charge_card passed 50 ms, still waiting",
+      "labels": {
+        "appId": "example-app",
+        "functionName": "refunds",
+        "userId": "u2",
+        "trace": "place_order",
+        "slow": "step",
+        "step": "charge_card"
+      },
+      "context": {
+        "timing": {
+          "elapsedMs": {
+            "atLeast": 100,
+            "under": 2000
+          },
+          "limitMs": 50,
+          "steps": {
+            "charge_card": {
+              "atLeast": 100,
+              "under": 2000
+            }
+          },
+          "waiting": []
+        }
+      }
+    }
+  ]
+}

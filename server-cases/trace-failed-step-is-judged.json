@@ -1,0 +1,72 @@
+{
+  "promise": "A step that fails is timed and judged like any other, and its error reaches the caller.",
+  "setup": {
+    "appId": "example-app",
+    "traces": {
+      "place_order": {
+        "steps": {
+          "charge_card": 50
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": "trace",
+      "as": "t",
+      "name": "place_order"
+    },
+    {
+      "do": "step",
+      "trace": "t",
+      "name": "check_card",
+      "takes": 10,
+      "type": "PaymentError",
+      "message": "Old card"
+    },
+    {
+      "do": "step",
+      "trace": "t",
+      "name": "charge_card",
+      "takes": 100,
+      "type": "PaymentError",
+      "message": "Card declined"
+    },
+    {
+      "do": "end",
+      "trace": "t"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "place_order slow: charge_card passed 50 ms, still waiting",
+      "labels": {
+        "appId": "example-app",
+        "trace": "place_order",
+        "slow": "step",
+        "step": "charge_card"
+      },
+      "context": {
+        "timing": {
+          "elapsedMs": {
+            "atLeast": 100,
+            "under": 2000
+          },
+          "limitMs": 50,
+          "steps": {
+            "check_card": {
+              "atLeast": 10,
+              "under": 2000
+            },
+            "charge_card": {
+              "atLeast": 100,
+              "under": 2000
+            }
+          },
+          "waiting": []
+        }
+      }
+    }
+  ]
+}
