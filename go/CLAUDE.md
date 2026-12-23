@@ -177,12 +177,16 @@ most. The error or the panic of a step goes on unchanged, and its time is judged
 `WithTrace` ends the trace however its function ends. A run started with `StartTrace` is ended by the
 app, with `defer trace.End()`. A step after the end runs and is not timed.
 
-Steps can run in goroutines beside each other, so a `Trace` is safe for that.
+Steps can run in goroutines beside each other, so a `Trace` is safe for that. As on Node, a run keeps
+a step by its name: of two with one name at once, or one inside the other, only the one that ends first
+is timed, from the later start, so a slow one can go unjudged. Such steps need names of their own. Also
+as on Node, a step that started before the end and ends after it is still judged.
 
 `WithTrace` and not `Trace`, Node's name: in Go a type and a function cannot share one, and the type is
 what an app passes on. The limits are `Traces` in `Config`, because a Go server has one call that sets
 it up. They are durations and not numbers of milliseconds; the line has milliseconds, as on Node. A
-limit of zero is no limit.
+limit of zero or less is no limit: it is what a field left out holds. Node reports every run with
+`warnAfterMs: 0`.
 
 ## Receiving what the apps send
 
@@ -272,6 +276,7 @@ type Labels map[string]string
 type Context map[string]any
 type Attachments map[string][]byte
 type Extra interface{ … }   // Labels, Context or Attachments
+type Trace struct{ … }
 type Call struct {
     FunctionName, UserID string
     Labels    Labels
