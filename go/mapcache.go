@@ -15,8 +15,9 @@ const (
 	maxCachedMapBytes = 64 * 1024 * 1024
 	embeddedMapFolder = "sourcemaps/current"
 	releaseMarker     = ".release"
-	mapReadLimit      = 10 * time.Second
 )
+
+var mapReadLimit = 10 * time.Second
 
 type cachedMap struct {
 	key   string

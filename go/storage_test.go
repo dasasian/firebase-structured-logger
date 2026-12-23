@@ -158,14 +158,28 @@ func TestARequestEndsAfterItsFilesAreSaved(t *testing.T) {
 	}
 }
 
-func TestAStorageThatHangsHoldsTheAnswerTenSeconds(t *testing.T) {
+func shortened(t *testing.T, limit *time.Duration) time.Duration {
+	real := *limit
+	*limit = 300 * time.Millisecond
+	t.Cleanup(func() { *limit = real })
+	return *limit
+}
+
+func TestTheWaitForASaveAndForAMapIsTenSeconds(t *testing.T) {
+	if saveWaitLimit != 10*time.Second || mapReadLimit != 10*time.Second {
+		t.Errorf("a save %s, a map %s", saveWaitLimit, mapReadLimit)
+	}
+}
+
+func TestAStorageThatHangsHoldsTheAnswerToTheLimit(t *testing.T) {
 	setUp(t, Config{Bucket: "b"})
+	limit := shortened(t, &saveWaitLimit)
 	startBucket(t, &bucketFake{delay: time.Hour})
 	written, took := receive(t, serve(t, openHandler()), withFile("a.json"))
-	if took < 10*time.Second || took > 12*time.Second {
+	if took < limit || took > limit+2*time.Second {
 		t.Errorf("answered after %s", took)
 	}
-	if len(written.raw) != 1 || !slices.ContainsFunc(written.notices, func(n string) bool { return strings.Contains(n, "not saved in 10s") }) {
+	if len(written.raw) != 1 || !slices.ContainsFunc(written.notices, func(n string) bool { return strings.Contains(n, "not saved in "+limit.String()) }) {
 		t.Errorf("%q %q", written.raw, written.notices)
 	}
 }
@@ -368,10 +382,11 @@ func TestAMapFromStorage(t *testing.T) {
 
 func TestAMapThatAnswersLateDoesNotHoldTheLineForever(t *testing.T) {
 	setUp(t, Config{Bucket: "b"})
+	limit := shortened(t, &mapReadLimit)
 	startBucket(t, &bucketFake{delay: time.Hour})
 	inFolderWithMaps(t, nil)
 	written, took := receive(t, serve(t, openHandler()), `{"message":"m","severity":"ERROR","jsonPayload":{"error":{"stack":"at f (https://x/a.js:1:1)"}}}`)
-	if took > 12*time.Second || len(written.raw) != 1 || !strings.Contains(written.raw[0], "a.js:1:1") {
+	if took < limit || took > limit+2*time.Second || len(written.raw) != 1 || !strings.Contains(written.raw[0], "a.js:1:1") {
 		t.Errorf("%s %q", took, written.raw)
 	}
 }
