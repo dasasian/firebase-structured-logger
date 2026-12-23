@@ -166,8 +166,8 @@ This form was tried against Error Reporting and is grouped. What it needs:
 The line number is not part of the group, so a bug keeps its group when the code around it moves.
 
 **The call stack goes too, as raw addresses, in `error.nativeStack`.** Each line holds the binary's name, the build's
-UUID and the offset in it. With those three, any entry can be read later, by `fsl logs` on a
-Mac that has the build's symbols, or one day by the backend. An entry sent without them can
+UUID and the offset in it. With those three, any entry can be read later, by the
+receiver that has the build's maps or by hand on a Mac that has its symbols. An entry sent without them can
 never be read, so they are in the format from the first release.
 
 A line is `<binary> <UUID> 0x<offset>`, with ` pc` after it for the instruction that was running.
@@ -228,7 +228,7 @@ frames or more, so such a crash arrives with no call stack.
 The record holds a user id, so its folder is left out of backups. With crash reports off, no
 record is written.
 
-A crash has no function name until someone reads it with the build's symbols, so its `stack` names
+A crash has no function name on the phone, so its `stack` names
 the place, the first line of the call stack that is in the app's own binary:
 
 ```
@@ -236,12 +236,45 @@ EXC_BREAKPOINT: crash
     at MyApp+0x45dc (MyApp:1:1)
 ```
 
-Each place that crashes is then a group of its own, and a new crash is never hidden in an old
-group. The offset changes with each build, so the same crash starts a new group in the next
-version. That was chosen over one group for each kind of crash, which puts many bugs in one.
+The receiver that has the build's maps writes the function, the file and the line there instead, so the
+same crash stays in one group from version to version. Without the maps the place stays as it is: each
+place that crashes is a group of its own, and since the offset changes with each build, the same crash
+starts a new group in the next version. That was chosen over one group for each kind of crash, which
+puts many bugs in one.
 
 Crashlytics was considered and left out. It covers crashes and logged errors, sends at the next
 launch, and takes no feedback, warnings, files or traces. An app can use it beside fsl.
+
+## A dSYM becomes a source map
+
+One step in Xcode's build runs `swift/upload-symbols` from the package the app already has. It turns each
+dSYM of the build into a source map, cuts it into pieces and uploads them. The rules for both platforms
+are in the root `CLAUDE.md`, "The build uploads its maps". It is written in Swift, because a Mac that
+builds an iOS app has Swift and may have no Node, and it reads the dSYM with `dwarfdump`, which comes with
+Xcode. A build with no dSYM, such as a debug build, does nothing.
+
+**The column is the offset, and the line is the level of inlining.** Swift copies small functions into
+their callers, so one address is often in several functions. Line 1 of the map holds the innermost,
+line 2 the function it was copied into, and so on. So a reader looks one offset up in each line until
+there is nothing, and has what `atos -i` gives.
+
+**Piece `n` holds the offsets from `n` times 262,144**, as `sourcemaps/<UUID>/<n>.map`. A position that
+goes on from the piece before is written again at its start, so a piece is read alone.
+
+Names are written as Swift code shows them, not as the compiler stores them. A place with no line, which
+the compiler made up, has the source `<compiler-generated>`. A path is relative to the project's
+folder, and of a file outside it only the name is kept, so no name of a person's home folder is in the
+bucket or the log.
+
+**The bucket is `FIREBASE_STORAGE_BUCKET`, or the `STORAGE_BUCKET` of the app's
+`GoogleService-Info.plist`**, a file with a fixed format. With neither, the build says which to set.
+
+**`gcloud` does the upload**, with the person's login, a key file or a CI's sign-in without a key. It is
+the tool `fsl logs` uses, and a sign-in and an upload written in Swift would be a second copy of what
+Google keeps right.
+
+**The dSYM is still kept**, as Xcode does with each archive. A map can be made from it again, and the
+frames of Apple's own frameworks are in neither: those lines stay addresses.
 
 ## Entries wait on disk
 

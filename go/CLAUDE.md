@@ -233,13 +233,14 @@ whole entry again. `AnswerBeforeSaved` turns the wait off, for a server whose CP
 or an answer that must never wait: the app decides. A log call outside `WithLogging` has nothing that
 could wait.
 
-## A browser's stack is made readable
+## A stack is made readable
 
 As on Node: the frames of the stack are looked up in the maps of the entry's `releaseId`, first in
 `sourcemaps/current/` under the working directory, with its `.release`, and then in the bucket, with the
 same order, fallback, cache limit and warnings. A container needs that folder copied into it, or the
-bucket. A stack from iOS names no `.js` file and is left as it
-is. So is any stack when a map is missing or cannot be read.
+bucket. So is an iOS call stack, `error.nativeStack`, with the pieces of
+its builds: the root `CLAUDE.md`, "What a receiver does with an entry". A stack is left as it is when
+a map is missing or cannot be read.
 
 The library has open faults: some maps make it panic, and some positions give the line of another. So a
 panic there leaves the stack as it came, and a test looks up the same positions in the same maps with

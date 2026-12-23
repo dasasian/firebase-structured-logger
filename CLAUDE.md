@@ -386,12 +386,64 @@ search finds it with the app, the release and the screen that sent it. The value
 long, and the full copy has them. There is no warning on the server: a sender of rubbish would fill the
 log with it.
 
+**It makes an iOS call stack readable, and keeps the addresses.** `error.nativeStack` stays as it came, and
+`error.readableStack` beside it has the same lines with function, file and line, one for each level of
+inlining. A line with no map stays an address. In a crash's `error.stack`, the place becomes the first
+readable line of the app's own code, which is what groups it. A line that is no `pc` is looked up one byte
+earlier. The pieces are read at the same time, and one that is missing or damaged costs its own lines.
+
 **It lets a browser send any header.** The answer to `OPTIONS` allows the headers the browser asks for, with
 `Vary: Access-Control-Request-Headers`, as the `cors` package and with it every Firebase callable does. A fixed
 list blocked `X-Firebase-AppCheck`, and the next app has a header of its own. `*` is not enough: by the
 standard it leaves out `Authorization`. It opens nothing, because `authorize` decides and fsl never allows
 cookies from another origin. `OPTIONS` carries no token, so a check that an app puts in front of the
 handler must let it through.
+
+## The build uploads its maps
+
+A browser's stack and an iPhone's have one problem: the build holds positions, and a second file says
+which code they are. On the web that file is the source map, on iOS the dSYM. So there is one design:
+**the build that makes the file uploads it as a source map to the app's bucket, and the receiver
+reads it when an entry arrives.** Left to a separate command, the part that is forgotten is the upload, and
+nothing says so until a stack is unreadable.
+
+| | Web | iOS |
+|---|---|---|
+| The app adds | a Vite plugin, `/vite` | one build step in Xcode |
+| Folder in the bucket | `sourcemaps/<releaseId>/` | `sourcemaps/<build UUID>/` |
+| File in it | one for each bundle | one for each 256 KB of code |
+| Uploaded with | `@google-cloud/storage`, as `fsl upload-sourcemaps` does | `gcloud storage` |
+
+An example: a crash on iOS sends `MyApp <UUID> 0x45dc`. The receiver reads piece 0 of that UUID and
+writes `applyDiscount (Checkout.swift:42)`.
+
+**On the web, one release id.** The plugin takes the git commit, or the `VITE_RELEASE_ID` that is
+given, and sets it for the app and for the upload, so the two cannot differ. A build with changes that
+are not committed gets the commit and the time of the build. It makes maps that the public files do not
+point to, uploads them, puts the copy in the backend and removes them from the output, with the code of
+`fsl upload-sourcemaps`, which stays for every other build tool. The maps are removed also when the
+upload fails. Vite is an optional peer that only `/vite` loads.
+
+**On iOS, the UUID that Apple puts in each build.** An entry has carried it since the first release, so
+an app that is already installed gets readable stacks when its build's maps are uploaded and the
+receiver is new enough. The converter is in `swift/CLAUDE.md`, "A dSYM becomes a source map".
+
+**A build that cannot upload says so.** On a person's machine that is a warning, and the build goes on:
+most builds there are not released. Where `CI` is set, the build stops, or a release goes out whose
+stacks nobody can read. A CI job that builds only to check, as for a pull request, sets
+`FSL_UPLOAD_MAPS=off`; so the job that forgets is the one that is told.
+
+**The sign-in is Google's, and fsl adds no account and no token.** The rule for a key file is the one of
+the other tools: named in `GOOGLE_APPLICATION_CREDENTIALS`, it is used and nothing else is. The maps are
+not sent through the log receiver, which has access to the bucket already: it would then take files from
+outside, behind one more secret.
+
+**Why source maps for iOS.** The standard (ECMA-426) allows a map of compiled code, where the column is
+the position in the program, and WebAssembly tools write them. Node and Go read them with the libraries
+that are here. Sentry's SymCache and LLVM's GSYM need less memory, but no library reads either in both
+languages, and SymCache's reader takes its newest version only. A map in pieces is small enough: a crash
+of an app with 15 MB of code that needs 10 pieces took 42 MB in Node, and the whole map 190 MB. Each map
+carries `x_fsl: 1`, the version of this layout, so a later one can differ.
 
 ## Shared SDKs — one copy in the user's tree
 
