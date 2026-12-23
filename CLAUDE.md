@@ -291,6 +291,42 @@ that later moment instead, a Checkout error's summary said `route: /home`.
 The backend logger has none of this. It writes to its process's own output, and there is no
 send that can fail.
 
+## What a receiver does with an entry
+
+The receiver is the server's half: `createHttpLogHandler`, `createClientLogFunction`, and Go's
+`NewHTTPLogHandler`. An entry comes from an app that can be old, changed by its developer, or not ours at
+all, so every receiver follows the same rules.
+
+**It reads the request itself.** A request whose body nobody has parsed is read by the handler, up to 10 MB,
+as JSON whatever its `Content-Type`. A body that a framework has parsed is used as it is. So a server that
+only receives logs needs no framework. Left to the app, it went wrong in two ways that look like nothing:
+`express.json()` skips a `fetch` with no `Content-Type`, and refuses more than 100 KB, a small screenshot.
+`authorize` is asked before the body is read, so a stranger cannot fill the memory.
+
+**An app can add anything, and replace nothing.** A field that fsl does not know is written to the line as it
+came. A name that fsl or Google gives a meaning cannot come from an entry's `jsonPayload`: `severity`,
+`message`, `time`, `timestamp`, `timestampSeconds`, `timestampNanos`, `httpRequest`, `serviceContext`,
+`stack_trace`, `@type`, `eventTime`, `ignoredFields`, and all that begins with `logging.googleapis.com/`. It
+was possible: an entry marked `WARNING` was written as `EMERGENCY`, with another message.
+
+**A damaged part costs that part and not the entry.** A step that is no object, labels or an error that are
+none, a stack that is no text: each is left out and the rest is written. An error there would make the
+client send the same entry again for seven days. Only an entry with no text as its message, or an unknown
+severity, is refused.
+
+**What was left out is on the entry.** The label `ignoredFields` names it, `severity,breadcrumbs`, so a
+search finds it with the app, the release and the screen that sent it. The values are in the body, under
+`ignoredFields`, because they can be worth something to the developer. They go first when a line is too
+long, and the full copy has them. There is no warning on the server: a sender of rubbish would fill the
+log with it.
+
+**It lets a browser send any header.** The answer to `OPTIONS` allows the headers the browser asks for, with
+`Vary: Access-Control-Request-Headers`, as the `cors` package and with it every Firebase callable does. A fixed
+list blocked `X-Firebase-AppCheck`, and the next app has a header of its own. `*` is not enough: by the
+standard it leaves out `Authorization`. It opens nothing, because `authorize` decides and fsl never allows
+cookies from another origin. `OPTIONS` carries no token, so a check that an app puts in front of the
+handler must let it through.
+
 ## Shared SDKs — one copy in the user's tree
 
 `@google-cloud/storage` is a real dependency, and users almost always have a second

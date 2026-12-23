@@ -161,8 +161,8 @@ without holding up the start.
 ## Receiving what the apps send
 
 `NewHTTPLogHandler` is Node's `createHttpLogHandler`: an `http.Handler` that takes one entry as JSON,
-writes its line and answers 204. What it accepts, refuses and writes is Node's, and an entry gives the
-same line on both.
+writes its line and answers 204. The rules are in the root `CLAUDE.md`, "What a receiver does with an entry",
+and an entry gives the same line on both.
 
 **It takes fsl's plain entry, and not the form a Firebase callable sends.** An app that calls a function
 by its name reaches Firebase's own address and never a Go server, so taking that form would help
@@ -176,8 +176,7 @@ is a gate and not an identity: `userId` is what the app says, as on Node. An `au
 is a no.
 
 The body is read up to `MaxBodyBytes`, 10 MB by default, which is what the clients' limit on
-attachments is made for. One over it is a 413, and one that is not JSON a 400. Node leaves
-both to the parser in front of it, and Go has none there.
+attachments is made for. One over it is a 413, and one that is not JSON a 400.
 
 An entry's line has the labels the app sent, and none of a `WithLogging` around the handler: they belong
 to the server's request, and the entry to a moment on somebody's phone. The trace is that of the
@@ -209,7 +208,8 @@ could wait.
 
 As on Node: the frames of the stack are looked up in the maps of the entry's `releaseId`, first in
 `sourcemaps/current/` under the working directory, with its `.release`, and then in the bucket, with the
-same order, fallback, cache limit and warnings. A stack from iOS names no `.js` file and is left as it
+same order, fallback, cache limit and warnings. A container needs that folder copied into it, or the
+bucket. A stack from iOS names no `.js` file and is left as it
 is. So is any stack when a map is missing or cannot be read.
 
 The library has open faults: some maps make it panic, and some positions give the line of another. So a
