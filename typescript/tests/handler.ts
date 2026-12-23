@@ -88,13 +88,17 @@ async function testErrorPayloadStructure() {
   console.log(JSON.stringify(entry, null, 2))
 }
 
+function requestWithNoMessage() {
+  return makeRequest({ severity: 'ERROR', labels: { appId: 'acme' } } as LogPayload)
+}
+
 async function testInvalidPayloadRejected() {
   console.log('\nTest: invalid payload throws HttpsError')
   clearLog(LOG_DIR)
 
   let threw = false
   try {
-    await handler(makeRequest({ message: '', severity: 'ERROR', labels: { appId: 'acme' } }))
+    await handler(requestWithNoMessage())
   } catch (e: any) {
     threw = true
     assert('throws HttpsError for missing message', e?.code === 'invalid-argument' || e?.httpErrorCode?.status === 400)
@@ -109,7 +113,7 @@ async function testBothFactoriesTakeNoArgument() {
   await createClientLogHandler()(makeRequest({ message: 'written with no config', severity: 'INFO', labels: { appId: 'acme' } }))
   assert('the handler built with no argument writes the entry', readLastEntry(LOG_DIR)?.message === 'written with no config')
 
-  const invalid = makeRequest({ message: '', severity: 'ERROR', labels: { appId: 'acme' } })
+  const invalid = requestWithNoMessage()
   let fromCallable: unknown
   try {
     await createClientLogFunction().run(invalid as never)
@@ -124,7 +128,7 @@ async function testCallableConvertsClientLogErrorToHttpsError() {
   clearLog(LOG_DIR)
 
   const callable = createClientLogFunction({})
-  const invalid = makeRequest({ message: '', severity: 'ERROR', labels: { appId: 'acme' } })
+  const invalid = requestWithNoMessage()
 
   let fromCallable: unknown
   try {
