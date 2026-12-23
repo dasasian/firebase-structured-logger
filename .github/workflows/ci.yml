@@ -43,3 +43,24 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: swift/test.sh 'platform=iOS Simulator,name=iPhone 17,OS=27.2'
+
+  go:
+    # The Go module in `go/`. It needs no Node and no cloud, and shares nothing with `build`.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: go
+    strategy:
+      matrix:
+        # The lowest version `go.mod` allows, and the newest. Both have support on Cloud Run.
+        go-version: ['1.26', '1.27']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go-version }}
+          cache: false
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -race ./...
