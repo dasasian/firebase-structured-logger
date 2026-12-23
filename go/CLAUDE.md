@@ -283,3 +283,9 @@ when an app needs one.
 `go test ./...` needs no cloud. It plays the server cases (`server-cases/`), the same files the Node
 logger passes, through the public API and reads what was written. The receiver has cases there too: an
 entry that arrives, the answer, the lines and the files. Storage is a small server in the test.
+
+What that cannot show is shown on Google Cloud: the sign-in to Storage, a file saved before the answer, the
+trace beside Cloud Run's own request log, the group in Error Reporting. A small Go server in `go/smoke/` is
+deployed to the smoke project beside the Node one, and `npm run smoke` runs one list of checks against both,
+a stack read with a map from Storage among them. One list, so a difference between the two languages fails.
+It is a module of its own, so an app that uses fsl never downloads it.

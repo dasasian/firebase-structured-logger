@@ -327,8 +327,13 @@ was possible: an entry marked `WARNING` was written as `EMERGENCY`, with another
 **A damaged part costs that part and not the entry.** A step that is no object, labels or an error that are
 none, a stack or a label that is no text (a number or a boolean is written as text), a part nested more than
 1000 deep, which cannot be written at all: each is left out and the rest is written. An error there would make the
-client send the same entry again for seven days. Only an entry with no text as its message, or an unknown
-severity, is refused.
+client send the same entry again for seven days. Only an entry whose message is missing or no text, or whose
+severity is unknown, is refused.
+
+**An empty message is no reason to refuse.** `throw new TypeError()` has one, and refused it was sent for seven
+days and lost. The line's message is then the name of the error, `TypeError`; with no error, the label
+`errorType`; with neither, `(no message)`. The receiver does it and not the client, because old versions of an
+app go on sending.
 
 **What was left out is on the entry.** The label `ignoredFields` names it, `breadcrumbs,severity`, so a
 search finds it with the app, the release and the screen that sent it. The values are in the body, under
