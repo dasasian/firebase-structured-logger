@@ -142,7 +142,7 @@ function testExamplesImportRealSymbols() {
 async function testClientExamplesAreAcceptedByTheReceiver() {
   console.log('\nTest: every logFunction example, run as written, is accepted by createHttpLogHandler')
   const blocks = codeBlocks(capabilities).filter((block) => block.lang === 'ts')
-  const examples = blocks.flatMap((block) => [...block.code.matchAll(/logFunction: (httpsLogFunction\((?:.*\{\n[\s\S]*?\n {2}\}\)|.*\))),\n/g)].map((m) => m[1]))
+  const examples = blocks.flatMap((block) => [...block.code.matchAll(/logFunction: (httpsLogFunction\((?:.*\{\n[\s\S]*?\n {2}\}\)|.*\))|async \(entry\) => \{\n[\s\S]*?\n {2}\}),\n/g)].map((m) => m[1]))
   const written = blocks.flatMap((block) => [...block.code.matchAll(/logFunction: (?!capture\.logFunction)/g)])
   assert('every logFunction example is one that runs here', examples.length === written.length, `${examples.length} of ${written.length}`)
   assert('there are examples to run', examples.length >= 5, String(examples.length))
@@ -161,8 +161,9 @@ async function testClientExamplesAreAcceptedByTheReceiver() {
   const getToken = async () => ({ token: 'app-check' })
   try {
     for (const [i, example] of examples.entries()) {
-      const logFunction = new Function('httpsLogFunction', 'auth', 'getToken', 'appCheck', `return ${example}`)(
+      const logFunction = new Function('httpsLogFunction', 'EntryRefused', 'auth', 'getToken', 'appCheck', `return ${example}`)(
         client.httpsLogFunction,
+        client.EntryRefused,
         auth,
         getToken,
         {},

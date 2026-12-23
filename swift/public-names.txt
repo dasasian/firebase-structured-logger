@@ -12,6 +12,13 @@ FirebaseStructuredLogger: Consent.granted (swift.enum.case)
 FirebaseStructuredLogger: Consent.notGranted (swift.enum.case)
 FirebaseStructuredLogger: Consent.pending (swift.enum.case)
 FirebaseStructuredLogger: FSL (swift.enum)
+FirebaseStructuredLogger: FSL.EntryRefused (swift.struct)
+FirebaseStructuredLogger: FSL.EntryRefused conforms to Swift.Error
+FirebaseStructuredLogger: FSL.EntryRefused conforms to Swift.Sendable
+FirebaseStructuredLogger: FSL.EntryRefused conforms to Swift.SendableMetatype
+FirebaseStructuredLogger: FSL.EntryRefused.answer (swift.property)
+FirebaseStructuredLogger: FSL.EntryRefused.init(_:tooLarge:) (swift.init)
+FirebaseStructuredLogger: FSL.EntryRefused.tooLarge (swift.property)
 FirebaseStructuredLogger: FSL.LabelKey (swift.struct)
 FirebaseStructuredLogger: FSL.LabelKey conforms to Swift.Equatable
 FirebaseStructuredLogger: FSL.LabelKey conforms to Swift.ExpressibleByExtendedGraphemeClusterLiteral

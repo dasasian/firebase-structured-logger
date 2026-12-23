@@ -81,7 +81,7 @@ who has not thought about it cannot compile. The app can change it at any time, 
 |---|---|---|---|
 | `.pending`, not asked yet | kept on the phone | wait on the phone, within the limits of the waiting entries | sent, without the trail |
 | `.granted` | recorded | sent, with those that waited | sent, with the trail |
-| `.notGranted` | not recorded, and emptied | not sent; those that waited are deleted, and so are the crash records | sent, without the trail |
+| `.notGranted` | not recorded, and emptied | not sent; those that waited are deleted, and so are the crash records and the counts of dropped entries | sent, without the trail |
 
 Feedback is sent in every case, because the person wrote it and pressed Send. The trail is not
 part of what they wrote, so it goes only with consent. The screen it came from goes in every case:
@@ -351,7 +351,11 @@ on the web (#118). One that does not fit is left out and named in `attachmentsFa
 is sent.
 
 The waits after a failure, `FSL.EntryRefused`, the second send without files and the report of what was
-dropped are the web's too.
+dropped are the web's too. A callable's refusal is the `NSError` domain `com.firebase.functions` with the
+code of `invalidArgument`, read with no Firebase. Its 413 cannot be told from a 500: both are `internal`.
+The counts are a file beside the waiting entries. The report goes only while consent is `.granted`; under
+`.pending` the counts are kept, and a no deletes them and counts nothing. An entry dropped while its first
+send is still queued is counted only if that send fails.
 
 They go after `configure`, when the connection comes back, on the minute timer while the app is
 in front, and when it goes to the background, inside a background task so that iOS lets the send
@@ -500,6 +504,7 @@ FSL.configure(appId: String, releaseId: String, consent: Consent,
 FSL.httpsLogFunction(_ url: URL, token: (@Sendable () async throws -> String?)? = nil,
                      headers: (@Sendable () async throws -> [String: String])? = nil)
     -> @Sendable (LogPayload) async throws -> Void
+struct FSL.EntryRefused: Error, Sendable              // init(_ answer: String, tooLarge: Bool = false)
 FSL.setConsent(_: Consent)
 FSL.setUser(_: String, labels: Labels = [:])
 FSL.clearUser()

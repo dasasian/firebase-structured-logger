@@ -11,7 +11,9 @@ Each section below has the same four headings: Gives, Fits when, Add, Mistakes. 
 - Errors React or Vue catch, which never reach `window`: `onCaughtError: handleReactError` on `createRoot` and `app.config.errorHandler = handleVueError`, each logged once as an `ERROR`.
 - Labels on every entry: `appId`, `releaseId`, `screen`, `platform`, `browser`, `errorType`, `userId` (after `setUser`), the last 50 breadcrumbs.
 - Rate limits: 50-log burst per tab, 3 full copies of a repeated error, then a counted summary.
-- An entry that could not be sent (offline, a closed tab, a `logFunction` that rejects) waits in the browser and is sent later, in this visit or the next, with its own time, labels and breadcrumbs, marked `labels.sentLate="true"`. At most 50 entries, 1 MB, 7 days. `labels.clientEntryId` is the same on every attempt.
+- An entry that could not be sent (offline, a closed tab, a `logFunction` that rejects) waits in the browser and is sent later, in this visit or the next, with its own time, labels and breadcrumbs, marked `labels.sentLate="true"`. At most 50 entries, 1 MB, 7 days. `labels.clientEntryId` is the same on every attempt. After each failure it waits longer: 1, 2, 4, 8, 16, 32 minutes, then an hour; a start of the app or a connection that is back ends the wait.
+- An entry the server will never take is dropped at once: `httpsLogFunction` knows it by the answer 400, a Firebase callable by `functions/invalid-argument`, and a `logFunction` of the app's own says it by throwing `EntryRefused`. An entry that is too large (413) goes once more without its attachments, named in `labels.attachmentsFailed`. A callable's 413 is seen only when the browser can read the answer; an answer with no CORS headers looks like being offline (`functions/internal`), so that entry is sent again until it is 7 days old.
+- One `WARNING`, `fsl dropped 3 entries`, after the next send that succeeds, with `jsonPayload.droppedEntries` (`refused`, `expired`, `noRoom`) and `jsonPayload.lastAnswer`.
 
 ### Fits when
 - The app imports from `firebase/functions` or has a `fetch` to its own backend, and has no `initLogger(` call.
@@ -39,7 +41,23 @@ createRoot(document.getElementById('root')!, { onCaughtError: handleReactError }
 
 app.config.errorHandler = handleVueError
 ```
-`httpsLogFunction(url)` is the ready `logFunction` for a receiver at an address: a Go server with `NewHTTPLogHandler`, or a Node server with `createHttpLogHandler`. It throws when the answer is no success, so the entry is kept. With a Firebase function, pass `logFunction: httpsCallable(getFunctions(), 'logFrontendEvent')` instead.
+`httpsLogFunction(url)` is the ready `logFunction` for a receiver at an address: a Go server with `NewHTTPLogHandler`, or a Node server with `createHttpLogHandler`. It throws when the answer is no success, so the entry is kept, and for 400 and 413 it throws `EntryRefused`. With a Firebase function, pass `logFunction: httpsCallable(getFunctions(), 'logFrontendEvent')` instead.
+
+A `logFunction` of the app's own fails by rejecting. It throws `EntryRefused` for an answer that no later send can change, with a status or short code as the answer:
+```ts
+import { initLogger, EntryRefused } from '@dasasian/firebase-structured-logger/client'
+
+initLogger({
+  appId: 'my-app',
+  releaseId: import.meta.env.VITE_RELEASE_ID ?? 'dev',
+  logFunction: async (entry) => {
+    const response = await fetch('/fsl-client-logs', { method: 'POST', body: JSON.stringify(entry) })
+    if (response.status === 422) throw new EntryRefused('422')
+    if (response.status === 413) throw new EntryRefused('413', { tooLarge: true })
+    if (!response.ok) throw new Error(`log not accepted: ${response.status}`)
+  },
+})
+```
 
 The receiving end is `createClientLogFunction` or `createHttpLogHandler` from `@dasasian/firebase-structured-logger/functions`.
 
@@ -57,6 +75,8 @@ The receiving end is `createClientLogFunction` or `createHttpLogHandler` from `@
 - `summaryMaxAgeDays:` in `rateLimitOptions` → deprecated, removed in 2.0 → remove the option; a waiting entry is deleted after 7 days.
 - `maxPendingSummaries:` in `rateLimitOptions` → deprecated, removed in 2.0 → remove the option; 50 entries and 1 MB wait at most.
 - A `logFunction` that resolves when the server refused the entry, such as a `fetch` with no check of `response.ok` → the entry counts as sent and is not tried again → throw when the response is not ok.
+- `throw new EntryRefused(` for a 401, a 403, a 404, a 5xx or a network error → the entry is dropped at once and lost, though a new sign-in, a deploy or a connection would have delivered it → throw any other error; `EntryRefused` is only for an entry the server will never take.
+- `throw new EntryRefused(error.message)` or a response body as the answer → it is written to the logs and can hold personal data or an address → give the status or a short code.
 - `triggerTestLog(` → deprecated, removed in 2.0 → `sendTestLog`.
 - No call to `sendTestLog` ever made → nothing proves the round trip → wire `sendTestLog()` to a dev-only button and look for `labels.errorType="fsl-verify"`.
 

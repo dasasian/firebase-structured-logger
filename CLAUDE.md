@@ -289,17 +289,25 @@ cannot hold up the rest.
 **An entry that failed waits longer each time**: 1, 2, 4, 8, 16 and 32 minutes, and then an hour. A server
 that is in trouble is not asked by every open app each minute, and feedback with 7 MB of files is not
 uploaded sixty times an hour. The wait belongs to the entry and is saved with it, so one bad entry slows no
-other. A start of the app and a connection that is back end every wait, because something may have changed.
+other. A start of the app and a connection that is back end every wait, because something may have changed; the
+count of failures stays, so the next wait is the next in the row. A wait that is longer than its own length
+from now means that the device's clock was set back, and the entry is due. A timer can tick a moment early,
+so an entry with less than a second left is due.
 
 **A refused entry is dropped at once.** Offline, a server that is down and a sign-in that has expired can
 pass, and an entry the server will never take cannot. `httpsLogFunction` knows it by the answer 400, and a
 callable by its `invalid-argument`. An app's own `logFunction` says it by throwing `EntryRefused`, since only
 the app knows what its server's answers mean. 401, 403, 404 and every 5xx are no refusal: a new token, a
-deploy or a corrected address can cure them, and the entry goes on waiting.
+deploy or a corrected address can cure them, and the entry goes on waiting. A refusal does not end a pass:
+the server answered, and the entry is gone. `EntryRefused` is known by its name and not by `instanceof`,
+because a bundle can hold two copies of the package.
 
 **One that is too large goes once more without its files.** The files are what makes an entry large, and a
 person's words must not be lost with them. The answer is 413, or `EntryRefused` with `tooLarge`. The files are
-then named in `attachmentsFailed`, and only a second refusal drops the entry.
+then named in `attachmentsFailed`, and only a second refusal drops the entry. A callable's 413 is
+`functions/unknown` with a message that ends in `[413]`, and only when the browser can read the answer: one
+with no CORS headers is `functions/internal`, the same as being offline, and on iOS every 413 is `internal`.
+That entry waits until it is 7 days old. fsl's own limit on attachments is what keeps it from being sent.
 
 **What was dropped is reported in one entry.** An entry can be refused, pass its 7 days, or be the oldest when
 the room is full, and nobody would know. So the client counts them by reason, with the last answer of the
@@ -308,6 +316,14 @@ counts and that answer in its body. It says nothing of what the entries held: th
 counts are saved until the report is sent. A report that is refused is dropped and not counted, or it would
 report itself for ever. With a wrong address nothing arrives, the report neither, so the first drop is also one
 warning in the console.
+
+**The report's fields** are `jsonPayload.droppedEntries`, with `refused`, `expired` and `noRoom`, and
+`jsonPayload.lastAnswer`, the last answer that a dropped entry itself got: a status, a code or the name of an
+error, never a message, and at most 100 characters. It carries the labels of the moment and no trail, is no
+waiting entry, and goes again after the next success when it fails. A floor above `WARNING` keeps no counts.
+An entry is counted by the tab that takes it out of the list, so once; one that was dropped while it was
+being sent is counted only if that send failed. One tab sends the report at a time; one that never finished
+is taken over after 5 minutes. A repeat summary that is dropped counts as one entry.
 
 The `online` event is there because the minute after a reconnect is when a person closes the
 tab. It is a hint that a send can work now and no proof, so it starts the same pass as the timer:

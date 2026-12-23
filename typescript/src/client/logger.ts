@@ -75,6 +75,11 @@ export interface InitLoggerConfig<
 > {
   appId: string
   releaseId: string
+  /**
+   * Sends one entry. The send failed when it rejects, and the entry is then tried again after 1,
+   * 2, 4, 8, 16 and 32 minutes and then each hour, for 7 days; at once after a start of the app
+   * and when the connection is back. Reject with `EntryRefused` to drop it instead.
+   */
   logFunction: LogCallable
   minSeverity?: LogSeverity
   rateLimitOptions?: RateLimitConfig

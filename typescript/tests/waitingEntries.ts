@@ -248,8 +248,7 @@ async function testAnEntryPastSevenDaysIsDeletedNotSent() {
   const second = sender()
   await visit(second.logFunction)
   await wait()
-  const entriesSent = second.attempts.filter((p) => !p.message.startsWith('fsl dropped'))
-  assert('only the 6-day entry is sent', entriesSent.map((p) => p.message).join() === 'recent', second.attempts.map((p) => p.message).join())
+  assert('only the 6-day entry is sent, then the count of the other', second.attempts.map((p) => p.message).join() === 'recent,fsl dropped 1 entry', second.attempts.map((p) => p.message).join())
   assert('nothing is left', waiting().length === 0, listText())
   assert('no file is left', (await fileKeys()).length === 0)
 }

@@ -19,7 +19,11 @@ import { assert, reportResults } from './testHelpers.js'
 
 const TOO_LARGE_PAGE = '<html><title>413 Request Entity Too Large</title><body>Error: Request Entity Too Large</body></html>'
 
-const wait = () => new Promise((resolve) => setTimeout(resolve, 100))
+async function until(isDone: () => boolean) {
+  const giveUpAt = Date.now() + 10_000
+  while (!isDone() && Date.now() < giveUpAt) await new Promise((resolve) => setTimeout(resolve, 10))
+  await new Promise((resolve) => setTimeout(resolve, 100))
+}
 
 type Answer = 'bad entry' | 'bad request page' | 'too large' | 'cut connection'
 
@@ -49,25 +53,32 @@ async function main() {
   )
 
   const thrown: { code?: string; message?: string }[] = []
+  let finished = 0
   const logFunction = async (payload: LogPayload) => {
     try {
       await callable(payload)
     } catch (error) {
       thrown.push(error as { code?: string; message?: string })
       throw error
+    } finally {
+      finished++
     }
   }
-  console.error = () => {}
+  const printError = console.error
+  console.error = (...args: unknown[]) => {
+    if (!String(args[0]).startsWith('[fsl]')) printError(...args)
+  }
   console.warn = () => {}
 
-  async function sendOneWithAFile(as: Answer) {
+  async function sendOneWithAFile(as: Answer, sends: number) {
     resetSession()
     answer = as
     posted.length = 0
     thrown.length = 0
+    finished = 0
     initLogger({ appId: 'test', releaseId: 'r1', logFunction })
     sendFeedback('look', { attachments: { state: 'some text' } })
-    await wait()
+    await until(() => finished >= sends)
     return JSON.parse(localStorage.getItem('fsl_waiting_entries') ?? '[]') as unknown[]
   }
 
@@ -79,7 +90,7 @@ async function main() {
   ]
   for (const [as, code, message, sends, waiting] of expected) {
     console.log(`\nTest: the server answers: ${as}`)
-    const left = await sendOneWithAFile(as)
+    const left = await sendOneWithAFile(as, sends)
     assert(`code ${code}`, thrown[0]?.code === code, thrown[0]?.code)
     assert(`message "${message}"`, thrown[0]?.message === message, thrown[0]?.message)
     assert(`${sends} send(s), ${waiting} waiting`, posted.length === sends && left.length === waiting, `${posted.length} sends, ${left.length} waiting`)
