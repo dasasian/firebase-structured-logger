@@ -33,6 +33,9 @@ func currentTraceback() string {
 
 func captureStack(message string, panicking bool) *stackTrace {
 	goroutine, rest, _ := strings.Cut(strings.TrimRight(currentTraceback(), "\n"), "\n")
+	if state := strings.Index(goroutine, "]"); state >= 0 {
+		goroutine = goroutine[:state+1] + ":"
+	}
 	frames := framesOf(rest)
 	for len(frames) > 0 && isOwnFrame(frames[0]) {
 		frames = frames[1:]

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"runtime/pprof"
 	"strings"
 	"testing"
 )
@@ -121,5 +122,22 @@ func TestAShortenedStackKeepsItsGoroutineLineAndFirstFrames(t *testing.T) {
 	parts := strings.Split(short, "\n")
 	if len(parts) != 9 || parts[1] != huge.goroutine || parts[8] != stackTruncationMarker || len(parts[2]) > maxLabelBytes {
 		t.Errorf("shortened to %d lines", len(parts))
+	}
+}
+
+func TestTheGoroutineLineCarriesNoProfilerLabels(t *testing.T) {
+	setUp(t, Config{AppID: "shop"})
+	t.Setenv("GODEBUG", "tracebacklabels=1")
+	var traceback string
+	var found line
+	pprof.Do(context.Background(), pprof.Labels("user", "someone"), func(context.Context) {
+		traceback = currentTraceback()
+		found = oneLine(t, logsDirectly)
+	})
+	if !strings.Contains(traceback, "someone") {
+		t.Skip("this Go writes no labels in a traceback")
+	}
+	if header := strings.Split(found.StackTrace, "\n")[1]; !regexp.MustCompile(`^goroutine \d+ \[running\]:$`).MatchString(header) {
+		t.Errorf("the goroutine line is %q", header)
 	}
 }
