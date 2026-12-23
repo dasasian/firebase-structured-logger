@@ -78,11 +78,11 @@ async function testStepLimitReportsAtStepEnd() {
 async function testTraceLimitReportsAtTraceEnd() {
   console.log('\nTest: the trace\'s own limit is reported, slow: "trace", when the trace ends')
   clearLog(LOG_DIR)
-  configureTraces({ overall_trace: { warnAfterMs: 10 } })
+  configureTraces({ overall_trace: { warnAfterMs: 300 } })
 
   await trace('overall_trace', async (t) => {
     await t.step('a', () => sleep(5))
-    await t.step('b', () => sleep(20))
+    await t.step('b', () => sleep(350))
   })
 
   const entry = readLastEntry(LOG_DIR)
