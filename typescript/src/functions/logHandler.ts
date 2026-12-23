@@ -1,7 +1,7 @@
 import type * as FirebaseHttps from 'firebase-functions/v2/https'
 import type { LogPayload, ErrorPayload } from '../shared/types'
 import { warnDeprecated } from '../shared/deprecate'
-import { writeLog } from './logger'
+import { writeLog, runCollectingSaves, waitForSaves } from './logger'
 import { readReceivedEntry } from './receivedEntry'
 import { configureSourceMapBucket, getSourceMap } from './sourceMapCache'
 import {
@@ -184,6 +184,10 @@ async function symbolicateError(
  * Cloud Logging gives a meaning, such as `severity`, `stack_trace` or any
  * `logging.googleapis.com/*`, never reaches the line. The label `ignoredFields` names what was
  * left out, and `jsonPayload.ignoredFields` keeps the values.
+ *
+ * It returns once the entry's files are saved, or after 10 seconds, unless
+ * `configureAttachments({ answerBeforeSaved: true })`. A save that fails is a warning, and the
+ * entry counts as received.
  * With no argument, every option takes its default.
  *
  * @example
@@ -199,6 +203,7 @@ export function createClientLogHandler(config: ClientLogHandlerConfig = {}) {
     const { message, severity, labels, jsonPayload } = entry
 
     const isEmulator = process.env.FUNCTIONS_EMULATOR === 'true'
+    const saves: Promise<void>[] = []
 
     try {
       let processedError = jsonPayload.error
@@ -212,18 +217,22 @@ export function createClientLogHandler(config: ClientLogHandlerConfig = {}) {
         )
       }
 
-      writeLog({
-        message,
-        severity,
-        labels,
-        jsonPayload: { ...jsonPayload, error: processedError },
-        attachments: entry.attachments,
-        timestamp: entry.timestamp,
-      })
+      runCollectingSaves(saves, () =>
+        writeLog({
+          message,
+          severity,
+          labels,
+          jsonPayload: { ...jsonPayload, error: processedError },
+          attachments: entry.attachments,
+          timestamp: entry.timestamp,
+        }),
+      )
     } catch (err) {
       console.error('[fsl] Error processing client log:', err)
       throw new ClientLogError('internal', 'Failed to process log')
     }
+    const saving = waitForSaves(saves)
+    if (saving) await saving
   }
 }
 

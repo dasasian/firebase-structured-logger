@@ -129,6 +129,9 @@ every language must do is not there but in `server-cases/receiver/`, which `serv
 read them part by part (`tests/fixtures/receivedAsBefore/`); a change there changes what an app's
 searches see, and `--record` writes it anew.
 
+`savesAreWaitedFor` holds the rule in "A request ends after its files are saved", with a Storage whose
+saves end when the test says. It runs with `FUNCTIONS_EMULATOR` unset, where the full copy is saved.
+
 `labelKeys` drives the client and functions loggers through every scenario that emits a
 label and fails on a key `BaseLabels` does not declare. `BaseLabels` is what `fsl logs`
 validates `--where labels.<key>` against and what the shipped `.d.ts` tells an agent fsl
@@ -754,6 +757,18 @@ later and is not an event of that moment. The repeat signature reads `action` br
 only, so this changes no signature.
 
 `bc.handledError` stays for the opposite case: an error the code handled and did not log.
+
+## A request ends after its files are saved
+
+Cloud Run and Cloud Functions may take the CPU away once a request is answered, and an upload still under
+way then stalls or is lost while the entry says `hasAttachments`. So the line is written, the saves it
+started are waited for, and then the receiver answers and `withLogging` returns the handler's result or
+throws its error. The line is first, so a save that hangs or fails never costs it. A failed save is one
+warning and the answer is still a success: an error would make the client send the whole entry again and
+write a second line. The wait is 10 seconds at most, so a hung upload cannot hold a request for ever.
+`configureAttachments({ answerBeforeSaved: true })` turns it off for both, for a server whose CPU is always
+allocated or an answer that must never wait; Go has the same name. A request that saved nothing waits for
+nothing, not one turn of the event loop. A log call outside `withLogging` has nothing that could wait.
 
 ## The backend writes the local log file in development only
 

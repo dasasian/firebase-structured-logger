@@ -47,6 +47,7 @@ import {
   getAttachmentPrefix,
   getBucket,
   resetAttachmentConfig,
+  answersBeforeSaved,
 } from '../src/functions/sourceMapCache.js'
 import { assert, reportResults, readLastEntry, clearLog } from './testHelpers.js'
 import { installFakeClock, uninstallFakeClock, advanceFakeTime, jsdomWindow, setOnline } from './browserStubs.js'
@@ -142,6 +143,15 @@ function testConfigureAttachmentsTwice() {
   // Partial calls merge rather than reset. Passing only a bucket should not
   // silently move every attachment back to the default prefix.
   assert('and leaves an unmentioned field alone', getAttachmentPrefix() === 'one/', `got: ${getAttachmentPrefix()}`)
+
+  assert('a request waits for its files unless told not to', answersBeforeSaved() === false)
+  configureAttachments({ answerBeforeSaved: true })
+  assert('answerBeforeSaved turns the wait off', answersBeforeSaved() === true)
+  assert('and leaves the bucket and the prefix', getAttachmentBucket()?.name === 'attach-two' && getAttachmentPrefix() === 'one/')
+  configureAttachments({ bucket: 'attach-three' })
+  assert('a later call without it keeps it', answersBeforeSaved() === true)
+  configureAttachments({ answerBeforeSaved: false })
+  assert('and a second call replaces it', answersBeforeSaved() === false)
 
   resetAttachmentConfig()
   assert('reset returns to the fallback bucket', getAttachmentBucket()?.name === 'maps-bucket')

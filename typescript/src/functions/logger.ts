@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "async_hooks";
 import * as fs from "fs";
 import * as path from "path";
 import { ulid } from "ulid";
@@ -6,7 +7,7 @@ import type { LogSeverity, LogPayload, BreadcrumbEntry } from "../shared/types";
 import { SEVERITY_ORDER, SEVERITIES, isLogSeverity, isFeedback } from "../shared/severity";
 import { toError, toErrorPayload } from "../shared/error";
 import { BASE_LABEL_KEYS } from "../shared/types";
-import { getAttachmentBucket, getAttachmentPrefix } from "./sourceMapCache";
+import { getAttachmentBucket, getAttachmentPrefix, answersBeforeSaved } from "./sourceMapCache";
 import { attachmentPath } from "../shared/paths.js";
 import { makeSelfIgnoringFolder } from "../shared/ignoredFolder.js";
 import { traceField } from "./traceContext";
@@ -416,17 +417,47 @@ function rotateLogFile(logDir: string, maxRotatedFiles: number): void {
   }
 }
 
+const SAVE_WAIT_LIMIT_MS = 10_000;
+const savesOfTheRequest = new AsyncLocalStorage<Promise<void>[]>();
+
+/** Run `run` with every file save that a log line in it starts added to `saves`. */
+export function runCollectingSaves<T>(saves: Promise<void>[], run: () => T): T {
+  return savesOfTheRequest.run(saves, run);
+}
+
+/**
+ * Wait for the saves, `SAVE_WAIT_LIMIT_MS` at most. `undefined`, and so no turn of the event
+ * loop, where there is nothing to wait for. The saves must not reject.
+ */
+export function waitForSaves(saves: Promise<void>[]): Promise<void> | undefined {
+  if (saves.length === 0 || answersBeforeSaved()) return undefined;
+  return new Promise((resolve) => {
+    const limit = setTimeout(() => {
+      console.warn(
+        `[fsl] A file was not saved in ${SAVE_WAIT_LIMIT_MS / 1000} seconds; the request no longer waits for it.`,
+      );
+      resolve();
+    }, SAVE_WAIT_LIMIT_MS);
+    void Promise.all(saves).then(() => {
+      clearTimeout(limit);
+      resolve();
+    });
+  });
+}
+
 async function uploadLogAttachments(
   bucket: Bucket,
   logId: string,
   logAttachments: Record<string, string>,
 ): Promise<void> {
-  await Promise.all(
+  const results = await Promise.allSettled(
     Object.entries(logAttachments).map(async ([name, data]) => {
       const file = bucket.file(attachmentPath(logId, name, getAttachmentPrefix()));
       await file.save(Buffer.from(data, "base64"));
     }),
   );
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
 }
 
 // Warn once per bad value: writeLog is on the per-log path, and a caller with a
@@ -539,12 +570,13 @@ function writeShrunkEntryAndSaveFull(finishedEntry: Record<string, unknown>, log
   writeEntry(shrinkEntry(flaggedEntry) as unknown as Parameters<EntryWriter>[0]);
 
   if (overflowBucket) {
-    overflowBucket
+    const saving = overflowBucket
       .file(overflowPath)
       .save(Buffer.from(safeStringify(finishedEntry), "utf-8"))
       .catch((err) => {
         console.warn(`[fsl] Overflow upload failed for ${overflowPath}:`, err);
       });
+    savesOfTheRequest.getStore()?.push(saving);
   }
 
   warnOverBudget(overflowBucket ? overflowPath : undefined);
@@ -588,7 +620,8 @@ function appendToLocalLogFile(
  * `minSeverity`. In production the labels go under
  * `logging.googleapis.com/labels` and `jsonPayload` is spread to the top level; an
  * ERROR with a stack carries it at `stack_trace` for Error Reporting; a line over
- * 90 KiB is shrunk, with the full entry saved as an attachment.
+ * 90 KiB is shrunk, with the full entry saved as an attachment. The line is written before
+ * any save ends; the request that `runCollectingSaves` wraps is what waits for them.
  */
 export function writeLog(
   payload: LogPayload & { functionName?: string; requestId?: string },
@@ -622,9 +655,10 @@ export function writeLog(
   };
 
   if (attachmentBucket) {
-    uploadLogAttachments(attachmentBucket, logId, payload.attachments!).catch((err) => {
+    const saving = uploadLogAttachments(attachmentBucket, logId, payload.attachments!).catch((err) => {
       console.warn("[fsl] Log attachment upload failed:", err);
     });
+    savesOfTheRequest.getStore()?.push(saving);
   }
 
   if (IS_DEVELOPMENT_PROCESS) appendToLocalLogFile(payload, severity, labels);

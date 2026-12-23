@@ -155,14 +155,26 @@ export function configureSourceMapBucket(bucketName: string): void {
  * Unset fields keep today's behaviour: the bucket falls back to
  * `configureSourceMapBucket`'s value and then to the project default, and the
  * prefix to `logAttachments/`. Never calling this changes nothing.
+ *
+ * The log receivers and `withLogging` end a request only once the files its logs saved are
+ * saved, or after 10 seconds, because a server can lose the CPU once it has answered.
+ * `answerBeforeSaved: true` turns that wait off, for a server whose CPU is always allocated
+ * or an answer that must never wait.
  */
-export function configureAttachments(options: { bucket?: string; prefix?: string }): void {
+export function configureAttachments(options: { bucket?: string; prefix?: string; answerBeforeSaved?: boolean }): void {
   if (options.bucket !== undefined) attachmentBucket = options.bucket
   if (options.prefix !== undefined) attachmentPrefix = options.prefix
+  if (options.answerBeforeSaved !== undefined) answerBeforeSaved = options.answerBeforeSaved
 }
 
 let attachmentBucket: string | undefined
 let attachmentPrefix: string | undefined
+let answerBeforeSaved = false
+
+/** Whether a request ends without waiting for its files. */
+export function answersBeforeSaved(): boolean {
+  return answerBeforeSaved
+}
 
 /**
  * Bucket for attachments: explicit, then the source-map bucket, then the project
@@ -181,6 +193,7 @@ export function getAttachmentPrefix(): string | undefined {
 export function resetAttachmentConfig(): void {
   attachmentBucket = undefined
   attachmentPrefix = undefined
+  answerBeforeSaved = false
 }
 
 /**

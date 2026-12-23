@@ -72,8 +72,9 @@ stands for the text.
 ## Files
 
 A case with `files`, also an empty list, gives the receiver a bucket; a case without it has none.
-`setup.saves` is `"fail"` when every save must fail. `files` lists every object that was saved by
-the time of the answers, under `logAttachments/<logId>/<name>`:
+`setup.saves` is `"fail"` when every save must fail. A save takes a moment, and `files` lists every
+object that was saved by the time of the answers, not one saved after: a receiver answers once its
+files are saved. They are under `logAttachments/<logId>/<name>`:
 
 | Field | Meaning |
 |---|---|

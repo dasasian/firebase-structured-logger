@@ -1,7 +1,15 @@
 import { AsyncLocalStorage } from 'async_hooks'
 import type { CallableRequest } from 'firebase-functions/v2/https'
 import { toError } from '../shared/error'
-import { createLogWriter, cleanLabels, rememberErrorWasLogged, wasErrorAlreadyLogged, type LogWriter } from './logger'
+import {
+  createLogWriter,
+  cleanLabels,
+  rememberErrorWasLogged,
+  wasErrorAlreadyLogged,
+  runCollectingSaves,
+  waitForSaves,
+  type LogWriter,
+} from './logger'
 
 const storage = new AsyncLocalStorage<LogWriter>()
 
@@ -56,6 +64,10 @@ function logThrown(writer: LogWriter, thrown: unknown): void {
  * `WARNING` with its code and status and no stack. An error already given to `logError`
  * is not logged a second time.
  *
+ * Where a log in the handler saved a file (an attachment, or the full copy of a line that was
+ * shortened), the result or the error is given only once it is saved, or after 10 seconds.
+ * `configureAttachments({ answerBeforeSaved: true })` turns that off.
+ *
  * @example
  * export const myFunc = onCall(
  *   withLogging<AppLabels>({ functionName: 'myFunc' }, async (request) => {
@@ -88,14 +100,20 @@ export function withLogging<
   return (request: Req) => {
     const resolved = typeof options === 'function' ? options(request) : options
     const writer = writerFor<AppLabels>(request, resolved)
-    return storage.run(writer, async () => {
-      try {
-        return await handler(request)
-      } catch (thrown) {
-        logThrown(writer, thrown)
-        throw thrown
-      }
-    })
+    const saves: Promise<void>[] = []
+    return storage.run(writer, () =>
+      runCollectingSaves(saves, async () => {
+        try {
+          return await handler(request)
+        } catch (thrown) {
+          logThrown(writer, thrown)
+          throw thrown
+        } finally {
+          const saving = waitForSaves(saves)
+          if (saving) await saving
+        }
+      }),
+    )
   }
 }
 

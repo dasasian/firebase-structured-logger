@@ -227,6 +227,7 @@ async function writtenWhile(run: () => Promise<void>): Promise<string[]> {
 const saved = new Map<string, string>()
 let savesFail = false
 File.prototype.save = async function save(this: File, data: unknown): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 50))
   if (savesFail) throw new Error('the case says that saving fails')
   saved.set(this.name, String(data))
 }
