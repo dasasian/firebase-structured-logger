@@ -72,6 +72,47 @@ final class TrailTests: FSLTestCase {
         XCTAssertEqual(later, ["state:connection_back", "state:app_background", "state:app_foreground"])
     }
 
+    func testAMemoryWarningIsAStep() async {
+        configure()
+        client.memoryRanShort()
+        let trail = await trailOfAWarning()
+        XCTAssertEqual(trail, ["state:memory_warning"])
+    }
+
+    func testTwoMemoryWarningsInARowAreOneStep() async {
+        configure()
+        client.memoryRanShort()
+        client.memoryRanShort()
+        let trail = await trailOfAWarning()
+        XCTAssertEqual(trail, ["state:memory_warning"])
+    }
+
+    func testAMemoryWarningAfterAnotherStepIsAStepAgain() async {
+        configure()
+        client.memoryRanShort()
+        FSL.bc.action("open_photo")
+        client.memoryRanShort()
+        let trail = await trailOfAWarning()
+        XCTAssertEqual(trail, ["state:memory_warning", "action:open_photo", "state:memory_warning"])
+    }
+
+    func testAMemoryWarningThatLeftTheTrailDoesNotHoldBackTheNext() async {
+        configure()
+        client.memoryRanShort()
+        clock.set(301)
+        client.memoryRanShort()
+        let trail = await trailOfAWarning()
+        XCTAssertEqual(trail, ["state:memory_warning"])
+    }
+
+    func testAMemoryWarningWithoutConsentIsNoStep() async {
+        configure(.notGranted)
+        client.memoryRanShort()
+        configure(.granted)
+        let trail = await trailOfAWarning()
+        XCTAssertEqual(trail, [])
+    }
+
     func testAnErrorIsAStepOfLaterEntriesAndNeverTwiceInARow() async {
         configure()
         FSL.error("one", PlainStructError())

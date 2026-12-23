@@ -457,6 +457,13 @@ package final class FSLClient: Sendable {
         }
     }
 
+    package func memoryRanShort() {
+        changing { state in
+            settleScreen(in: &state)
+            if state.recordsTheTrail { state.trail.addStateUnlessNewest("memory_warning", at: now()) }
+        }
+    }
+
     package func appStartsInFront() {
         state.withLockUnchecked { $0.isInBackground = false }
     }

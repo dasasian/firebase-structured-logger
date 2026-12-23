@@ -242,6 +242,19 @@ final class IPhoneTests: FSLTestCase {
         XCTAssertEqual(trail, ["state:app_background", "state:app_foreground"])
     }
 
+    func testTheSystemsMemoryWarningBecomesAStepAlsoInTheBackground() async {
+        client = FSLClient(observesSystem: true, folder: temporaryFolder())
+        FSLClient.replaceShared(with: client)
+        configure()
+        await MainActor.run {
+            NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: UIApplication.shared)
+            NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: UIApplication.shared)
+        }
+        FSL.warning("look")
+        let trail = await sent().last?.trail
+        XCTAssertEqual(trail, ["state:app_background", "state:memory_warning"])
+    }
+
     func testTheLabelsOfAPhone() async throws {
         configure()
         FSL.warning("w")

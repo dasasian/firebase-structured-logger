@@ -380,6 +380,13 @@ final class CrashReportTests: FSLTestCase {
         XCTAssertEqual(written.trail.count, 0)
     }
 
+    func testAMemoryWarningIsInTheRecordWhenItsCallReturns() throws {
+        launch(pid: 100)
+        client.memoryRanShort()
+        let written = try record(records()[0])
+        XCTAssertEqual(written.trail.compactMap(LogPayload.Breadcrumb.init).map(\.name), ["memory_warning"])
+    }
+
     func testAScreenThatCameInTheSameTurnAsTheCrashIsInTheRecord() throws {
         launch(pid: 100)
         client.screenAppeared(UUID(), "Menu", route: nil, ids: [], enclosing: [])

@@ -37,6 +37,9 @@ final class SystemSignals: Sendable {
         _ = center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak client] _ in
             client?.enteredForeground()
         }
+        _ = center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { [weak client] _ in
+            client?.memoryRanShort()
+        }
         #endif
     }
 

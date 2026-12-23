@@ -9,6 +9,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **On iOS, a memory warning is a step in the trail**, a `state` breadcrumb `memory_warning`, from the system's own notification. It sends nothing by itself, follows the consent as every step does, is in what a crash report reads, and is not added when the newest step is one already. An app that adds such a step itself can remove its own.
 - **On iOS, `FSL.LabelKey.name` can be read**, so an app's test can check which labels its code gives to fsl without sending them.
 - **On iOS, a screen that covers the others names the entry.** `.fslScreen("Locked", inFront: true)` is for a lock screen or another screen the app draws over everything. While it is on show, a list that finishes loading beneath it, or a `navigatedTo`, changes neither the screen nor the trail; a screen marked inside it counts with it, and of two such marks the one shown last wins. When it goes, the screen beneath is in front, with its `nav` step. A mark without `inFront` is as before.
 - **A trace step that begins in one place and ends in another.** `startStep(name)` on a trace, on the web, Node and iOS, and `StartStep` in Go, returns a `TraceStep` with `end()`. It is timed and judged as `step` is. In the browser and on iOS `end(error)` leaves the breadcrumb `<step> failed` that a failing `step` leaves; on a server `end` takes no error. A second `end` does nothing, and a step that is never ended goes on.

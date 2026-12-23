@@ -952,6 +952,7 @@ client logger adds `state` breadcrumbs, on by default from `initLogger`: `connec
 
 On iOS there is one more, `memory_warning`, when the system says that memory is short. An app then often throws
 away images and caches, and what fails next makes sense only with that step before it. No browser says so.
+One that comes while the app is in the background is a step too, after `app_background`.
 
 They go with the next entry and never send one. Only a change is a step, and a memory warning is one only when it
 is not the newest step already: a page that opens

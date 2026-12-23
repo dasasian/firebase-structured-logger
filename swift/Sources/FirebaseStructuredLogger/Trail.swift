@@ -9,7 +9,7 @@ extension LogPayload {
             case nav
             /// The person did something the app marked.
             case action
-            /// Something became so: the connection lost, the app in the background.
+            /// Something became so: the connection lost, the app in the background, memory short.
             case state
             /// An error that reached the logger, or that the code handled.
             case error
@@ -47,6 +47,12 @@ struct Trail {
     mutating func addError(_ name: String, at now: Date) {
         if let newest = steps.last, newest.type == .error, newest.name == name { return }
         add(.error, name, at: now)
+    }
+
+    mutating func addStateUnlessNewest(_ name: String, at now: Date) {
+        dropExpired(at: now)
+        if let newest = steps.last, newest.type == .state, newest.name == name { return }
+        add(.state, name, at: now)
     }
 
     mutating func read(at now: Date) -> [LogPayload.Breadcrumb] {
