@@ -399,7 +399,7 @@ instruction itself. A binary's name of more than 255 characters is no line. The 
 `sourcemaps/<UUID>/<n>.map`. An offset of 2 GB or more is none, and only the first 200 lines are read, since a
 client sends 100 and each line can ask Storage for a file. A line of `dyld` or of a `.dylib` is never read:
 the App Store takes no dylib of an app's own, so it is Apple's (a debug build's `.debug.dylib` is the app's).
-Apple's frameworks have no maps either, and a map that is not there is asked for once by each server. A map
+Apple's frameworks have no maps either, and each server asks for one at most once in 10 minutes. A map
 is read only when its `x_fsl` is 1, and another number is said once for the build.
 
 **A line of `readableStack` is `MyApp  Checkout.applyDiscount(_:) (MyApp/Checkout.swift:42)`**, one for each
@@ -476,6 +476,13 @@ told.
 
 **A map that is not found is said once.** The receiver warns with the build and the address in the bucket
 where it looked. A wrong bucket and an upload that was forgotten look the same as no fault at all otherwise.
+
+**No map is an answer for a while only.** "Not there" is believed for 10 minutes, so a map that is uploaded
+after the first error is used, and a failure (a timeout after 10 seconds, a 5xx, a sign-in, a damaged file)
+for 1 minute. Callers that ask at the same moment share one request. A failed request is said again after an
+hour for the same map, so a bucket that stays down is heard of and does not fill the log. The list of what
+was not fetched and the list of warnings said hold the last 1000 each, by hash, because the keys hold the
+sender's words.
 
 **The cache of maps is limited by the memory it takes, not by the size of the files.** A decoded map takes
 about 13 times its text in Node and 6 times in Go. So a map is kept parsed, decoded for the stack that

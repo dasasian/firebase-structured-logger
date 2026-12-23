@@ -3,7 +3,9 @@ package fsl
 import (
 	"container/list"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +18,11 @@ const (
 	memoryPerByteOfAParsedMap = 2
 	embeddedMapFolder         = "sourcemaps/current"
 	releaseMarker             = ".release"
+	mapNotThereBelieved       = 10 * time.Minute
+	failedReadBelieved        = time.Minute
+	failedReadSaidAgain       = time.Hour
+	neverAgain                = time.Duration(math.MaxInt64)
+	listedAtMost              = 1000
 )
 
 var mapReadLimit = 10 * time.Second
@@ -31,40 +38,94 @@ type mapRead struct {
 	found *sourceMap
 }
 
-// mapStore keeps the maps of one process. A map that was not there is kept too, and takes no
-// room in the limit.
+type listedTime struct {
+	key [sha256.Size]byte
+	at  time.Time
+}
+
+// recentTimes keeps a time for each of the last keys given, the oldest going first. A key is
+// kept as its hash, so that a sender's own words take no more room than any other key.
+type recentTimes struct {
+	mu     sync.Mutex
+	order  *list.List
+	listed map[[sha256.Size]byte]*list.Element
+}
+
+func newRecentTimes() *recentTimes {
+	return &recentTimes{order: list.New(), listed: map[[sha256.Size]byte]*list.Element{}}
+}
+
+func (r *recentTimes) get(key string) (time.Time, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	element, there := r.listed[sha256.Sum256([]byte(key))]
+	if !there {
+		return time.Time{}, false
+	}
+	return element.Value.(*listedTime).at, true
+}
+
+func (r *recentTimes) set(key string, at time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.put(sha256.Sum256([]byte(key)), at)
+}
+
+// renew sets the time of key to now and says so, unless it was set less than after ago.
+func (r *recentTimes) renew(key string, now time.Time, after time.Duration) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	hash := sha256.Sum256([]byte(key))
+	if element, there := r.listed[hash]; there && now.Sub(element.Value.(*listedTime).at) < after {
+		return false
+	}
+	r.put(hash, now)
+	return true
+}
+
+func (r *recentTimes) put(hash [sha256.Size]byte, at time.Time) {
+	if element, there := r.listed[hash]; there {
+		r.order.Remove(element)
+	}
+	r.listed[hash] = r.order.PushFront(&listedTime{hash, at})
+	if r.order.Len() > listedAtMost {
+		delete(r.listed, r.order.Remove(r.order.Back()).(*listedTime).key)
+	}
+}
+
+// mapStore keeps the maps of one process.
 type mapStore struct {
-	mu        sync.Mutex
-	decoding  sync.Mutex
-	recent    *list.List
-	stored    map[string]*list.Element
-	reading   map[string]*mapRead
-	bytes     int
-	limit     int
-	embedded  map[string]*sourceMap
-	release   *string
-	warnedFor sync.Map
-	answers   *answerStore
+	mu         sync.Mutex
+	decoding   sync.Mutex
+	recent     *list.List
+	stored     map[string]*list.Element
+	reading    map[string]*mapRead
+	bytes      int
+	limit      int
+	embedded   map[string]*sourceMap
+	release    *string
+	notFetched *recentTimes
+	warned     *recentTimes
+	now        func() time.Time
+	answers    *answerStore
 }
 
 func newMapStore() *mapStore {
 	return &mapStore{
 		recent: list.New(), stored: map[string]*list.Element{}, reading: map[string]*mapRead{},
 		limit: maxCachedMapBytes, embedded: map[string]*sourceMap{}, answers: newAnswerStore(),
+		notFetched: newRecentTimes(), warned: newRecentTimes(), now: time.Now,
 	}
 }
 
 var sourceMaps = newMapStore()
 
 func (s *mapStore) keep(key string, found *sourceMap, bytes int) {
-	if found == nil {
-		bytes = 0
-	}
 	s.stored[key] = s.recent.PushFront(&cachedMap{key, found, bytes})
 	s.bytes += bytes
 	for element := s.recent.Back(); element != nil && s.bytes > s.limit; {
 		previous := element.Prev()
-		if old := element.Value.(*cachedMap); old.found != nil && old.key != key {
+		if old := element.Value.(*cachedMap); old.key != key {
 			s.recent.Remove(element)
 			delete(s.stored, old.key)
 			s.bytes -= old.bytes
@@ -74,13 +135,18 @@ func (s *mapStore) keep(key string, found *sourceMap, bytes int) {
 }
 
 // readOnce gives the map kept under key, or reads it. Calls for a map that is being read wait
-// for that read.
-func (s *mapStore) readOnce(key string, read func() (found *sourceMap, bytes int, keep bool)) *sourceMap {
+// for that read. A read that gives no map is not tried again for a while, a shorter one when
+// it was not answered: a failure and not a map that is not there.
+func (s *mapStore) readOnce(key string, read func() (found *sourceMap, bytes int, answered bool)) *sourceMap {
 	s.mu.Lock()
 	if element, there := s.stored[key]; there {
 		s.recent.MoveToFront(element)
 		s.mu.Unlock()
 		return element.Value.(*cachedMap).found
+	}
+	if until, there := s.notFetched.get(key); there && s.now().Before(until) {
+		s.mu.Unlock()
+		return nil
 	}
 	if underWay, there := s.reading[key]; there {
 		s.mu.Unlock()
@@ -91,17 +157,22 @@ func (s *mapStore) readOnce(key string, read func() (found *sourceMap, bytes int
 	s.reading[key] = current
 	s.mu.Unlock()
 
-	bytes, keep := 0, false
+	bytes, answered := 0, false
 	defer func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		delete(s.reading, key)
-		if keep {
+		switch {
+		case current.found != nil:
 			s.keep(key, current.found, bytes)
+		case answered:
+			s.notFetched.set(key, s.now().Add(mapNotThereBelieved))
+		default:
+			s.notFetched.set(key, s.now().Add(failedReadBelieved))
 		}
 		close(current.done)
 	}()
-	current.found, bytes, keep = read()
+	current.found, bytes, answered = read()
 	return current.found
 }
 
@@ -111,10 +182,11 @@ func (s *mapStore) embeddedMap(fileName string) *sourceMap {
 	if found, there := s.embedded[fileName]; there {
 		return found
 	}
-	var found *sourceMap
-	if data, err := os.ReadFile(filepath.Join(embeddedMapFolder, fileName+".map")); err == nil {
-		found, _ = parseSourceMap(data)
+	data, err := os.ReadFile(filepath.Join(embeddedMapFolder, fileName+".map"))
+	if err != nil {
+		return nil
 	}
+	found, _ := parseSourceMap(data)
 	s.embedded[fileName] = found
 	return found
 }
@@ -131,8 +203,7 @@ func (s *mapStore) embeddedRelease() string {
 }
 
 func (s *mapStore) once(key string) bool {
-	_, said := s.warnedFor.LoadOrStore(key, true)
-	return !said
+	return s.warned.renew(key, s.now(), neverAgain)
 }
 
 type mapPlace struct {
@@ -153,7 +224,8 @@ func (s *mapStore) storedMap(ctx context.Context, releaseID, fileName string) *s
 	if from == nil {
 		return nil
 	}
-	return s.readOnce(place.bucket+"/"+place.object, func() (*sourceMap, int, bool) {
+	key := place.bucket + "/" + place.object
+	return s.readOnce(key, func() (*sourceMap, int, bool) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mapReadLimit)
 		defer cancel()
 		data, err := readWithin(ctx, from, place.object)
@@ -161,10 +233,11 @@ func (s *mapStore) storedMap(ctx context.Context, releaseID, fileName string) *s
 		if err == nil {
 			found, err = parseSourceMap(data)
 		}
-		if err != nil && !errors.Is(err, errObjectNotThere) {
+		answered := err == nil || errors.Is(err, errObjectNotThere)
+		if !answered && s.warned.renew("failed|"+key, s.now(), failedReadSaidAgain) {
 			notice("Failed to load Storage map for %s/%s: %s", releaseID, fileName, oneLineOf(err))
 		}
-		return found, len(data) * memoryPerByteOfAParsedMap, true
+		return found, len(data) * memoryPerByteOfAParsedMap, answered
 	})
 }
 

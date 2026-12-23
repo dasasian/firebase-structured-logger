@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
 import type * as FirebaseAdminStorage from 'firebase-admin/storage'
@@ -78,40 +79,90 @@ export function storageSource(bucketName = defaultBucket): StorageSource {
  * The most memory the maps in the Storage cache take, the least recently used going first. A
  * map is kept parsed and not decoded, and counted at twice its text: what it takes when its
  * strings need two bytes a character, where most take little more than one.
- *
- * A map that was not found is kept too and takes no room, so it is not asked for again.
  */
 const MAX_CACHE_BYTES = 64 * 1024 * 1024
 const MEMORY_PER_BYTE_OF_A_PARSED_MAP = 2
 
 interface CacheEntry {
-  map: EncodedSourceMap | null
+  map: EncodedSourceMap
   bytes: number
+}
+
+const MAP_NOT_THERE_BELIEVED_MS = 10 * 60_000
+const FAILED_READ_BELIEVED_MS = 60_000
+const FAILED_READ_SAID_AGAIN_MS = 60 * 60_000
+const MAP_READ_LIMIT_MS = 10_000
+const LISTED_AT_MOST = 1000
+
+/**
+ * A time for each of the last keys given, the oldest going first. A key is kept as its hash, so
+ * that a sender's own words take no more room than any other key.
+ */
+class RecentTimes {
+  private readonly times = new Map<string, number>()
+
+  get size(): number {
+    return this.times.size
+  }
+
+  get(key: string): number | undefined {
+    return this.times.get(hashOf(key))
+  }
+
+  set(key: string, time: number): void {
+    const hash = hashOf(key)
+    this.times.delete(hash)
+    this.times.set(hash, time)
+    if (this.times.size > LISTED_AT_MOST) this.times.delete(this.times.keys().next().value!)
+  }
+
+  clear(): void {
+    this.times.clear()
+  }
+}
+
+function hashOf(key: string): string {
+  return createHash('sha256').update(key).digest('base64')
+}
+
+const notFetchedUntil = new RecentTimes()
+const warnedAt = new RecentTimes()
+const reading = new Map<string, Promise<EncodedSourceMap | null>>()
+
+function isToBeSaid(key: string, againAfterMs = Infinity): boolean {
+  const said = warnedAt.get(key)
+  if (said !== undefined && Date.now() - said < againAfterMs) return false
+  warnedAt.set(key, Date.now())
+  return true
 }
 
 const cache = new Map<string, CacheEntry>()
 let cacheBytes = 0
 
-/** Read, moving the entry to the most-recent position. */
-function cacheGet(key: string): CacheEntry | undefined {
+/** Read, moving the entry to the most-recent position. A null map is one not to ask for yet. */
+function cacheGet(key: string): CacheEntry | { map: null } | undefined {
   const entry = cache.get(key)
-  if (!entry) return undefined
+  if (!entry) return (notFetchedUntil.get(key) ?? 0) > Date.now() ? { map: null } : undefined
   cache.delete(key)
   cache.set(key, entry)
   return entry
 }
 
 function cacheSet(key: string, map: EncodedSourceMap | null, bytes: number): void {
+  if (map === null) {
+    notFetchedUntil.set(key, Date.now() + MAP_NOT_THERE_BELIEVED_MS)
+    return
+  }
+
   const existing = cache.get(key)
   if (existing) cacheBytes -= existing.bytes
 
-  const size = map === null ? 0 : bytes
-  cache.set(key, { map, bytes: size })
-  cacheBytes += size
+  cache.set(key, { map, bytes })
+  cacheBytes += bytes
 
   for (const [k, entry] of cache) {
     if (cacheBytes <= MAX_CACHE_BYTES) break
-    if (k === key || entry.map === null) continue
+    if (k === key) continue
     cache.delete(k)
     cacheBytes -= entry.bytes
   }
@@ -126,22 +177,22 @@ export const __cacheForTests = {
   get: (key: string) => cacheGet(key),
   set: (key: string, map: EncodedSourceMap | null, bytes: number) => cacheSet(key, map, bytes),
   clear: () => clearSourceMapCache(),
-  clearMapsButNotAnswers: () => {
-    cache.clear()
-    cacheBytes = 0
-    embeddedCache.clear()
-    embeddedRelease = undefined
-  },
-  stats: () => ({ entries: cache.size, bytes: cacheBytes, limit: MAX_CACHE_BYTES }),
+  clearMapsButNotAnswers: () => clearMaps(),
+  stats: () => ({
+    entries: cache.size,
+    bytes: cacheBytes,
+    limit: MAX_CACHE_BYTES,
+    notFetched: notFetchedUntil.size,
+    warned: warnedAt.size,
+    embedded: embeddedCache.size,
+  }),
 }
 
 /**
  * Embedded (deployed release) maps, keyed by bundle filename.
  *
- * Deliberately unbounded: this only ever holds the maps for the one release the
- * function was deployed with, so it is bounded by that build's chunk count and
- * every entry is hot. The Storage cache is the one that grows without limit —
- * it accumulates across releases.
+ * It holds only the files that are there, so it is bounded by the one deployed
+ * build. A name with no file is not kept: a sender chooses it.
  */
 const embeddedCache = new Map<string, EncodedSourceMap | null>()
 
@@ -273,6 +324,7 @@ function loadEmbeddedSourceMap(fileName: string): EncodedSourceMap | null {
   if (cached !== undefined) return cached
 
   const sourceMap = readEmbeddedSourceMap(fileName)
+  if (sourceMap === undefined) return null
   embeddedCache.set(fileName, sourceMap)
   return sourceMap
 }
@@ -291,10 +343,10 @@ function readEmbeddedRelease(): string | null {
   return embeddedRelease
 }
 
-function readEmbeddedSourceMap(fileName: string): EncodedSourceMap | null {
+function readEmbeddedSourceMap(fileName: string): EncodedSourceMap | null | undefined {
   try {
     const mapPath = embeddedMapPath(process.cwd(), fileName)
-    if (!fs.existsSync(mapPath)) return null
+    if (!fs.existsSync(mapPath)) return undefined
     return JSON.parse(fs.readFileSync(mapPath, 'utf-8')) as EncodedSourceMap
   } catch {
     return null
@@ -323,27 +375,57 @@ export async function loadStorageSourceMap(
   const hit = cacheGet(cacheKey)
   if (hit) return hit.map
 
+  let underWay = reading.get(cacheKey)
+  if (!underWay) {
+    underWay = readStorageMap(cacheKey, releaseId, fileName, bucketName, prefix).finally(() => reading.delete(cacheKey))
+    reading.set(cacheKey, underWay)
+  }
+  return underWay
+}
+
+async function readStorageMap(
+  cacheKey: string,
+  releaseId: string,
+  fileName: string,
+  bucketName?: string,
+  prefix?: string,
+): Promise<EncodedSourceMap | null> {
   try {
     const bucket = getBucket(bucketName)
     if (!bucket) return null
 
-    const file = bucket.file(storageMapPath(releaseId, fileName, prefix))
-    const [exists] = await file.exists()
-
-    if (!exists) {
+    const content = await withinReadLimit(downloadIfThere(bucket, storageMapPath(releaseId, fileName, prefix)))
+    if (!content) {
       cacheSet(cacheKey, null, 0)
       return null
     }
 
-    const [content] = await file.download()
     const sourceMap = JSON.parse(content.toString()) as EncodedSourceMap
     cacheSet(cacheKey, sourceMap, content.length * MEMORY_PER_BYTE_OF_A_PARSED_MAP)
     return sourceMap
   } catch (err) {
-    console.warn(`[fsl] Failed to load Storage map for ${releaseId}/${fileName}:`, err)
-    cacheSet(cacheKey, null, 0)
+    if (isToBeSaid(`failed|${cacheKey}`, FAILED_READ_SAID_AGAIN_MS)) {
+      console.warn(`[fsl] Failed to load Storage map for ${releaseId}/${fileName}:`, err)
+    }
+    notFetchedUntil.set(cacheKey, Date.now() + FAILED_READ_BELIEVED_MS)
     return null
   }
+}
+
+async function downloadIfThere(bucket: Bucket, objectPath: string): Promise<Buffer | null> {
+  const file = bucket.file(objectPath)
+  const [exists] = await file.exists()
+  if (!exists) return null
+  const [content] = await file.download()
+  return content
+}
+
+function withinReadLimit<T>(read: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer in ${MAP_READ_LIMIT_MS} ms`)), MAP_READ_LIMIT_MS)
+  })
+  return Promise.race([read, late]).finally(() => clearTimeout(timer))
 }
 
 /**
@@ -413,12 +495,8 @@ function storageLookedIn(releaseId: string, fileName: string, bucketName?: strin
   return `gs://${bucket}/${storageMapPath(releaseId, fileName, prefix)} (not found)`
 }
 
-const warnedBuilds = new Set<string>()
-
 function warnOncePerBuild(uuid: string, prefix: string | undefined, lines: string[]): void {
-  const key = `${uuid}|${prefix ?? ''}`
-  if (warnedBuilds.has(key)) return
-  warnedBuilds.add(key)
+  if (!isToBeSaid(`build|${uuid}|${prefix ?? ''}`)) return
   for (const line of lines) console.warn(line)
 }
 
@@ -443,9 +521,6 @@ export function warnUnreadableBuildMap(uuid: string, version: unknown, prefix?: 
   ])
 }
 
-// Warn once per (release, prefix). This sits on the per-error path.
-const warnedMisses = new Set<string>()
-
 /**
  * Say so when a stack could not be symbolicated from anywhere.
  *
@@ -464,9 +539,7 @@ function warnNothingResolved(
   bucketName: string | undefined,
   prefix: string | undefined,
 ): void {
-  const key = `${releaseId}|${prefix ?? ''}`
-  if (warnedMisses.has(key)) return
-  warnedMisses.add(key)
+  if (!isToBeSaid(`missing|${releaseId}|${prefix ?? ''}`)) return
 
   const storage = storageLookedIn(releaseId, fileName, bucketName, prefix)
   console.warn(
@@ -482,19 +555,13 @@ function warnNothingResolved(
   )
 }
 
-/** Reset the warn-once sets. Tests only. */
+/** Forget which warnings were said. Tests only. */
 export function resetSourceMapWarnings(): void {
-  warnedMisses.clear()
-  warnedFallbacks.clear()
-  warnedBuilds.clear()
+  warnedAt.clear()
 }
 
-// Warn once per (release, marker) pair — this sits on the per-error path.
-const warnedFallbacks = new Set<string>()
 function warnReleaseFallback(releaseId: string, marker: string | null): void {
-  const key = `${releaseId}|${marker}`
-  if (warnedFallbacks.has(key)) return
-  warnedFallbacks.add(key)
+  if (!isToBeSaid(`fallback|${releaseId}|${marker}`)) return
   console.warn(
     `[fsl] Stack is from release '${releaseId}' but the deployed maps are for ` +
       `'${marker}', and Storage has no map for '${releaseId}'. Symbolicating with ` +
@@ -504,11 +571,17 @@ function warnReleaseFallback(releaseId: string, marker: string | null): void {
   )
 }
 
-export function clearSourceMapCache(): void {
+function clearMaps(): void {
   cache.clear()
   cacheBytes = 0
+  notFetchedUntil.clear()
+  reading.clear()
   embeddedCache.clear()
   embeddedRelease = undefined
-  warnedFallbacks.clear()
+}
+
+export function clearSourceMapCache(): void {
+  clearMaps()
+  resetSourceMapWarnings()
   forgetAnswers()
 }

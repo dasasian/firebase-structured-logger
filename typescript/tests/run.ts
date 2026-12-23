@@ -64,6 +64,7 @@ const SUITES: Suite[] = [
   { name: 'sourceMapCacheBounds' },
   { name: 'sourceMapCacheKey' },
   { name: 'sourceMapCacheMemory' },
+  { name: 'mapAskedAgain' },
   { name: 'nativeStack' },
   { name: 'doctor' },
   { name: 'doctorProcess' },
