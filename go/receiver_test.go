@@ -218,7 +218,7 @@ func TestABodyThatAMiddlewareHasRead(t *testing.T) {
 func TestMethodsAndMounting(t *testing.T) {
 	setUp(t, Config{})
 	mux := http.NewServeMux()
-	mux.Handle("/log", openHandler())
+	mux.Handle("/fsl-client-logs", openHandler())
 	mux.Handle("POST /only-post", openHandler())
 	mux.Handle("/api/", http.StripPrefix("/api", openHandler()))
 	server := serve(t, mux)
@@ -232,7 +232,7 @@ func TestMethodsAndMounting(t *testing.T) {
 		response.Body.Close()
 		return response
 	}
-	for _, path := range []string{"/log", "/api/log"} {
+	for _, path := range []string{"/fsl-client-logs", "/api/fsl-client-logs"} {
 		preflight := ask(http.MethodOptions, path)
 		if preflight.StatusCode != 204 || preflight.Header.Get("Access-Control-Allow-Headers") != "authorization, x-own" ||
 			preflight.Header.Get("Access-Control-Allow-Origin") != "*" || preflight.Header.Get("Vary") != "Origin, Access-Control-Request-Headers" {

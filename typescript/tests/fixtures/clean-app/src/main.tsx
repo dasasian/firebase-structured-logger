@@ -11,7 +11,7 @@ export const logger = initLogger({
   releaseId: import.meta.env.VITE_RELEASE_ID ?? 'dev',
   minSeverity: 'INFO',
   logFunction: async (payload) => {
-    await fetch('/log', { method: 'POST', body: JSON.stringify(payload) })
+    await fetch('/fsl-client-logs', { method: 'POST', body: JSON.stringify(payload) })
   },
 })
 

@@ -9,7 +9,7 @@ export const logger = initLogger({
   appId: 'planted-miss',
   releaseId: import.meta.env.VITE_RELEASE_ID ?? 'dev',
   logFunction: async (payload) => {
-    await fetch('/log', { method: 'POST', body: JSON.stringify(payload) })
+    await fetch('/fsl-client-logs', { method: 'POST', body: JSON.stringify(payload) })
   },
 })
 

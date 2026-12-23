@@ -21,15 +21,12 @@ Each section below has the same four headings: Gives, Fits when, Add, Mistakes. 
 
 ### Add
 ```ts
-import { initLogger, setupGlobalErrorHandler } from '@dasasian/firebase-structured-logger/client'
+import { initLogger, setupGlobalErrorHandler, httpsLogFunction } from '@dasasian/firebase-structured-logger/client'
 
 export const logger = initLogger({
   appId: 'my-app',
   releaseId: import.meta.env.VITE_RELEASE_ID ?? 'dev',
-  logFunction: async (payload) => {
-    const response = await fetch('/log', { method: 'POST', body: JSON.stringify(payload) })
-    if (!response.ok) throw new Error(`log refused: ${response.status}`)
-  },
+  logFunction: httpsLogFunction('/fsl-client-logs'),
 })
 
 setupGlobalErrorHandler()
@@ -42,6 +39,8 @@ createRoot(document.getElementById('root')!, { onCaughtError: handleReactError }
 
 app.config.errorHandler = handleVueError
 ```
+`httpsLogFunction(url)` is the ready `logFunction` for a receiver at an address: a Go server with `NewHTTPLogHandler`, or a Node server with `createHttpLogHandler`. It throws when the answer is no success, so the entry is kept. With a Firebase function, pass `logFunction: httpsCallable(getFunctions(), 'logFrontendEvent')` instead.
+
 The receiving end is `createClientLogFunction` or `createHttpLogHandler` from `@dasasian/firebase-structured-logger/functions`.
 
 ### Mistakes
@@ -253,7 +252,7 @@ Mark first the controls of the flows where a failure costs the user most: paymen
 
 ### Add
 ```ts
-import { initLogger } from '@dasasian/firebase-structured-logger/client'
+import { initLogger, httpsLogFunction } from '@dasasian/firebase-structured-logger/client'
 
 type MyAppLabels = {
   organizationId?: string
@@ -262,10 +261,7 @@ type MyAppLabels = {
 const logger = initLogger<MyAppLabels>({
   appId: 'my-app',
   releaseId: import.meta.env.VITE_RELEASE_ID ?? 'dev',
-  logFunction: async (payload) => {
-    const response = await fetch('/log', { method: 'POST', body: JSON.stringify(payload) })
-    if (!response.ok) throw new Error(`log refused: ${response.status}`)
-  },
+  logFunction: httpsLogFunction('/fsl-client-logs'),
 })
 
 logger.setUser(uid, { organizationId })
@@ -294,15 +290,12 @@ Call `setUser` on sign in and `clearUser` on sign out.
 
 ### Add
 ```ts
-import { initLogger } from '@dasasian/firebase-structured-logger/client'
+import { initLogger, httpsLogFunction } from '@dasasian/firebase-structured-logger/client'
 
 initLogger({
   appId: 'my-app',
   releaseId: import.meta.env.VITE_RELEASE_ID ?? 'dev',
-  logFunction: async (payload) => {
-    const response = await fetch('/log', { method: 'POST', body: JSON.stringify(payload) })
-    if (!response.ok) throw new Error(`log refused: ${response.status}`)
-  },
+  logFunction: httpsLogFunction('/fsl-client-logs'),
 })
 ```
 ```bash
@@ -334,15 +327,12 @@ The Vite config needs `build: { sourcemap: true }`.
 
 ### Add
 ```ts
-import { initLogger } from '@dasasian/firebase-structured-logger/client'
+import { initLogger, httpsLogFunction } from '@dasasian/firebase-structured-logger/client'
 
 const logger = initLogger({
   appId: 'my-app',
   releaseId: import.meta.env.VITE_RELEASE_ID ?? 'dev',
-  logFunction: async (payload) => {
-    const response = await fetch('/log', { method: 'POST', body: JSON.stringify(payload) })
-    if (!response.ok) throw new Error(`log refused: ${response.status}`)
-  },
+  logFunction: httpsLogFunction('/fsl-client-logs'),
 })
 
 logger.error(err, { orderId }, undefined, { photo: blob, state: JSON.stringify(cart) })
@@ -506,6 +496,7 @@ logError(err, { orderId })
 ### Gives
 - `withLogging` binds `functionName`, the verified `userId` and any labels to everything logged inside one handler call; they cannot leak into another request.
 - `withLogging` logs what the handler throws, with those labels, and throws the same value again. A plain `Error` or an error with a status of 500 or more is an `ERROR`; an `HttpsError` with a 4xx code is a `WARNING` with its code and status and no stack. An error already given to `logError(` is not logged again.
+- `httpsLogFunction(url, token)` or `httpsLogFunction(url, { token, headers })`, from `/client`, is the ready `logFunction` that sends to `createHttpLogHandler`, or to Go's `NewHTTPLogHandler`. It posts the entry as JSON; `url` can be relative. `token` gives the sign-in token, sent as `Authorization: Bearer …`, with no header when it gives nothing; `headers` gives more headers. Both are asked for each send. The entry is kept and sent again when the answer is outside 200 to 299, when it is a redirect, when the server cannot be reached or has not answered in 2 minutes, and when `token` or `headers` throws. It needs no Firebase.
 - `createClientLogFunction` is a ready callable that receives browser logs. `createHttpLogHandler` is an `(req, res)` handler for any Node server on Google Cloud, for backends that are not Cloud Functions. It needs no framework: it reads the body itself, up to 10 MB of JSON whatever the `Content-Type`, and uses a body a framework has parsed as it is. It asks `authorize` before it reads the body, and lets a browser send any header.
 - An entry can add fields to its line and replace none of fsl's or Google's. A reserved field in `jsonPayload` (such as `severity`, `message`, `timestamp`, `stack_trace`, `serviceContext` or `logging.googleapis.com/*`) and a damaged part (a breadcrumb that is no object, a stack that is no text, a label that is an object) are left out and the rest is written. `labels.ignoredFields` names them, `jsonPayload.ignoredFields` keeps their values. An entry is refused (400) only when `message` is missing or is no string, or `severity` is missing or unknown. An empty message, as `new TypeError()` has, is written as the error's name, else the `errorType` label, else `(no message)`.
 
@@ -513,7 +504,8 @@ logError(err, { orderId })
 - `onCall(`, `onSchedule(` or `onTaskDispatched(` handlers whose body is not wrapped in `withLogging(`.
 - A `catch (` block inside an `onCall(` handler whose only work is `logError(` and `throw`.
 - `export const logFrontendEvent` absent from the functions entry file, while the client sets `logFunction: httpsCallable(`.
-- `express()` or `new Hono()` servers on Cloud Run with a client `fetch` to a `/log` path.
+- `express()` or `new Hono()` servers on Cloud Run with a client that sends its logs with `httpsLogFunction(` or its own `fetch`.
+- A `logFunction` that calls `fetch(`.
 
 ### Add
 Cloud Functions:
@@ -545,11 +537,28 @@ const receiveLog = createHttpLogHandler({ bucket: 'my-app.firebasestorage.app', 
 
 createServer(receiveLog).listen(Number(process.env.PORT ?? 8080))
 ```
-In an Express app, mount it with `app.all('/log', createHttpLogHandler({ authorize }))`. `isSignedIn` is the app's own check: a `fetch` to the page's own origin sends its cookies, and a check of a token needs the client to send it in `headers: { Authorization: … }`.
+In an Express app, mount it with `app.all('/fsl-client-logs', createHttpLogHandler({ authorize }))`. `isSignedIn` is the app's own check: a send to the page's own origin carries its cookies, and a check of a token needs the client to give it.
+
+The client of such a server, here with a sign-in token and App Check:
+```ts
+import { initLogger, httpsLogFunction } from '@dasasian/firebase-structured-logger/client'
+
+initLogger({
+  appId: 'my-app',
+  releaseId: import.meta.env.VITE_RELEASE_ID ?? 'dev',
+  logFunction: httpsLogFunction('https://api.example.com/fsl-client-logs', {
+    token: () => auth.currentUser?.getIdToken(),
+    headers: async () => ({ 'X-Firebase-AppCheck': (await getToken(appCheck)).token }),
+  }),
+})
+```
+With neither, `httpsLogFunction('/fsl-client-logs')` is enough. An app can still write its own `logFunction`.
 
 ### Mistakes
+- `logFunction: httpsLogFunction(` with no `headers` in an app with App Check that sent with `httpsCallable(` before → the callable added `X-Firebase-AppCheck` by itself and this does not, so a server that checks it refuses every entry → give it in `headers`.
+- A token given as a fixed value in the app's own `fetch`, such as ``Authorization: `Bearer ${idToken}` `` with `idToken` read once → a token expires after an hour and every later send is refused → `httpsLogFunction(url, () => auth.currentUser?.getIdToken())`, which asks for each send.
 - `createHttpLogHandler({` without `authorize` → required; an open endpoint writes to the log bill on anyone's say-so → pass a function, or `'unauthenticated'` only when a gateway or IAM already gates it.
-- `app.post('/log', createHttpLogHandler(` → Express answers the browser's `OPTIONS` preflight itself, with no CORS headers, so the handler's own answer never runs and a page on another origin is blocked → mount it with `app.all`.
+- `app.post('/fsl-client-logs', createHttpLogHandler(` → Express answers the browser's `OPTIONS` preflight itself, with no CORS headers, so the handler's own answer never runs and a page on another origin is blocked → mount it with `app.all`.
 - `express.json()` or another body parser in front of `createHttpLogHandler` with its default limit → a parsed body is used as it is, so the parser refuses more than 100 KB, a small screenshot, with a 413 → remove it for this route, or give it `{ limit: '10mb' }`.
 - A middleware that reads the request body and does not set `req.body`, mounted before `createHttpLogHandler` → nothing is left to read and every entry is answered 400 → mount the handler first.
 - A sign-in check in front of `createHttpLogHandler` that also checks `OPTIONS` → the browser's preflight carries no token, so it is refused and the browser sends no log → let `OPTIONS` through to the handler.

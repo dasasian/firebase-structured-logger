@@ -36,6 +36,7 @@ const EXPECTED: Record<string, string[]> = {
     'getClientLogger',
     'handleReactError',
     'handleVueError',
+    'httpsLogFunction',
     'initLogger',
     'sendFeedback',
     'sendTestLog',

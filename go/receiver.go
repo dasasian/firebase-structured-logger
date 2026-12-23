@@ -46,10 +46,10 @@ func Unauthenticated(*http.Request) bool { return true }
 // called for many requests at once. A check that reads the body must put it back.
 //
 // The handler answers the browser's OPTIONS request itself, so mount it for every method:
-// "/log" on a ServeMux, not "POST /log". A check in front of it must let OPTIONS through,
-// since it carries no token.
+// "/fsl-client-logs" on a ServeMux, not "POST /fsl-client-logs". A check in front of it must
+// let OPTIONS through, since it carries no token.
 //
-//	mux.Handle("/log", fsl.NewHTTPLogHandler(isSignedIn, fsl.HTTPLogConfig{}))
+//	mux.Handle("/fsl-client-logs", fsl.NewHTTPLogHandler(isSignedIn, fsl.HTTPLogConfig{}))
 //
 // It answers once the entry's files are saved, or after 10 seconds, unless
 // [AttachmentConfig].AnswerBeforeSaved. A save that fails is a warning and the answer is

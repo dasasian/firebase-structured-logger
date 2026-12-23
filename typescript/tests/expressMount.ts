@@ -29,12 +29,12 @@ const BROWSER_ORIGIN = 'https://app.example.com'
 async function runAgainstDocumentedMount(): Promise<void> {
   const app = express()
   app.use(express.json({ limit: '10mb' }))
-  app.all('/log', createHttpLogHandler({ authorize: async () => true }))
+  app.all('/fsl-client-logs', createHttpLogHandler({ authorize: async () => true }))
 
   const server = app.listen(0)
   await once(server, 'listening')
   const { port } = server.address() as AddressInfo
-  const url = `http://127.0.0.1:${port}/log`
+  const url = `http://127.0.0.1:${port}/fsl-client-logs`
 
   try {
     console.log('\nTest: a cross-origin preflight reaches the handler')

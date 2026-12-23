@@ -141,20 +141,38 @@ function testExamplesImportRealSymbols() {
 
 async function testClientExamplesAreAcceptedByTheReceiver() {
   console.log('\nTest: every logFunction example, run as written, is accepted by createHttpLogHandler')
-  const examples = codeBlocks(capabilities).flatMap((block) => [...block.code.matchAll(/logFunction: (async \(payload\) => \{\n[\s\S]*?\n {2}\}),/g)].map((m) => m[1]))
-  assert('there are fetch examples to run', examples.length >= 3, String(examples.length))
+  const blocks = codeBlocks(capabilities).filter((block) => block.lang === 'ts')
+  const examples = blocks.flatMap((block) => [...block.code.matchAll(/logFunction: (httpsLogFunction\((?:.*\{\n[\s\S]*?\n {2}\}\)|.*\))),\n/g)].map((m) => m[1]))
+  const written = blocks.flatMap((block) => [...block.code.matchAll(/logFunction: (?!capture\.logFunction)/g)])
+  assert('every logFunction example is one that runs here', examples.length === written.length, `${examples.length} of ${written.length}`)
+  assert('there are examples to run', examples.length >= 5, String(examples.length))
 
-  const server = createServer(functions.createHttpLogHandler({ authorize: 'unauthenticated' }))
+  const appCheckHeaders: (string | undefined)[] = []
+  const receive = functions.createHttpLogHandler({ authorize: 'unauthenticated' })
+  const server = createServer((req, res) => {
+    if (req.method === 'POST') appCheckHeaders.push(req.headers['x-firebase-appcheck'] as string | undefined)
+    void receive(req, res)
+  })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const fetchFromThePagesOrigin = (path: string, init: RequestInit) => fetch(address + path, init)
+  const realFetch = globalThis.fetch
+  globalThis.fetch = ((url: string, init: RequestInit) => realFetch(new URL(new URL(url, address).pathname, address), init)) as typeof fetch
+  const auth = { currentUser: { getIdToken: async () => 'token' } }
+  const getToken = async () => ({ token: 'app-check' })
   try {
     for (const [i, example] of examples.entries()) {
-      const logFunction = new Function('fetch', `return ${example}`)(fetchFromThePagesOrigin) as (payload: unknown) => Promise<void>
+      const logFunction = new Function('httpsLogFunction', 'auth', 'getToken', 'appCheck', `return ${example}`)(
+        client.httpsLogFunction,
+        auth,
+        getToken,
+        {},
+      ) as (payload: unknown) => Promise<void>
       const refusal = await logFunction({ message: 'from an example', severity: 'WARNING', labels: {} }).then(() => '', String)
       assert(`example ${i + 1} is accepted`, refusal === '', refusal)
     }
+    assert('the App Check example sends its header', appCheckHeaders.includes('app-check'), appCheckHeaders.join())
   } finally {
+    globalThis.fetch = realFetch
     server.close()
     server.closeAllConnections()
   }
@@ -316,8 +334,8 @@ function testLabelsTypeIsAnAliasAndExpressExampleMountsWithAppAll() {
   assert('the labels example is a type alias', labels.includes('type MyAppLabels ='))
   assert('and not an interface', !labels.includes('interface MyAppLabels'))
   const handler = sections.find((s) => s.title === 'withLogging and createHttpLogHandler')?.text ?? ''
-  assert("the Express example mounts with app.all('/log'", handler.includes("app.all('/log', createHttpLogHandler("))
-  assert("and never with app.post('/log'", !/^app\.post\('\/log'/m.test(handler))
+  assert("the Express example mounts with app.all('/fsl-client-logs'", handler.includes("app.all('/fsl-client-logs', createHttpLogHandler("))
+  assert("and never with app.post('/fsl-client-logs'", !/^app\.post\('\/fsl-client-logs'/m.test(handler))
 }
 
 const MISTAKES_LINE_FOR_DEPRECATED_NAME: Record<string, { section: string; pattern: string }> = {

@@ -200,7 +200,7 @@ async function handleUnderRequestTrace(
  *     createServer(createHttpLogHandler({ bucket, authorize })).listen(8080)
  *
  * In Express, mount it with `app.all`, so it also answers the browser's `OPTIONS` request:
- * `app.all('/log', createHttpLogHandler({ bucket, authorize }))`. It reads the body itself, up
+ * `app.all('/fsl-client-logs', createHttpLogHandler({ bucket, authorize }))`. It reads the body itself, up
  * to 10 MB of JSON whatever the `Content-Type`. A body a parser has put on `req.body` is used
  * as it is, and then the parser's own limit and types apply.
  *
@@ -208,14 +208,9 @@ async function handleUnderRequestTrace(
  *
  * On the client, point `logFunction` at it:
  *
- *     logFunction: async (payload) => {
- *       const res = await fetch('/log', {
- *         method: 'POST',
- *         headers: { Authorization: `Bearer ${await user.getIdToken()}` },
- *         body: JSON.stringify(payload),
- *       })
- *       if (!res.ok) throw new Error(`log rejected: ${res.status}`)
- *     }
+ *     import { httpsLogFunction } from '@dasasian/firebase-structured-logger/client'
+ *
+ *     logFunction: httpsLogFunction('/fsl-client-logs', () => user.getIdToken())
  *
  * The entry's rules are those of `createClientLogHandler`. Entries it writes carry the
  * request's trace, read from `X-Cloud-Trace-Context` or `traceparent`, so they group with the
