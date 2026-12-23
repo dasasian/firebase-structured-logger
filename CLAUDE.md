@@ -444,8 +444,18 @@ told.
 **A map that is not found is said once.** The receiver warns with the build and the address in the bucket
 where it looked. A wrong bucket and an upload that was forgotten look the same as no fault at all otherwise.
 
-**The cache of maps is limited by the memory it takes, not by the size of the files.** A map in use takes
-about 12 times its text in Node: a limit of 64 MB of text let the cache grow to some 700 MB.
+**The cache of maps is limited by the memory it takes, not by the size of the files.** A decoded map takes
+about 13 times its text in Node and 6 times in Go. So a map is kept parsed, decoded for the stack that
+needs it, and the decoded form is dropped with that stack.
+
+**The answers are remembered, one for each line of a stack.** After a bad release many people send the same
+crash, and each would decode the same maps again. An answer is where one position of one build was
+written: for iOS, one address with every level of inlining. It is kept for each line and not for the whole
+stack, because two stacks often share most of their lines, and a stack begins with a message that can
+differ each time. A map is read and decoded only when a line of it is new, so a repeated crash needs no
+map, also when the map has left the cache. The last 5000 answers are kept, 1 or 2 MB. "Not found" is not
+remembered here, so a map that is uploaded later is not hidden by it. There is no option: a wrong number
+costs some milliseconds, and nobody would know a better one.
 
 **fsl deletes no map and sets no rule for it; that is the developer's.** With no rule the files stay, so
 doing nothing is safe, and it costs little: 100 versions of a large iOS app are about 300 MB. A map holds
