@@ -74,16 +74,16 @@ func parseSourceMap(data []byte) (parsed *sourceMap, err error) {
 
 // position is where the code at a line, from 1, and a column, from 0, was written. The library
 // alone answers from an earlier line, or for code that has no source, where Node's library
-// gives no answer. So the segment is chosen here, and the library is asked for its exact place.
+// gives no answer, so the line's own segments are checked first.
 func (m *sourceMap) position(line, column int) (originalPosition, bool) {
 	if m.consumer == nil || line < 1 || line > len(m.lines) {
 		return originalPosition{}, false
 	}
-	at, fields, found := segmentAt(m.lines[line-1], column)
+	fields, found := fieldsOfSegmentAt(m.lines[line-1], column)
 	if !found || fields < 4 {
 		return originalPosition{}, false
 	}
-	source, name, originalLine, originalColumn, found := m.consumer.Source(line, at)
+	source, name, originalLine, originalColumn, found := m.consumer.Source(line, column)
 	index, err := strconv.Atoi(source)
 	if !found || err != nil || index >= len(m.sources) || m.sources[index] == "" {
 		return originalPosition{}, false
@@ -97,16 +97,17 @@ func (m *sourceMap) position(line, column int) (originalPosition, bool) {
 
 const base64Digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
-// segmentAt is the first segment at the greatest column of a line that is not past the given
-// one. A line whose columns go backwards gives none.
-func segmentAt(line string, column int) (at, fields int, found bool) {
-	current := 0
+// fieldsOfSegmentAt is the number of values of the segment that answers for a column: the
+// first of those at exactly it, else the last one before it. A line whose columns go
+// backwards has none.
+func fieldsOfSegmentAt(line string, column int) (fields int, found bool) {
+	current, at := 0, -1
 	for segment := range strings.SplitSeq(line, ",") {
 		delta, shift, values := 0, 0, 0
 		for i := 0; i < len(segment); i++ {
 			digit := strings.IndexByte(base64Digits, segment[i])
 			if digit < 0 {
-				return 0, 0, false
+				return 0, false
 			}
 			if values == 0 {
 				delta |= (digit & 31) << shift
@@ -120,15 +121,15 @@ func segmentAt(line string, column int) (at, fields int, found bool) {
 			continue
 		}
 		if delta&1 == 1 && delta > 1 {
-			return 0, 0, false
+			return 0, false
 		}
 		current += delta >> 1
 		if current > column {
 			break
 		}
-		if !found || current > at {
+		if current != column || at != column {
 			at, fields, found = current, values, true
 		}
 	}
-	return at, fields, found
+	return fields, found
 }
