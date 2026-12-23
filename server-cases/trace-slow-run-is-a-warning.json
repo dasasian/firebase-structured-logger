@@ -62,7 +62,7 @@
     },
     {
       "severity": "WARNING",
-      "message": "place_order slow: passed 200 ms, still waiting",
+      "message": "place_order slow: passed 200 ms",
       "labels": {
         "appId": "example-app",
         "trace": "place_order",

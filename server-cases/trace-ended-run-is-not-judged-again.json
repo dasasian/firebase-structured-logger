@@ -1,0 +1,30 @@
+{
+  "promise": "A run that ended in time writes nothing when a step with no limit finishes after the run's limit.",
+  "setup": {
+    "appId": "example-app",
+    "traces": {
+      "place_order": {
+        "warnAfterMs": 500
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": "trace",
+      "as": "t",
+      "name": "place_order"
+    },
+    {
+      "do": "step",
+      "trace": "t",
+      "name": "charge_card",
+      "takes": 800,
+      "goesOn": true
+    },
+    {
+      "do": "end",
+      "trace": "t"
+    }
+  ],
+  "lines": []
+}

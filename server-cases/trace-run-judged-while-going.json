@@ -1,0 +1,55 @@
+{
+  "promise": "A run past its limit when a step ends is still going, and its line says so.",
+  "setup": {
+    "appId": "example-app",
+    "traces": {
+      "place_order": {
+        "warnAfterMs": 100
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": "trace",
+      "as": "t",
+      "name": "place_order"
+    },
+    {
+      "do": "step",
+      "trace": "t",
+      "name": "charge_card",
+      "takes": 200
+    },
+    {
+      "do": "end",
+      "trace": "t"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "place_order slow: passed 100 ms, still waiting",
+      "labels": {
+        "appId": "example-app",
+        "trace": "place_order",
+        "slow": "trace"
+      },
+      "context": {
+        "timing": {
+          "elapsedMs": {
+            "atLeast": 200,
+            "under": 2000
+          },
+          "limitMs": 100,
+          "steps": {
+            "charge_card": {
+              "atLeast": 200,
+              "under": 2000
+            }
+          },
+          "waiting": []
+        }
+      }
+    }
+  ]
+}

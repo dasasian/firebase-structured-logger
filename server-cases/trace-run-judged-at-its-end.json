@@ -1,0 +1,57 @@
+{
+  "promise": "A run judged at its end is not still waiting, also with a step that still runs.",
+  "setup": {
+    "appId": "example-app",
+    "traces": {
+      "place_order": {
+        "warnAfterMs": 100
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": "trace",
+      "as": "t",
+      "name": "place_order"
+    },
+    {
+      "do": "step",
+      "trace": "t",
+      "name": "charge_card",
+      "takes": 1000,
+      "goesOn": true
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "end",
+      "trace": "t"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "place_order slow: passed 100 ms",
+      "labels": {
+        "appId": "example-app",
+        "trace": "place_order",
+        "slow": "trace"
+      },
+      "context": {
+        "timing": {
+          "elapsedMs": {
+            "atLeast": 200,
+            "under": 1000
+          },
+          "limitMs": 100,
+          "steps": {},
+          "waiting": [
+            "charge_card"
+          ]
+        }
+      }
+    }
+  ]
+}

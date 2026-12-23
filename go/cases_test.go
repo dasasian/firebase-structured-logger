@@ -16,6 +16,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -41,7 +42,7 @@ var stepFields = map[string][]string{
 	"failsWithLoggedError": {"in"},
 	"failsWithInnerError":  {"in"},
 	"trace":                {"in", "as", "name"},
-	"step":                 {"in", "trace", "name", "takes", "type", "message"},
+	"step":                 {"in", "trace", "name", "takes", "type", "message", "goesOn"},
 	"wait":                 {"in", "ms"},
 	"end":                  {"in", "trace"},
 	"receive":              {"entry", "body", "headers", "authorized", "answer"},
@@ -95,6 +96,7 @@ type step struct {
 	Name         string            `json:"name"`
 	Takes        int               `json:"takes"`
 	Ms           int               `json:"ms"`
+	GoesOn       bool              `json:"goesOn"`
 }
 
 type expectedFile struct {
@@ -262,18 +264,31 @@ type openRequest struct {
 
 type startedTraces map[string]*fsl.Trace
 
+var stepsGoingOn sync.WaitGroup
+
 func runStep(t *testing.T, traces startedTraces, s step) {
 	var failure error
 	if s.Type != "" {
 		failure = errorOfType(t, s.Type, string(s.Message), "")
 	}
-	received := traces[s.Trace].Step(s.Name, func() error {
-		time.Sleep(time.Duration(s.Takes) * time.Millisecond)
-		return failure
-	})
-	if received != failure {
-		t.Errorf("the caller of the step %s got %v, not its own %v", s.Name, received, failure)
+	trace := traces[s.Trace]
+	underWay := make(chan struct{})
+	run := func() {
+		received := trace.Step(s.Name, func() error {
+			close(underWay)
+			time.Sleep(time.Duration(s.Takes) * time.Millisecond)
+			return failure
+		})
+		if received != failure {
+			t.Errorf("the caller of the step %s got %v, not its own %v", s.Name, received, failure)
+		}
 	}
+	if !s.GoesOn {
+		run()
+		return
+	}
+	stepsGoingOn.Go(run)
+	<-underWay
 }
 
 func playStep(t *testing.T, ctx context.Context, traces startedTraces, s step) error {
@@ -443,6 +458,7 @@ func play(t *testing.T, steps []step, storage *fakeStorage, savedByAnAnswer map[
 			<-open.played
 		}
 	}
+	stepsGoingOn.Wait()
 }
 
 func writtenWhile(t *testing.T, run func()) []string {

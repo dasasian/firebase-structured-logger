@@ -43,6 +43,7 @@ type slowness struct {
 	elapsed, limit time.Duration
 	finished       map[string]time.Duration
 	waiting        []string
+	stillGoing     bool
 }
 
 // StartTrace starts a run that is judged by the limits [Config].Traces has for name, as they
@@ -138,8 +139,11 @@ func (t *Trace) judgeStepEnd(name string) *slowness {
 			found = &slowness{slow: "step", step: name, elapsed: took, limit: t.limits.Steps[name]}
 		}
 	}
+	if found == nil && !t.ended {
+		found = t.runPastItsLimit(true)
+	}
 	if found == nil {
-		found = t.pastALimitNow()
+		found = t.runningStepPastItsLimit()
 	}
 	return t.claimTheOneLine(found)
 }
@@ -151,20 +155,28 @@ func (t *Trace) judgeEnd() *slowness {
 		return nil
 	}
 	t.ended = true
-	return t.claimTheOneLine(t.pastALimitNow())
+	found := t.runPastItsLimit(false)
+	if found == nil {
+		found = t.runningStepPastItsLimit()
+	}
+	return t.claimTheOneLine(found)
 }
 
 func past(took, limit time.Duration) bool {
 	return limit > 0 && took >= limit
 }
 
-func (t *Trace) pastALimitNow() *slowness {
+func (t *Trace) runPastItsLimit(stillGoing bool) *slowness {
 	if elapsed := time.Since(t.startedAt); past(elapsed, t.limits.WarnAfter) {
-		return &slowness{slow: "trace", elapsed: elapsed, limit: t.limits.WarnAfter}
+		return &slowness{slow: "trace", elapsed: elapsed, limit: t.limits.WarnAfter, stillGoing: stillGoing}
 	}
+	return nil
+}
+
+func (t *Trace) runningStepPastItsLimit() *slowness {
 	for _, step := range t.running {
 		if took := time.Since(step.startedAt); past(took, t.limits.Steps[step.name]) {
-			return &slowness{slow: "step", step: step.name, elapsed: took, limit: t.limits.Steps[step.name]}
+			return &slowness{slow: "step", step: step.name, elapsed: took, limit: t.limits.Steps[step.name], stillGoing: true}
 		}
 	}
 	return nil
@@ -196,7 +208,10 @@ func (t *Trace) report(found *slowness) {
 	if found.slow == "step" {
 		subject = found.step + " "
 	}
-	message := t.name + " slow: " + subject + "passed " + strconv.FormatFloat(limitMs, 'f', -1, 64) + " ms, still waiting"
+	message := t.name + " slow: " + subject + "passed " + strconv.FormatFloat(limitMs, 'f', -1, 64) + " ms"
+	if found.stillGoing {
+		message += ", still waiting"
+	}
 	LogWarn(t.ctx, message,
 		Labels{"trace": t.name, "run": t.run, "slow": found.slow, "step": found.step},
 		Context{"timing": map[string]any{

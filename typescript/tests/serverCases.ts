@@ -46,7 +46,7 @@ type HandlerStep =
   | { do: 'fails'; in: string; type: string; message: string }
 type TraceStep =
   | { do: 'trace'; in?: string; as: string; name: string }
-  | { do: 'step'; in?: string; trace: string; name: string; takes: number; type?: string; message?: string }
+  | { do: 'step'; in?: string; trace: string; name: string; takes: number; type?: string; message?: string; goesOn?: boolean }
   | { do: 'wait'; in?: string; ms: number }
   | { do: 'end'; in?: string; trace: string }
 type ReceiverStep =
@@ -110,7 +110,7 @@ const STEP_FIELDS: Record<string, string[]> = {
   failsWithLoggedError: ['in'],
   failsWithInnerError: ['in'],
   trace: ['in', 'as', 'name'],
-  step: ['in', 'trace', 'name', 'takes', 'type', 'message'],
+  step: ['in', 'trace', 'name', 'takes', 'type', 'message', 'goesOn'],
   wait: ['in', 'ms'],
   end: ['in', 'trace'],
   receive: ['entry', 'body', 'headers', 'authorized', 'answer'],
@@ -196,6 +196,7 @@ function errorThatEnds(step: HandlerStep, lastLogged: Error | undefined, inner: 
 }
 
 const startedTraces = new Map<string, Trace>()
+const stepsGoingOn: Promise<void>[] = []
 
 async function takeAtLeast(ms: number): Promise<void> {
   const until = Date.now() + ms
@@ -219,7 +220,12 @@ async function runStep(step: TraceStep & { do: 'step' }): Promise<void> {
 
 async function playTrace(step: TraceStep): Promise<void> {
   if (step.do === 'trace') startedTraces.set(step.as, startTrace(step.name))
-  if (step.do === 'step') await runStep(step)
+  if (step.do === 'step' && !step.goesOn) await runStep(step)
+  if (step.do === 'step' && step.goesOn) {
+    const going = runStep(step)
+    going.catch(() => {})
+    stepsGoingOn.push(going)
+  }
   if (step.do === 'wait') await takeAtLeast(step.ms)
   if (step.do === 'end') startedTraces.get(step.trace)!.end()
 }
@@ -331,6 +337,7 @@ async function play(found: ServerCase, savedByAnAnswer: Map<string, string>): Pr
     else await requests.get(step.in)!.play(step)
   }
   await Promise.all([...requests.values()].map((request) => request.outcome))
+  await Promise.all(stepsGoingOn.splice(0))
 }
 
 function comparable(expected: ExpectedLine): Record<string, unknown> {

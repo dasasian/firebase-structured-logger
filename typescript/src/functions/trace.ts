@@ -49,8 +49,7 @@ function startRun(name: string): Trace {
     },
     end() {
       if (run.isEnded) return
-      report(run, run.check())
-      run.end()
+      report(run, run.end())
     },
   }
 }

@@ -1,0 +1,60 @@
+{
+  "promise": "A step that outlives its run is judged by its own limit, and by that only.",
+  "setup": {
+    "appId": "example-app",
+    "traces": {
+      "place_order": {
+        "warnAfterMs": 500,
+        "steps": {
+          "charge_card": 500
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": "trace",
+      "as": "t",
+      "name": "place_order"
+    },
+    {
+      "do": "step",
+      "trace": "t",
+      "name": "charge_card",
+      "takes": 800,
+      "goesOn": true
+    },
+    {
+      "do": "end",
+      "trace": "t"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "place_order slow: charge_card passed 500 ms",
+      "labels": {
+        "appId": "example-app",
+        "trace": "place_order",
+        "slow": "step",
+        "step": "charge_card"
+      },
+      "context": {
+        "timing": {
+          "elapsedMs": {
+            "atLeast": 800,
+            "under": 2500
+          },
+          "limitMs": 500,
+          "steps": {
+            "charge_card": {
+              "atLeast": 800,
+              "under": 2500
+            }
+          },
+          "waiting": []
+        }
+      }
+    }
+  ]
+}

@@ -40,7 +40,7 @@
   "lines": [
     {
       "severity": "WARNING",
-      "message": "place_order slow: charge_card passed 50 ms, still waiting",
+      "message": "place_order slow: charge_card passed 50 ms",
       "labels": {
         "appId": "example-app",
         "trace": "place_order",

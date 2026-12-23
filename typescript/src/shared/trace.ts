@@ -22,6 +22,7 @@ export interface TraceReport {
   limitMs: number
   steps: Record<string, number>
   waiting: string[]
+  stillGoing: boolean
 }
 
 export class TraceRun {
@@ -64,31 +65,41 @@ export class TraceRun {
     return ms
   }
 
-  end(): void {
+  /** Ends the run and returns the first limit crossed at its end, judged as `check()` judges. */
+  end(): TraceReport | undefined {
     this.ended = true
+    return this.checkRunLimit(false) ?? this.checkRunningSteps()
   }
 
   /**
-   * The first limit crossed right now, or undefined. Does not itself mark the
-   * run as reported — callers do that only once they have actually sent it.
+   * The first limit crossed right now, or undefined. The run's own limit is judged only until
+   * `end()`. Does not itself mark the run as reported — callers do that only once they have
+   * actually sent it.
    */
   check(): TraceReport | undefined {
-    if (this.reported || !this.limits) return undefined
-    const limits = this.limits
+    const ofRun = this.ended ? undefined : this.checkRunLimit(true)
+    return ofRun ?? this.checkRunningSteps()
+  }
 
+  private checkRunLimit(stillGoing: boolean): TraceReport | undefined {
+    if (this.reported) return undefined
+    const limitMs = this.limits?.warnAfterMs
     const elapsedMs = this.clock() - this.startedAt
-    if (limits.warnAfterMs !== undefined && elapsedMs >= limits.warnAfterMs) {
-      return {
-        slow: 'trace',
-        elapsedMs,
-        limitMs: limits.warnAfterMs,
-        steps: { ...this.finishedSteps },
-        waiting: [...this.runningSteps.keys()],
-      }
+    if (limitMs === undefined || elapsedMs < limitMs) return undefined
+    return {
+      slow: 'trace',
+      elapsedMs,
+      limitMs,
+      steps: { ...this.finishedSteps },
+      waiting: [...this.runningSteps.keys()],
+      stillGoing,
     }
+  }
 
+  private checkRunningSteps(): TraceReport | undefined {
+    if (this.reported) return undefined
     for (const [stepName, startedAt] of this.runningSteps) {
-      const limitMs = limits.steps?.[stepName]
+      const limitMs = this.limits?.steps?.[stepName]
       if (limitMs === undefined) continue
       const stepElapsedMs = this.clock() - startedAt
       if (stepElapsedMs >= limitMs) {
@@ -99,10 +110,10 @@ export class TraceRun {
           limitMs,
           steps: { ...this.finishedSteps },
           waiting: [...this.runningSteps.keys()],
+          stillGoing: true,
         }
       }
     }
-
     return undefined
   }
 
@@ -124,6 +135,7 @@ export class TraceRun {
       limitMs,
       steps: { ...this.finishedSteps },
       waiting: [...this.runningSteps.keys()],
+      stillGoing: false,
     }
   }
 
@@ -132,10 +144,14 @@ export class TraceRun {
   }
 }
 
-/** The message of a slow-trace entry, e.g. `"app_boot slow: products passed 3000 ms, still waiting"`. */
+/**
+ * The message of a slow-trace entry, e.g. `"app_boot slow: products passed 3000 ms"`. It ends
+ * in `, still waiting` when the step or run that passed its limit has not finished.
+ */
 export function traceMessage(name: string, report: TraceReport): string {
   const subject = report.slow === 'step' ? `${report.step} ` : ''
-  return `${name} slow: ${subject}passed ${report.limitMs} ms, still waiting`
+  const still = report.stillGoing ? ', still waiting' : ''
+  return `${name} slow: ${subject}passed ${report.limitMs} ms${still}`
 }
 
 export function traceLabels(name: string, run: string, report: TraceReport): Record<string, string> {

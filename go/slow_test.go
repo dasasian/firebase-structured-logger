@@ -376,7 +376,7 @@ func TestTheLineOfASlowRun(t *testing.T) {
 		})
 	})
 	timing := timingOf(t, found)
-	if found.Message != "order slow: charge passed 1.5 ms, still waiting" || timing["limitMs"] != 1.5 {
+	if found.Message != "order slow: charge passed 1.5 ms" || timing["limitMs"] != 1.5 {
 		t.Errorf("message %q, timing %v", found.Message, timing)
 	}
 	if elapsed := timing["elapsedMs"].(float64); elapsed != math.Trunc(elapsed) || elapsed < 20 {
