@@ -10,3 +10,6 @@ FSL_LOG_URL =
 // callable: an onCall function (createClientLogFunction).
 // http: a plain endpoint (createHttpLogHandler) that needs no sign-in.
 FSL_LOG_PROTOCOL = callable
+// To upload an archive's symbol maps: set FSL_UPLOAD_MAPS to on and name the bucket.
+FSL_UPLOAD_MAPS = off
+FIREBASE_STORAGE_BUCKET =

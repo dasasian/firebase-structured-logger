@@ -2,6 +2,9 @@ FSL_BUNDLE_PREFIX =
 FSL_TEAM =
 FSL_LOG_URL =
 FSL_LOG_PROTOCOL = callable
+// The "Upload symbols" step: off, so the app builds and archives with no bucket.
+FSL_UPLOAD_MAPS = off
+FIREBASE_STORAGE_BUCKET =
 #include? "Local.xcconfig"
 PRODUCT_BUNDLE_IDENTIFIER = $(FSL_BUNDLE_PREFIX:default=com.example).fslsmoke
 DEVELOPMENT_TEAM = $(FSL_TEAM)

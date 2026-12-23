@@ -57,6 +57,17 @@ over the app and open it. The entry must carry the old `releaseId`. Keep the old
 
 Also turn Airplane Mode on before "Crash": the report must wait and arrive when it is off.
 
+## Upload the symbol maps
+
+The target's last build phase, "Upload symbols", runs `swift/upload-symbols`. It does nothing but in an
+archive, and there `Config/Smoke.xcconfig` turns it off. To upload, set `FSL_UPLOAD_MAPS = on` and
+`FIREBASE_STORAGE_BUCKET` in `Config/Local.xcconfig`, sign `gcloud` in, and use Product, Archive. For an
+archive made earlier:
+
+    FIREBASE_STORAGE_BUCKET=<bucket> swift/upload-symbols <the>.xcarchive
+
+The log receiver must read the same bucket. A crash entry in the log then has `error.readableStack`.
+
 ## Read the stacks on the Mac
 
 1. In the app press "Share all" and AirDrop the files to the Mac.
