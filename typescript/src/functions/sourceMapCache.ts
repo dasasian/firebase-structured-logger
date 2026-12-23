@@ -74,20 +74,14 @@ export function storageSource(bucketName = defaultBucket): StorageSource {
 }
 
 /**
- * Storage-map cache, bounded by approximate bytes with LRU eviction.
+ * The most memory the maps in the Storage cache take, the least recently used going first. A
+ * map is kept parsed and not decoded, and counted at twice its text: what it takes when its
+ * strings need two bytes a character, where most take little more than one.
  *
- * This grows with releases x bundles and lives for the instance's lifetime, so
- * unbounded it is a plausible out-of-memory on a 256MB Cloud Function —
- * presenting as random instance crashes rather than a logging fault, which is
- * miserable to attribute. A real Vite map is ~580KB after `sourcesContent` is
- * stripped, and maps uploaded before 0.4.0 still carry theirs at ~2.2MB.
- *
- * Negative entries (null = confirmed not found) are exempt from the budget.
- * They cost nothing and each one prevents a repeated Storage round-trip on the
- * per-error path — more valuable since a release mismatch now consults Storage
- * first and usually misses.
+ * A map that was not found is kept too and takes no room, so it is not asked for again.
  */
 const MAX_CACHE_BYTES = 64 * 1024 * 1024
+const MEMORY_PER_BYTE_OF_A_PARSED_MAP = 2
 
 interface CacheEntry {
   map: EncodedSourceMap | null
@@ -331,8 +325,7 @@ async function loadStorageSourceMap(
 
     const [content] = await file.download()
     const sourceMap = JSON.parse(content.toString()) as EncodedSourceMap
-    const downloadedBytes = content.length
-    cacheSet(cacheKey, sourceMap, downloadedBytes)
+    cacheSet(cacheKey, sourceMap, content.length * MEMORY_PER_BYTE_OF_A_PARSED_MAP)
     return sourceMap
   } catch (err) {
     console.warn(`[fsl] Failed to load Storage map for ${releaseId}/${fileName}:`, err)

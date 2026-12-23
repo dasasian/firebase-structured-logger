@@ -63,6 +63,7 @@ const SUITES: Suite[] = [
   { name: 'releaseResolution', ownFolder: true },
   { name: 'sourceMapCacheBounds' },
   { name: 'sourceMapCacheKey' },
+  { name: 'sourceMapCacheMemory' },
   { name: 'doctor' },
   { name: 'doctorProcess' },
   { name: 'uploadSourcemapsBackend' },

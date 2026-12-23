@@ -65,29 +65,25 @@ export function parseStackTrace(stack: string): StackFrame[] {
   return frames
 }
 
-// Building a TraceMap decodes the whole mappings string, so keep one per source
-// map instead of rebuilding it for every frame of every stack.
-const tracers = new WeakMap<EncodedSourceMap, TraceMap>()
-
-function tracerFor(sourceMap: EncodedSourceMap): TraceMap {
-  let tracer = tracers.get(sourceMap)
-  if (!tracer) {
-    tracer = new TraceMap(sourceMap)
-    tracers.set(sourceMap, tracer)
-  }
-  return tracer
-}
-
 /**
  * Look up original source location for a generated line/column.
+ *
+ * A decoded map takes many times the memory of the map it was made from, so `decoded` is for
+ * the lookups of one stack and is dropped with it, never kept beside the cached maps.
  */
 export function symbolicate(
   sourceMap: EncodedSourceMap,
   generatedLine: number,
   generatedColumn: number,
+  decoded = new Map<EncodedSourceMap, TraceMap>(),
 ): { source: string; line: number; column: number; name?: string } | null {
   try {
-    const result = originalPositionFor(tracerFor(sourceMap), {
+    let tracer = decoded.get(sourceMap)
+    if (!tracer) {
+      tracer = new TraceMap(sourceMap)
+      decoded.set(sourceMap, tracer)
+    }
+    const result = originalPositionFor(tracer, {
       line: generatedLine,
       column: generatedColumn,
     })
@@ -114,13 +110,14 @@ export function symbolicateStackTrace(
   frames: StackFrame[],
   resolve: (frame: StackFrame) => EncodedSourceMap | null | undefined,
 ): StackFrame[] {
+  const decoded = new Map<EncodedSourceMap, TraceMap>()
   return frames.map((frame) => {
     if (!frame.lineNumber || !frame.columnNumber || !frame.fileName) return frame
 
     const sourceMap = resolve(frame)
     if (!sourceMap) return frame
 
-    const result = symbolicate(sourceMap, frame.lineNumber, frame.columnNumber)
+    const result = symbolicate(sourceMap, frame.lineNumber, frame.columnNumber, decoded)
     if (!result) return frame
 
     return {

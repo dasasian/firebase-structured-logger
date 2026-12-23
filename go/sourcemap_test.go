@@ -38,7 +38,7 @@ func jsonLines[T any](t *testing.T, path string) []T {
 	return all
 }
 
-func testMap(t *testing.T, path string) *sourceMap {
+func testMap(t *testing.T, path string) decodedMap {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -48,7 +48,7 @@ func testMap(t *testing.T, path string) *sourceMap {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return found
+	return found.decoded()
 }
 
 func TestTheSamePositionsGiveTheAnswersOfNodesLibrary(t *testing.T) {

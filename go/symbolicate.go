@@ -104,13 +104,19 @@ func readableStack(ctx context.Context, releaseID, stack string) (readable strin
 	if len(maps) == 0 {
 		return stack
 	}
+	sourceMaps.decoding.Lock()
+	defer sourceMaps.decoding.Unlock()
+	decoded := map[string]decodedMap{}
+	for bundle, loaded := range maps {
+		decoded[bundle] = loaded.decoded()
+	}
 	lines := make([]string, len(frames))
 	for i, frame := range frames {
 		if frame.fileName == "" {
 			lines[i] = frame.raw
 			continue
 		}
-		if found := maps[bundleOf(frame.fileName)]; found != nil && frame.line != 0 && frame.column != 0 {
+		if found, there := decoded[bundleOf(frame.fileName)]; there && frame.line != 0 && frame.column != 0 {
 			if position, ok := found.position(frame.line, frame.column); ok {
 				frame.fileName, frame.line, frame.column = position.source, position.line, position.column
 				if position.name != "" {

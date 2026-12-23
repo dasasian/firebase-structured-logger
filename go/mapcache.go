@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	maxCachedMapBytes = 64 * 1024 * 1024
-	embeddedMapFolder = "sourcemaps/current"
-	releaseMarker     = ".release"
+	maxCachedMapBytes         = 64 * 1024 * 1024
+	memoryPerByteOfAParsedMap = 2
+	embeddedMapFolder         = "sourcemaps/current"
+	releaseMarker             = ".release"
 )
 
 var mapReadLimit = 10 * time.Second
@@ -34,6 +35,7 @@ type mapRead struct {
 // room in the limit.
 type mapStore struct {
 	mu        sync.Mutex
+	decoding  sync.Mutex
 	recent    *list.List
 	stored    map[string]*list.Element
 	reading   map[string]*mapRead
@@ -161,7 +163,7 @@ func (s *mapStore) storedMap(ctx context.Context, releaseID, fileName string) *s
 		if err != nil && !errors.Is(err, errObjectNotThere) {
 			notice("Failed to load Storage map for %s/%s: %s", releaseID, fileName, oneLineOf(err))
 		}
-		return found, len(data), true
+		return found, len(data) * memoryPerByteOfAParsedMap, true
 	})
 }
 

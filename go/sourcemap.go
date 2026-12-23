@@ -9,9 +9,14 @@ import (
 )
 
 type sourceMap struct {
-	lines    []string
+	mappings string
 	sources  []string
 	names    []string
+}
+
+type decodedMap struct {
+	*sourceMap
+	lines    []string
 	consumer *sourcemap.Consumer
 }
 
@@ -22,8 +27,7 @@ type originalPosition struct {
 
 var errNotASourceMap = errors.New("the file is not a source map")
 
-// parseSourceMap gives an error for a file that is no JSON object. One whose mappings cannot
-// be used gives a map with no answers, as Node's library does.
+// parseSourceMap gives an error for a file that is no JSON object.
 func parseSourceMap(data []byte) (parsed *sourceMap, err error) {
 	read, err := parseJSON(data)
 	if err != nil {
@@ -33,24 +37,13 @@ func parseSourceMap(data []byte) (parsed *sourceMap, err error) {
 	if !isObject {
 		return nil, errNotASourceMap
 	}
-	parsed = &sourceMap{}
-	mappings, isText := found.value("mappings").(string)
-	if !isText {
-		return parsed, nil
-	}
+	parsed = &sourceMap{mappings: found.text("mappings")}
 	root := found.text("sourceRoot")
 	if root != "" {
 		root += "/"
 	}
 	sources, _ := found.value("sources").([]any)
 	names, _ := found.value("names").([]any)
-	numbered := func(count int) []any {
-		list := make([]any, count)
-		for i := range list {
-			list[i] = strconv.Itoa(i)
-		}
-		return list
-	}
 	for _, source := range sources {
 		text, _ := source.(string)
 		parsed.sources = append(parsed.sources, normalizedSource(root+text))
@@ -59,23 +52,38 @@ func parseSourceMap(data []byte) (parsed *sourceMap, err error) {
 		text, _ := name.(string)
 		parsed.names = append(parsed.names, text)
 	}
+	return parsed, nil
+}
+
+// decoded takes several times the memory of the map, so it is made for one stack and dropped
+// with it, never kept in the cache. A map whose mappings cannot be used gives no answers, as
+// with Node's library.
+func (m *sourceMap) decoded() (result decodedMap) {
+	result.sourceMap = m
 	defer func() {
 		if failure := recover(); failure != nil {
-			parsed.consumer = nil
+			result.consumer = nil
 		}
 	}()
-	consumer, err := sourcemap.Parse("", encodeJSON(objectOf(
-		"version", 3, "sources", numbered(len(sources)), "names", numbered(len(names)), "mappings", mappings)))
-	if err == nil {
-		parsed.consumer, parsed.lines = consumer, strings.Split(mappings, ";")
+	numbered := func(count int) []any {
+		list := make([]any, count)
+		for i := range list {
+			list[i] = strconv.Itoa(i)
+		}
+		return list
 	}
-	return parsed, nil
+	consumer, err := sourcemap.Parse("", encodeJSON(objectOf(
+		"version", 3, "sources", numbered(len(m.sources)), "names", numbered(len(m.names)), "mappings", m.mappings)))
+	if err == nil {
+		result.consumer, result.lines = consumer, strings.Split(m.mappings, ";")
+	}
+	return result
 }
 
 // position is where the code at a line, from 1, and a column, from 0, was written. The library
 // alone answers from an earlier line, or for code that has no source, where Node's library
 // gives no answer, so the line's own segments are checked first.
-func (m *sourceMap) position(line, column int) (originalPosition, bool) {
+func (m decodedMap) position(line, column int) (originalPosition, bool) {
 	if m.consumer == nil || line < 1 || line > len(m.lines) {
 		return originalPosition{}, false
 	}
