@@ -84,11 +84,11 @@ struct WaitingEntries {
         let attachmentsFile: String
     }
 
-    let folder: WaitingFolder
+    let folder: FolderOutOfBackups
     private var items: [Item] = []
     private var isLoaded = false
 
-    init(folder: WaitingFolder) {
+    init(folder: FolderOutOfBackups) {
         self.folder = folder
     }
 

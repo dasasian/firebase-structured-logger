@@ -33,6 +33,11 @@ package final class FSLClient: Sendable {
         var resets = 0
         var newestSend: Task<Void, Never>?
         var signals: SystemSignals?
+        var hangSeverity: LogSeverity?
+        var listener: CrashReportListener?
+        var runs: RunRecords
+        var recorded: RunRecord?
+        var reportsBeforeSetup: [[CrashReport]] = []
 
         var recordsTheTrail: Bool { consent != .notGranted }
     }
@@ -46,22 +51,41 @@ package final class FSLClient: Sendable {
     }
 
     private let state: OSAllocatedUnfairLock<State>
-    private let folder: WaitingFolder
+    private let folder: FolderOutOfBackups
     private let now: @Sendable () -> Date
+    private let startedAt: Date
     private let elapsed: @Sendable () -> Duration
     private let isPreview: Bool
     private let observesSystem: Bool
+    private let run: Run
+    private let startListening: @Sendable (CrashReportListener) -> Void
 
-    package init(
+    /// What tells this run of the app apart in the record of a crash.
+    struct Run: Sendable {
+        var processId: Int32 = ProcessInfo.processInfo.processIdentifier
+        var appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        var appBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        var appBinary = Bundle.main.executableURL?.lastPathComponent ?? ""
+    }
+
+    init(
         now: @escaping @Sendable () -> Date = { Date() },
         elapsed: @escaping @Sendable () -> Duration = FSLClient.timeThatTheDeviceClockCannotMove(),
         environment: [String: String] = ProcessInfo.processInfo.environment,
         observesSystem: Bool = false,
-        folder: URL? = nil
+        folder: URL? = nil,
+        runsFolder: URL? = nil,
+        run: Run = Run(),
+        startListening: (@Sendable (CrashReportListener) -> Void)? = nil
     ) {
-        let waitingFolder = WaitingFolder(folder ?? WaitingFolder.standard)
+        let waitingFolder = FolderOutOfBackups(folder ?? FolderOutOfBackups.ofWaitingEntries)
         self.folder = waitingFolder
-        state = OSAllocatedUnfairLock(uncheckedState: State(waiting: WaitingEntries(folder: waitingFolder)))
+        let besideTheFolder = folder.map { $0.deletingLastPathComponent().appending(path: "\($0.lastPathComponent)-runs", directoryHint: .isDirectory) }
+        let runs = RunRecords(folder: FolderOutOfBackups(runsFolder ?? besideTheFolder ?? FolderOutOfBackups.ofRuns))
+        state = OSAllocatedUnfairLock(uncheckedState: State(waiting: WaitingEntries(folder: waitingFolder), runs: runs))
+        self.run = run
+        self.startListening = startListening ?? { if observesSystem { $0.start() } }
+        startedAt = now()
         self.now = now
         self.elapsed = elapsed
         isPreview = environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
@@ -90,7 +114,7 @@ package final class FSLClient: Sendable {
         if rateLimitOptions.reservedForErrors > rateLimitOptions.burstLimit / 2 {
             Diagnostics.log.warning("reservedForErrors above half of burstLimit counts as half, so warnings always have room")
         }
-        state.withLockUnchecked { state in
+        changing { state in
             if state.settings != nil {
                 state.userId = nil
                 state.userLabels = [:]
@@ -108,11 +132,35 @@ package final class FSLClient: Sendable {
             if !isPreview { state.waiting.load(at: now()) }
             apply(consent, to: &state)
             sendWhatWaits(&state)
+            deliverReportsFromBeforeSetup(&state)
         }
     }
 
     func setConsent(_ consent: Consent) {
-        state.withLockUnchecked { apply(consent, to: &$0) }
+        changing { apply(consent, to: &$0) }
+    }
+
+    func enableCrashReports(hangSeverity: LogSeverity) {
+        if isPreview { return }
+        let newListener: CrashReportListener? = changing { state in
+            state.hangSeverity = hangSeverity
+            deliverReportsFromBeforeSetup(&state)
+            guard state.listener == nil else { return nil }
+            let listener = CrashReportListener { [weak self] reports in self?.receive(reports) }
+            state.listener = listener
+            return listener
+        }
+        if let newListener { startListening(newListener) }
+    }
+
+    /// The crashes and freezes of one delivery. Reports that come before `configure` and
+    /// `enableCrashReports` wait for them.
+    func receive(_ reports: [CrashReport]) {
+        if isPreview || reports.isEmpty { return }
+        changing { state in
+            state.reportsBeforeSetup.append(reports)
+            deliverReportsFromBeforeSetup(&state)
+        }
     }
 
     var waitingEntryCount: Int {
@@ -124,14 +172,14 @@ package final class FSLClient: Sendable {
     }
 
     func setUser(_ userId: String, labels: FSL.Labels) {
-        state.withLockUnchecked { state in
+        changing { state in
             state.userId = userId
             state.userLabels = labels
         }
     }
 
     func clearUser() {
-        state.withLockUnchecked { state in
+        changing { state in
             state.userId = nil
             state.userLabels = [:]
             settleScreen(in: &state)
@@ -152,7 +200,7 @@ package final class FSLClient: Sendable {
     }
 
     private func addStep(_ type: LogPayload.Breadcrumb.Kind, _ name: String) {
-        state.withLockUnchecked { addToTrail(type, name, in: &$0) }
+        changing { addToTrail(type, name, in: &$0) }
     }
 
     private func addToTrail(_ type: LogPayload.Breadcrumb.Kind, _ name: String, in state: inout State) {
@@ -161,7 +209,7 @@ package final class FSLClient: Sendable {
     }
 
     func navigatedTo(_ screen: String, route: String?, ids: [String]) {
-        state.withLockUnchecked { state in
+        changing { state in
             settleScreen(in: &state)
             let named = NamedScreen(screen, route: route, ids: ids)
             state.places.nameByCallAsAlreadyStepped(named)
@@ -196,8 +244,8 @@ package final class FSLClient: Sendable {
     }
 
     private func changePlaces(_ change: (inout Places, Date) -> Void) {
-        state.withLockUnchecked { change(&$0.places, now()) }
-        RunLoop.main.perform { [self] in state.withLockUnchecked { settleScreen(in: &$0) } }
+        changing { change(&$0.places, now()) }
+        RunLoop.main.perform { [self] in changing { settleScreen(in: &$0) } }
     }
 
     private func settleScreen(in state: inout State) {
@@ -295,7 +343,7 @@ package final class FSLClient: Sendable {
     ) {
         if isPreview { return }
         let contextValues = ContextValues.json(of: context)
-        state.withLockUnchecked { state in
+        changing { state in
             guard let settings = state.settings else {
                 Diagnostics.log.error("A log entry is dropped: FSL.configure has not been called")
                 return
@@ -306,12 +354,7 @@ package final class FSLClient: Sendable {
             let writtenAt = now()
             settleScreen(in: &state)
 
-            var labels: FSL.Labels = ["appId": settings.appId, "releaseId": settings.releaseId, "userId": state.userId]
-            labels.merge(state.places.labels) { _, place in place }
-            for (name, value) in DeviceLabels.current {
-                labels[FSL.LabelKey(name)] = value
-            }
-            labels.merge(state.userLabels) { _, user in user }
+            var labels = Self.standingLabels(settings: settings, state: state)
             labels.merge(callLabels) { _, given in given }
             var sentLabels = Self.withoutMissingValues(labels)
 
@@ -372,7 +415,7 @@ package final class FSLClient: Sendable {
     }
 
     package func connectionChanged(isOnline: Bool) {
-        state.withLockUnchecked { state in
+        changing { state in
             guard state.isOnline != isOnline else { return }
             state.isOnline = isOnline
             addToTrail(.state, isOnline ? "connection_back" : "connection_lost", in: &state)
@@ -410,7 +453,7 @@ package final class FSLClient: Sendable {
     }
 
     package func resetSession() {
-        state.withLockUnchecked { state in
+        changing { state in
             state.trail.clear()
             state.places.forgetTheNamedScreen()
             state.limiter = state.limiter.map { RateLimiter(config: $0.config, now: now()) }
@@ -422,7 +465,7 @@ package final class FSLClient: Sendable {
     }
 
     private func visibilityChanged(isInBackground: Bool) {
-        state.withLockUnchecked { state in
+        changing { state in
             state.judgedRuns = []
             guard state.isInBackground != isInBackground else { return }
             state.isInBackground = isInBackground
@@ -443,6 +486,8 @@ package final class FSLClient: Sendable {
             if !isPreview { state.waiting.keepOnlyFeedbackAndWithoutItsTrail(at: now()) }
             state.limiter?.forgetRepeatCounts()
             state.refusals += 1
+            if !isPreview { state.runs.deleteEveryRecord() }
+            state.recorded = nil
         }
     }
 
@@ -460,6 +505,97 @@ package final class FSLClient: Sendable {
                 )
             }
         }
+    }
+
+    private static func standingLabels(settings: Settings, state: State) -> FSL.Labels {
+        var labels: FSL.Labels = ["appId": settings.appId, "releaseId": settings.releaseId, "userId": state.userId]
+        labels.merge(state.places.labels) { _, place in place }
+        for (name, value) in DeviceLabels.current {
+            labels[FSL.LabelKey(name)] = value
+        }
+        labels.merge(state.userLabels) { _, user in user }
+        return labels
+    }
+
+    /// Every change of what a record holds goes through here, and is on disk when the call returns,
+    /// because a run that crashes gets no last word.
+    @discardableResult
+    private func changing<Result>(_ change: (inout State) -> Result) -> Result {
+        state.withLockUnchecked { state in
+            let result = change(&state)
+            keepRecord(&state)
+            return result
+        }
+    }
+
+    private func keepRecord(_ state: inout State) {
+        guard state.hangSeverity != nil, let settings = state.settings, state.recordsTheTrail, !isPreview else { return }
+        let time = now()
+        var placesAsSettled = state.places
+        var trail = state.trail
+        if let (screen, changedAt) = placesAsSettled.takeNewScreenInFront() {
+            trail.add(.nav, screen.name, data: screen.stepData, at: changedAt)
+        }
+        var record = RunRecord(
+            processId: run.processId, startedAtMilliseconds: startedAt.millisecondsSince1970,
+            appVersion: run.appVersion, appBuild: run.appBuild,
+            changedAtMilliseconds: state.recorded?.changedAtMilliseconds ?? 0,
+            labels: Self.withoutMissingValues(Self.standingLabels(settings: settings, state: state)),
+            trail: trail.read(at: time).map(\.json)
+        )
+        if record == state.recorded { return }
+        record.changedAtMilliseconds = time.millisecondsSince1970
+        state.recorded = record
+        state.runs.write(record)
+    }
+
+    private func deliverReportsFromBeforeSetup(_ state: inout State) {
+        guard let settings = state.settings, let hangSeverity = state.hangSeverity else { return }
+        let deliveries = state.reportsBeforeSetup
+        state.reportsBeforeSetup = []
+        for reports in deliveries {
+            let fingerprint = CrashReport.fingerprint(of: reports)
+            if state.runs.hasDelivered(fingerprint) { continue }
+            for report in reports.sorted(by: { $0.end < $1.end }) where state.consent != .notGranted {
+                let severity: LogSeverity = switch report.kind {
+                case .crash: .error
+                case .freeze: hangSeverity
+                }
+                if severity.rank > settings.minSeverity.rank { continue }
+                let payload = payload(of: report, severity: severity, settings: settings, state: state)
+                saveAndSend(
+                    Entry(payload: payload, writtenAt: now(), isFeedback: false, refusalsBefore: state.refusals, resetsBefore: state.resets),
+                    in: &state
+                )
+            }
+            state.runs.rememberDelivered(fingerprint)
+        }
+    }
+
+    private func payload(of report: CrashReport, severity: LogSeverity, settings: Settings, state: State) -> LogPayload {
+        let record = state.runs.record(
+            processId: report.processId, appVersion: report.appVersion, appBuild: report.appBuild,
+            startedBy: report.end, notStartedAt: startedAt.millisecondsSince1970
+        )
+        var labels = record?.labels ?? DeviceLabels.current.merging(
+            ["appId": settings.appId, "releaseId": "\(report.appVersion)+\(report.appBuild)"]
+        ) { _, own in own }
+        labels["errorType"] = report.errorType
+        if case .crash = report.kind { labels["errorCategory"] = "crash" }
+        labels["sentLate"] = "true"
+        labels["clientEntryId"] = UUID().uuidString
+        let nativeStack = report.stackLines.joined(separator: "\n")
+        return LogPayload(
+            message: report.message,
+            severity: severity,
+            labels: labels,
+            breadcrumbs: record.map { $0.trail.compactMap(LogPayload.Breadcrumb.init) },
+            error: LogPayload.ErrorPayload(
+                message: report.shortDescription, stack: report.stack(appBinary: run.appBinary), name: report.errorType,
+                cause: nil, nativeStack: nativeStack.isEmpty ? nil : nativeStack
+            ),
+            timestamp: (record?.changedAt ?? report.end).iso8601WithMilliseconds
+        )
     }
 
     private static func payload(of summary: RateLimiter.Summary, settings: Settings, state: State) -> LogPayload {

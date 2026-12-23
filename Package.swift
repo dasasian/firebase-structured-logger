@@ -9,7 +9,11 @@ let package = Package(
         .library(name: "FirebaseStructuredLoggerTesting", targets: ["FirebaseStructuredLoggerTesting"]),
     ],
     targets: [
-        .target(name: "FirebaseStructuredLogger", path: "swift/Sources/FirebaseStructuredLogger"),
+        .target(
+            name: "FirebaseStructuredLogger",
+            path: "swift/Sources/FirebaseStructuredLogger",
+            resources: [.copy("PrivacyInfo.xcprivacy")]
+        ),
         .target(
             name: "FirebaseStructuredLoggerTesting",
             dependencies: ["FirebaseStructuredLogger"],

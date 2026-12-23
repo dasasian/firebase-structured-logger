@@ -179,6 +179,21 @@ public enum FSL {
         FSLClient.shared.startTrace(named: name.description)
     }
 
+    /// Sends a crash as an `ERROR`, and a freeze the app came back from as a `hangSeverity` entry,
+    /// with the trail, screen, labels and release of the run they happened in. Call it at launch,
+    /// after `configure`. Without it fsl keeps no record of a run and hears nothing.
+    ///
+    /// A report comes from MetricKit, at a later launch, often the next one, and can take a day or not
+    /// come at all. A run with a debugger attached is not reported. MetricKit reports what the
+    /// iPhone's owner agreed to share: turn on "Share iPhone Analytics" and "Share With App
+    /// Developers" in Settings, Privacy & Security, Analytics & Improvements, to see reports on a
+    /// phone of your own. fsl installs no crash handler, so another crash reporter works beside it.
+    ///
+    /// - Parameter hangSeverity: How much a freeze matters. Below `minSeverity`, freezes are not sent.
+    public static func enableCrashReports(hangSeverity: LogSeverity = .warning) {
+        FSLClient.shared.enableCrashReports(hangSeverity: hangSeverity)
+    }
+
     /// Sends an error, a warning and an info entry labelled `errorType: fsl-verify`, to check a new
     /// setup. The info entry goes only where the severity floor lets it through.
     public static func sendTestLog() {

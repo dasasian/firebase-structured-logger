@@ -1,10 +1,11 @@
 import Foundation
 
-/// The folder the waiting entries are in. It is left out of backups, and its files can be read and
-/// written once the phone has been unlocked after it started, locked or not. Attachments are
-/// written, read and deleted on a queue of their own, in the order asked.
-final class WaitingFolder: Sendable {
-    static let standard = URL.applicationSupportDirectory.appending(path: "FirebaseStructuredLogger/waiting", directoryHint: .isDirectory)
+/// A folder of fsl's: the waiting entries, or the records of runs. It is left out of backups, and its
+/// files can be read and written once the phone has been unlocked after it started, locked or not.
+/// Attachments are written, read and deleted on a queue of their own, in the order asked.
+final class FolderOutOfBackups: Sendable {
+    static let ofWaitingEntries = URL.applicationSupportDirectory.appending(path: "FirebaseStructuredLogger/waiting", directoryHint: .isDirectory)
+    static let ofRuns = URL.applicationSupportDirectory.appending(path: "FirebaseStructuredLogger/runs", directoryHint: .isDirectory)
 
     private let url: URL
     private let attachmentQueue = DispatchQueue(label: "FirebaseStructuredLogger.attachments", qos: .utility)

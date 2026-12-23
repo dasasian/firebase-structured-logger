@@ -209,7 +209,8 @@ process id in the report, the newest record of an earlier run with the same rele
 with none of the same release, no trail.
 
 `nativeStack` holds the thread that crashed or logged, its newest 100 lines, so an endless recursion
-cannot make an entry too large.
+cannot make an entry too large. Before iOS 27, MetricKit writes no JSON at all for a stack of 255
+frames or more, so such a crash arrives with no call stack.
 
 The record holds a user id, so its folder is left out of backups. With crash reports off, no
 record is written.

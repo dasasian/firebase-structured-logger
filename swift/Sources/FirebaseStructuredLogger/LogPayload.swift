@@ -112,7 +112,7 @@ extension LogPayload {
     }
 }
 
-private extension LogPayload.Breadcrumb {
+extension LogPayload.Breadcrumb {
     init?(_ json: JSONValue) {
         guard let fields = json.fields, case .integer(let timestamp)? = fields["timestamp"],
               let type = fields["type"]?.text.flatMap(Kind.init), let name = fields["name"]?.text
@@ -128,7 +128,7 @@ private extension LogPayload.ErrorPayload {
     }
 }
 
-enum JSONValue: Codable, Sendable {
+enum JSONValue: Codable, Equatable, Sendable {
     case null
     case bool(Bool)
     case integer(Int64)

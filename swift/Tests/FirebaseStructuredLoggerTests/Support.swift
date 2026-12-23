@@ -105,6 +105,7 @@ class FSLTestCase: XCTestCase {
         await client.settled()
         try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path(percentEncoded: false))
         try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.removeItem(at: URL(filePath: "\(folder.path(percentEncoded: false).dropLast())-runs"))
         try await super.tearDown()
     }
 
