@@ -351,7 +351,7 @@ configureAttachments({ bucket: 'my-app-user-content', prefix: 'evidence' })
 - `configureAttachments(` inside a request handler or passed per handler → it is global → call it once at module load.
 - `logError(` with attachments in a handler with no `withLogging(` around it → nothing waits for the upload, and the server can lose the CPU before the file is saved → wrap the handler in `withLogging`.
 - `configureAttachments({ answerBeforeSaved: true })` on a Cloud Run service or function that has the CPU only while it handles a request → a file can be lost after the answer while its entry says `hasAttachments` → leave the option out.
-- No bucket and no `firebase-admin` installed → attachments are dropped and the log says so once → name a `bucket` on the handler.
+- No bucket named, and `firebase-admin` not installed or `initializeApp()` not called → attachments are dropped and the log says so once → name a `bucket` on the handler, or call `initializeApp()`.
 - No lifecycle rule on `logAttachments/` → nothing expires attachments → add a lifecycle rule.
 
 ## Feedback

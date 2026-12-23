@@ -14,9 +14,12 @@ import { embeddedMapPath, embeddedMarkerPath, storageMapPath } from '../shared/p
  * `require` on a backend without firebase-admin, even one that never touches Storage
  * (#39). So Storage is resolved on first use, down a chain:
  *
- *   1. firebase-admin installed       -> its Storage, and its default bucket (today's path)
- *   2. not installed, a bucket named  -> @google-cloud/storage with that bucket
- *   3. neither                        -> no Storage; warned once, see warnNoStorage
+ *   1. firebase-admin installed and set up  -> its Storage, and its default bucket
+ *   2. otherwise, a bucket named           -> @google-cloud/storage with that bucket
+ *   3. neither                             -> no Storage; warned once, see warnNoStorage
+ *
+ * "Set up" means that initializeApp() has made the default app. It is asked at each use,
+ * because an app can log before it calls initializeApp().
  *
  * Step 2 needs the name because only firebase-admin knows the app's default bucket.
  * @google-cloud/storage is a regular dependency (the `fsl` CLI uses it); it is loaded
@@ -40,6 +43,15 @@ function loadCloudStorage(): typeof CloudStorage {
 /** Which step of the chain Storage resolves to. */
 export type StorageSource = 'firebase-admin' | 'google-cloud-storage' | 'none'
 
+function lacksDefaultApp(admin: typeof FirebaseAdminStorage): boolean {
+  try {
+    admin.getStorage()
+    return false
+  } catch (err) {
+    return (err as { code?: unknown }).code === 'app/no-app'
+  }
+}
+
 // undefined = not yet resolved. Resolved once: a package is either installed or not
 // for the life of the process, and this sits on the per-error path.
 let adminStorage: typeof FirebaseAdminStorage | null | undefined
@@ -50,9 +62,14 @@ function resolveAdminStorage(): typeof FirebaseAdminStorage | null {
   return adminStorage
 }
 
+function adminStorageWithAnApp(): typeof FirebaseAdminStorage | null {
+  const admin = resolveAdminStorage()
+  return admin && !lacksDefaultApp(admin) ? admin : null
+}
+
 /** Which step of the chain a lookup for `bucketName` would take. */
 export function storageSource(bucketName = defaultBucket): StorageSource {
-  if (resolveAdminStorage()) return 'firebase-admin'
+  if (adminStorageWithAnApp()) return 'firebase-admin'
   return bucketName ? 'google-cloud-storage' : 'none'
 }
 
@@ -204,11 +221,11 @@ export function resetAttachmentConfig(): void {
  * `.d.ts` would need to name `Bucket` from a path inside `node_modules`, which
  * TypeScript 7 rejects as non-portable (TS2883).
  *
- * firebase-admin throws from here, synchronously, when there is no initialised app
- * or no default bucket; callers on the per-error path treat that as a miss.
+ * firebase-admin throws from here, synchronously, when it is set up with no default
+ * bucket and none is named; callers on the per-error path treat that as a miss.
  */
 export function getBucket(bucketName = defaultBucket): Bucket | null {
-  const admin = resolveAdminStorage()
+  const admin = adminStorageWithAnApp()
   if (admin) return bucketName ? admin.getStorage().bucket(bucketName) : admin.getStorage().bucket()
   if (bucketName) {
     cloudStorage ??= new (loadCloudStorage().Storage)()
@@ -228,11 +245,14 @@ let warnedNoStorage = false
 function warnNoStorage(): void {
   if (warnedNoStorage) return
   warnedNoStorage = true
-  console.warn('[fsl] No Storage: firebase-admin is not installed and no bucket is named.')
+  const [cause, otherFix] = resolveAdminStorage()
+    ? ['is installed but initializeApp() was not called, and', 'call initializeApp()']
+    : ['is not installed and', 'install firebase-admin']
+  console.warn(`[fsl] No Storage: firebase-admin ${cause} no bucket is named.`)
   console.warn("[fsl]   Only the source maps embedded in this deploy resolve; errors from older")
   console.warn('[fsl]   releases stay minified, and attachments are dropped (the log entry is kept).')
   console.warn('[fsl]   Fix: name a bucket (createHttpLogHandler({ bucket }) or')
-  console.warn('[fsl]   configureAttachments({ bucket })), or install firebase-admin.')
+  console.warn(`[fsl]   configureAttachments({ bucket })), or ${otherFix}.`)
 }
 
 /** Forget which Storage the chain resolved to, and the warning. Tests only. */
@@ -398,9 +418,10 @@ function warnNothingResolved(
   warnedMisses.add(key)
 
   const bucket = bucketName ?? defaultBucket ?? '<project default>'
+  const whyNoAdminStorage = resolveAdminStorage() ? 'initializeApp() not called' : 'no firebase-admin'
   const storage =
     storageSource(bucketName) === 'none'
-      ? 'not available (no firebase-admin, no bucket named)'
+      ? `not available (${whyNoAdminStorage}, no bucket named)`
       : `gs://${bucket}/${storageMapPath(releaseId, fileName, prefix)} (not found)`
   console.warn(
     `[fsl] No source map for '${fileName}' at release '${releaseId}' — this stack stays minified.`,
