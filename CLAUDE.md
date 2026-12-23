@@ -433,6 +433,11 @@ most builds there are not released. Where `CI` is set, the build stops, or a rel
 stacks nobody can read. A CI job that builds only to check, as for a pull request, sets
 `FSL_UPLOAD_MAPS=off`; so the job that forgets is the one that is told.
 
+**Maps are kept, and nothing deletes them.** A rule by age cannot tell an old version from the one people
+still use: an app that is not released for a year would lose the map of its current version. A map holds
+names from the code and no person's data, and 100 versions of a large iOS app are about 300 MB. So the docs
+recommend no lifecycle rule for `sourcemaps/`, unlike `logAttachments/`, which holds what users sent.
+
 **The sign-in is Google's, and fsl adds no account and no token.** The rule for a key file is the one of
 the other tools: named in `GOOGLE_APPLICATION_CREDENTIALS`, it is used and nothing else is. The maps are
 not sent through the log receiver, which has access to the bucket already: it would then take files from
