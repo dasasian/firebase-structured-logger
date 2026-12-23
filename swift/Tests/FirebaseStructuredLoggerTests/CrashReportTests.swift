@@ -275,6 +275,16 @@ final class CrashReportTests: FSLTestCase {
         }
     }
 
+    func testAFreezeOfARunThatRestoredItsSessionNamesTheUser() async {
+        launch(pid: 100)
+        FSL.bc.action("open")
+        FSL.setUser("user-1", labels: ["plan": "pro"])
+        launch(pid: 200)
+        let frozen = await deliver(freeze(end: clock.now)).first
+        XCTAssertEqual(frozen?.labels["userId"], "user-1")
+        XCTAssertEqual(frozen?.labels["plan"], "pro")
+    }
+
     func testAFreezeOfARunWhoseUserChangedNamesNoUser() async {
         launch(pid: 100)
         FSL.setUser("user-1", labels: ["plan": "pro"])

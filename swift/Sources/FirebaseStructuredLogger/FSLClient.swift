@@ -537,7 +537,8 @@ package final class FSLClient: Sendable {
             trail.add(.nav, screen.name, data: screen.stepData, at: changedAt)
         }
         let labels = Self.withoutMissingValues(Self.standingLabels(settings: settings, state: state))
-        let hasTheUserChanged = state.recorded.map { $0.labelsOfAChangedUser != nil || $0.labels["userId"] != labels["userId"] } ?? false
+        let userBefore = state.recorded?.labels["userId"]
+        let hasTheUserChanged = state.recorded?.labelsOfAChangedUser != nil || (userBefore != nil && userBefore != labels["userId"])
         var record = RunRecord(
             processId: run.processId, startedAtMilliseconds: startedAt.millisecondsSince1970,
             appVersion: run.appVersion, appBuild: run.appBuild,

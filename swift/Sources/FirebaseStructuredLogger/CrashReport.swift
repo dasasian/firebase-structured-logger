@@ -41,11 +41,11 @@ struct CrashReport: Sendable {
         stackLines = Self.lines(of: threadRoots, kind: kind)
     }
 
-    /// The message of the entry, which is fixed.
     var isFreeze: Bool {
         if case .freeze = kind { true } else { false }
     }
 
+    /// The message of the entry, which is fixed.
     var message: String {
         switch kind {
         case .crash: "The app crashed"
