@@ -16,7 +16,6 @@
  * Run: FUNCTIONS_EMULATOR=true npx tsx tests/publicApi.ts
  */
 
-import { spawnSync } from 'child_process'
 import * as path from 'path'
 import { assert, reportResults } from './testHelpers.js'
 import * as client from '../src/client/index.js'
@@ -27,6 +26,7 @@ import * as views from '../src/client/views.js'
 import * as actions from '../src/client/actions.js'
 import * as testing from '../src/testing.js'
 import type { Logger } from '../src/client/logger.js'
+import { runTypeScript } from './typeScriptProcess.js'
 
 const EXPECTED: Record<string, string[]> = {
   client: [
@@ -103,7 +103,7 @@ const CLIENT_LOGGER_MEMBERS_PINNED_BY_TYPECHECK: Record<keyof Logger, true> = {
 function testDoctorCommandSurface() {
   console.log('\nTest: fsl doctor is listed with its documented flags')
   const cli = path.join(process.cwd(), 'src', 'tools', 'index.ts')
-  const out = spawnSync('npx', ['tsx', cli], { encoding: 'utf-8' })
+  const out = runTypeScript(cli, [])
   const help = out.stdout
   assert('help lists fsl doctor', help.includes('fsl doctor'), help)
   for (const flag of ['--backend=<path>', '--dist=<path>', '--strict', '--json']) {

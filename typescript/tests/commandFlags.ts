@@ -12,15 +12,15 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { spawnSync } from 'child_process'
 import { assert, reportResults } from './testHelpers.js'
+import { runTypeScript } from './typeScriptProcess.js'
 import { parseCommandFlags, UPLOAD_FLAGS } from '../src/tools/commandFlags.js'
 import { EMBEDDED_RELEASE_MARKER } from '../src/tools/uploadSourceMaps.js'
 
 const CLI = path.join(process.cwd(), 'src', 'tools', 'index.ts')
 
 function runCli(cwd: string, args: string[]): { status: number | null; stdout: string; stderr: string } {
-  const out = spawnSync('npx', ['tsx', CLI, ...args], { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] })
+  const out = runTypeScript(CLI, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
   return { status: out.status, stdout: out.stdout, stderr: out.stderr }
 }
 
@@ -171,9 +171,8 @@ function testInstallSkillsSwitchesKeepTheWord() {
   assert('--force stray overwrites without asking: exit 0', forced.status === 0, `${forced.status} ${forced.stderr}`)
 
   const home = tempRoot()
-  const out = spawnSync('npx', ['tsx', CLI, 'install-skills', '--global', 'stray', '--force'], {
+  const out = runTypeScript(CLI, ['install-skills', '--global', 'stray', '--force'], {
     cwd: root,
-    encoding: 'utf-8',
     env: { ...process.env, HOME: home, USERPROFILE: home },
     stdio: ['ignore', 'pipe', 'pipe'],
   })

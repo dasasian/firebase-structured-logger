@@ -11,8 +11,8 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { spawnSync } from 'child_process'
 import { assert, reportResults } from './testHelpers.js'
+import { runTypeScript } from './typeScriptProcess.js'
 
 const CLI = path.join(process.cwd(), 'src', 'tools', 'index.ts')
 
@@ -42,7 +42,7 @@ function cleanFirebaseProject(): { root: string; backend: string; dist: string }
 }
 
 function runCli(cwd: string, args: string[]): { status: number | null; stdout: string; stderr: string } {
-  const out = spawnSync('npx', ['tsx', CLI, 'doctor', ...args], { cwd, encoding: 'utf-8' })
+  const out = runTypeScript(CLI, ['doctor', ...args], { cwd })
   return { status: out.status, stdout: out.stdout, stderr: out.stderr }
 }
 
@@ -182,7 +182,7 @@ function testTheFixOfASkillOutOfDateWorksAsWrittenWithNoTerminal() {
     fs.rmSync(root, { recursive: true, force: true })
     return
   }
-  const ran = spawnSync('npx', ['tsx', CLI, ...command.split(' ')], { cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] })
+  const ran = runTypeScript(CLI, command.split(' '), { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
   assert('the command exits 0', ran.status === 0, `status=${ran.status} stderr=${ran.stderr.slice(0, 300)}`)
   assert('the finding is gone', !findingsOf().some((f) => f.id === 'skill-out-of-date'), JSON.stringify(findingsOf()))
   fs.rmSync(root, { recursive: true, force: true })

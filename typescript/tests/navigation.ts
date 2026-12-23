@@ -469,13 +469,24 @@ async function testRouterAdaptersAreNotInTheNavigationOrCoreBundle() {
   }
 }
 
+let distBuilt = false
+
+/**
+ * Builds `dist/` for the first test of a run that reads it, whatever is already there, so
+ * a stale `dist/` from an earlier build cannot pass a test for the wrong reason.
+ */
+function buildDistOnce() {
+  if (distBuilt) return
+  execFileSync('npx', ['tsc'], { cwd: process.cwd(), stdio: 'pipe' })
+  distBuilt = true
+}
+
 /**
  * esbuild bundling TS source still tree-shakes the import graph, however the output
  * is formatted — so the two tests above only prove there is no static import edge at
  * all. This repo publishes CommonJS, which a consumer's bundler cannot tree-shake
  * across a `require()` boundary, so the test that matters is against the real built
- * output. `tsc` runs here, not conditionally, to rule out a stale `dist/` from an
- * earlier build passing this test for the wrong reason.
+ * output.
  */
 async function buildMinifiedCjs(entry: string) {
   const result = await build({
@@ -492,7 +503,7 @@ async function buildMinifiedCjs(entry: string) {
 
 async function testBuiltCommonJsAdaptersNeverRequireTheHistoryWrapper() {
   console.log('\nTest: the built dist/client/navigation/{vue,react}-router.js never pull in the history wrapper or id rule, and never pull in each other')
-  execFileSync('npx', ['tsc'], { cwd: process.cwd(), stdio: 'pipe' })
+  buildDistOnce()
   const vueEntry = path.join(process.cwd(), 'dist', 'client', 'navigation', 'vue-router.js')
   const reactEntry = path.join(process.cwd(), 'dist', 'client', 'navigation', 'react-router.js')
   assert('the build produced dist/client/navigation/vue-router.js', fs.existsSync(vueEntry), vueEntry)
@@ -542,7 +553,7 @@ async function testViewsCodeIsNotInTheCoreOrNavigationBundles() {
     assert(`${entry}: the data-fsl-view attribute is absent`, !code.includes('data-fsl-view'), `found data-fsl-view in ${entry}`)
   }
 
-  execFileSync('npx', ['tsc'], { cwd: process.cwd(), stdio: 'pipe' })
+  buildDistOnce()
   const coreEntry = path.join(process.cwd(), 'dist', 'client', 'index.js')
   const navEntry = path.join(process.cwd(), 'dist', 'client', 'navigation.js')
   assert('the build produced dist/client/index.js', fs.existsSync(coreEntry), coreEntry)
@@ -580,7 +591,7 @@ async function testActionsCodeIsNotInTheCoreNavigationOrViewsBundles() {
     assert(`${entry}: the data-fsl-action attribute is absent`, !code.includes('data-fsl-action'), `found data-fsl-action in ${entry}`)
   }
 
-  execFileSync('npx', ['tsc'], { cwd: process.cwd(), stdio: 'pipe' })
+  buildDistOnce()
   const builtEntries = [
     ['dist/client/index.js', path.join(process.cwd(), 'dist', 'client', 'index.js')],
     ['dist/client/navigation.js', path.join(process.cwd(), 'dist', 'client', 'navigation.js')],

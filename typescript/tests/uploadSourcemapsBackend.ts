@@ -13,8 +13,8 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { spawnSync } from 'child_process'
 import { assert, reportResults } from './testHelpers.js'
+import { runTypeScript } from './typeScriptProcess.js'
 import { EMBEDDED_RELEASE_MARKER, uploadSourceMaps } from '../src/tools/uploadSourceMaps.js'
 
 const CLI = path.join(process.cwd(), 'src', 'tools', 'index.ts')
@@ -29,7 +29,7 @@ function tempProject(): { root: string; dist: string; backend: string } {
 }
 
 function runCli(cwd: string, args: string[]): { status: number | null; stderr: string } {
-  const out = spawnSync('npx', ['tsx', CLI, 'upload-sourcemaps', ...args], { cwd, encoding: 'utf-8' })
+  const out = runTypeScript(CLI, ['upload-sourcemaps', ...args], { cwd })
   return { status: out.status, stderr: out.stderr }
 }
 

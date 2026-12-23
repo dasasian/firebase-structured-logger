@@ -10,8 +10,8 @@ import { storageConstructions } from './fakeStorage.js'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { spawnSync } from 'child_process'
 import { assert, reportResults } from './testHelpers.js'
+import { runTypeScript } from './typeScriptProcess.js'
 import { FAKE_BUCKET, FAKE_PROJECT, FIXED_NOW, runFsl, tempProject, withFirebaserc } from './logsHelpers.js'
 import { runLogs } from '../src/tools/logs/command.js'
 import { GcloudError, runGcloud } from '../src/tools/logs/gcloud.js'
@@ -173,7 +173,7 @@ async function testMissingFileIsAnErrorAndNothingIsSent() {
 }
 
 function runUploadCli(cwd: string, env: Record<string, string>) {
-  const out = spawnSync('npx', ['tsx', CLI, 'upload-sourcemaps', '--bucket=sentinel-bucket', '--release=r1'], { cwd, encoding: 'utf-8', env: { ...process.env, GOOGLE_APPLICATION_CREDENTIALS: '', FIREBASE_SERVICE_ACCOUNT_PATH: '', ...env } })
+  const out = runTypeScript(CLI, ['upload-sourcemaps', '--bucket=sentinel-bucket', '--release=r1'], { cwd, env: { ...process.env, GOOGLE_APPLICATION_CREDENTIALS: '', FIREBASE_SERVICE_ACCOUNT_PATH: '', ...env } })
   return { status: out.status, stderr: out.stderr, stdout: out.stdout }
 }
 

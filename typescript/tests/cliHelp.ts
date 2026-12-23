@@ -8,14 +8,14 @@
 
 import fs from 'fs'
 import path from 'path'
-import { spawnSync } from 'child_process'
 import { assert, reportResults } from './testHelpers.js'
+import { runTypeScript } from './typeScriptProcess.js'
 import { tempProject } from './logsHelpers.js'
 
 const CLI = path.join(process.cwd(), 'src', 'tools', 'index.ts')
 
 function runCli(cwd: string, args: string[]): { status: number | null; stdout: string; stderr: string } {
-  const out = spawnSync('npx', ['tsx', CLI, ...args], { cwd, encoding: 'utf-8' })
+  const out = runTypeScript(CLI, args, { cwd })
   return { status: out.status, stdout: out.stdout, stderr: out.stderr }
 }
 

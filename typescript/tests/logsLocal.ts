@@ -8,10 +8,10 @@
 
 import fs from 'fs'
 import path from 'path'
-import { spawnSync } from 'child_process'
 import { initLogger, writeLog } from '../src/functions/logger.js'
 import { getLogger } from '../src/functions/requestLogger.js'
 import { assert, reportResults } from './testHelpers.js'
+import { runTypeScript } from './typeScriptProcess.js'
 import { runFsl, tempProject } from './logsHelpers.js'
 
 const CLI = path.join(process.cwd(), 'src', 'tools', 'index.ts')
@@ -78,12 +78,12 @@ async function testTheLocalFileHoldsLogIdAndAppIdOnOwnLines() {
 async function testCliProcessReadsLocalFiles() {
   console.log('\nTest: the real CLI process prints one JSON entry per line from --local')
   const cwd = projectWithEmulatorLogs()
-  const out = spawnSync('npx', ['tsx', CLI, 'logs', '--local', '--select', 'severity,message', '--limit', '2'], { cwd, encoding: 'utf-8' })
+  const out = runTypeScript(CLI, ['logs', '--local', '--select', 'severity,message', '--limit', '2'], { cwd })
   assert('exit code 0', out.status === 0, out.stderr)
   const lines = out.stdout.trim().split('\n')
   assert('two JSON lines', lines.length === 2 && lines.every((l) => JSON.parse(l).message !== undefined), out.stdout)
   assert('the cut was reported on stderr', out.stderr.includes('truncated: 2 shown, 1 more.'), out.stderr)
-  const bad = spawnSync('npx', ['tsx', CLI, 'logs', '--bogus'], { cwd, encoding: 'utf-8' })
+  const bad = runTypeScript(CLI, ['logs', '--bogus'], { cwd })
   assert('an unknown flag exits 1', bad.status === 1 && bad.stderr.includes('Valid flags'), bad.stderr)
   assert('and writes nothing to stdout', bad.stdout === '')
   assert('schema.json is not created by a failed run', !fs.existsSync(path.join(cwd, '.fsl-logs', 'schema.json')))

@@ -9,8 +9,8 @@
 
 import fs from 'fs'
 import path from 'path'
-import { spawnSync } from 'child_process'
 import { assert, reportResults } from './testHelpers.js'
+import { runTypeScript } from './typeScriptProcess.js'
 import { runFsl, tempProject } from './logsHelpers.js'
 
 const APP = path.join(process.cwd(), 'tests', 'localLogFileApp.ts')
@@ -48,7 +48,7 @@ function runApp(environment: Environment, scenario: string, options: { withLogLo
   const env = { ...process.env }
   for (const name of STAGED_VARIABLES) delete env[name]
   Object.assign(env, environment.variables)
-  const child = spawnSync('npx', ['tsx', APP, scenario, options.withLogLocalDir ? logDir : '-'], { cwd, env, encoding: 'utf-8' })
+  const child = runTypeScript(APP, [scenario, options.withLogLocalDir ? logDir : '-'], { cwd, env })
   if (child.status !== 0) throw new Error(`${environment.name}/${scenario} exited ${child.status}: ${child.stderr}`)
   return { cwd, logDir, stdout: withoutLogIds(child.stdout), stderr: withoutLogIds(child.stderr) }
 }

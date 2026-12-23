@@ -65,10 +65,25 @@ Node 20 was dropped at 1.0 — it reached end of life on 2026-04-30 and gets no 
 fixes. If you change the matrix, update the required status checks on `main` too
 (`build (22)`, `build (24)` today), or PRs wait forever on a check that never runs.
 
-`npm test` runs the `tests/*.ts` tsx suites. Keep them green.
+`npm test` runs the `tests/*.ts` tsx suites through `tests/run.ts`, four at once, each in a
+process of its own, and prints each suite's output whole when it ends. The last lines are the
+totals and the suites that failed. A suite fails the run when a check fails, when it exits with
+an error, prints no `Results:` line, or runs past 120 seconds. Keep them green.
+
+A new suite gets a line in `SUITES` in `tests/run.ts`, with `emulator` when it needs
+`FUNCTIONS_EMULATOR`; a helper goes in `NOT_SUITES`. A file in `tests/` that is in neither fails
+the run. Suites run beside each other, so a suite writes to a temporary folder or to a folder
+that carries its own name. One that writes `sourcemaps/` in its working folder is marked
+`ownFolder`, and two that build `dist/` are marked `buildsDist` and take turns. A suite starts a
+TypeScript child with `runTypeScript` from `tests/typeScriptProcess.ts`: `npx tsx` costs a few
+times as much per child.
+
+While building, run the suites of what you change (`npx tsx tests/<name>.ts`, with
+`FUNCTIONS_EMULATOR=true` where `tests/run.ts` says `emulator`). Before a merge, run everything
+once. Repeat a test many times only when it is new and depends on time.
 
 Most functions-side suites — `errorPayload`, `requestLogger`, `handler`, `symbolication` —
-run under `FUNCTIONS_EMULATOR=true` (already set in the `test` script) so they exercise
+run under `FUNCTIONS_EMULATOR=true` (set in `tests/run.ts`) so they exercise
 emulator mode without live credentials, writing to a throwaway `dev.jsonl`.
 
 **`productionOutput` and `handlerSymbolication` deliberately run with that flag UNSET.** `writeLog` has two branches
@@ -82,9 +97,10 @@ the emitted shape and this is the suite that should stop you.
 source location out. It needs no cloud: `getSourceMap` checks the embedded map before
 falling through to Storage, so maps written to `sourcemaps/current/` satisfy the whole
 path. `FUNCTIONS_EMULATOR` is an environment **variable**, not a process — nothing has to
-be started. It uses `app-HANDLER1.js` and friends because `symbolication` writes to the
-same directory under the same cwd, and a shared fixture name would let one suite's map
-silently satisfy the other's lookup.
+be started. It uses `app-HANDLER1.js` and friends because `symbolication` writes maps too:
+`npm test` gives each its own folder, but run alone from `typescript/` they use the same
+`sourcemaps/current/`, where a shared fixture name would let one suite's map silently satisfy
+the other's lookup.
 
 `storageChain` also runs with the flag unset. `firebase-admin` is an optional peer, so
 Storage resolves down a chain (firebase-admin → a named bucket via `@google-cloud/storage`
@@ -111,7 +127,7 @@ nothing else. Run it before a release — it is how the `firebase-admin` import 
 `sourceMapCache.ts` was found, after a require hook that blocked only `firebase-functions`
 had passed.
 
-Three support modules, not suites themselves:
+Support modules, not suites themselves, besides `typeScriptProcess` above:
 
 - `tests/testHelpers.ts` — `assert`, `reportResults`, `readLastEntry(dir)`, `clearLog(dir)`,
   `makeRequest(payload)`. Every suite uses these; don't re-roll them per file.
