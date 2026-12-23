@@ -81,7 +81,7 @@ func TestThePublicNames(t *testing.T) {
 		SourceMapConfig.Prefix Unauthenticated
 		Severity SeverityDebug SeverityError SeverityInfo SeverityWarning
 		WithLogging WithRequestTrace WithTraceHeaders
-		StartTrace Trace Trace.End Trace.Step TraceLimits TraceLimits.Steps TraceLimits.WarnAfter WithTrace`)
+		StartTrace Trace Trace.End Trace.StartStep Trace.Step TraceStep TraceStep.End TraceLimits TraceLimits.Steps TraceLimits.WarnAfter WithTrace`)
 	slices.Sort(want)
 	if got := exportedNames(t); !slices.Equal(got, want) {
 		t.Errorf("the public names are\n%v\nnot\n%v", got, want)

@@ -48,7 +48,7 @@ private enum CaseFormat {
         "warning": ["message": (.text, false), "labels": (.textMap, true), "times": (.count, true)],
         "feedback": ["text": (.text, false), "labels": (.textMap, true), "placeLabels": (.text, true), "files": (.textList, true), "times": (.count, true)],
         "takePlaceLabels": ["as": (.text, false)],
-        "step": ["name": (.text, false), "outcome": (.outcome, false)],
+        "step": ["name": (.text, false), "outcome": (.outcome, false), "startStep": (.flag, true)],
         "offline": [:], "online": [:], "background": [:], "foreground": [:], "wait": [:],
         "sends": ["work": (.flag, false), "refusal": (.refusal, true)],
         "restart": ["releaseId": (.text, true)],
@@ -197,7 +197,9 @@ private final class Session {
             client.viewDisappeared(openViews.remove(at: index).id)
         case "takePlaceLabels": placeLabels[step["as"] as! String] = FSL.currentPlaceLabels()
         case "step":
-            try await playTraceStep(step["name"] as! String, outcome: step["outcome"] as! String)
+            try await playTraceStep(
+                step["name"] as! String, outcome: step["outcome"] as! String, inTwoHalves: step["startStep"] as? Bool == true
+            )
         case "action": client.addStep(action: step["name"] as! String)
         case "setUser": FSL.setUser(step["id"] as! String, labels: labels)
         case "setLabels":
@@ -236,7 +238,7 @@ private final class Session {
         await client.settled()
     }
 
-    private func playTraceStep(_ name: String, outcome: String) async throws {
+    private func playTraceStep(_ name: String, outcome: String, inTwoHalves: Bool) async throws {
         struct StepFailed: Error {}
         let thrown: (any Error)? = switch outcome {
         case "fails": StepFailed()
@@ -245,6 +247,7 @@ private final class Session {
         }
         let run = client.startTrace(named: "case")
         defer { run.end() }
+        if inTwoHalves { return run.startStep(named: name).end(thrown) }
         do {
             try await run.step(named: name) { if let thrown { throw thrown } }
             if thrown != nil { throw CaseFailure(reason: "the step's error did not reach the caller") }

@@ -185,6 +185,45 @@ async function testNoLimitsConfiguredSendsNothing() {
   assert('nothing was written', readLastEntry(LOG_DIR) === undefined)
 }
 
+async function testStepInTwoHalvesEndsOnceAndIsJudgedAfterTheRun() {
+  console.log('\nTest: a step begun with startStep ends once, and is judged by its limit also after the run')
+  clearLog(LOG_DIR)
+  configureTraces({ halves_trace: { steps: { map: 10, other: 10 } } })
+  const t = startTrace('halves_trace')
+  const map = t.startStep('map')
+  t.end()
+  await sleep(30)
+  map.end()
+
+  const entry = readLastEntry(LOG_DIR)
+  assert('the step is judged', entry?.message === 'halves_trace slow: map passed 10 ms', JSON.stringify(entry))
+
+  clearLog(LOG_DIR)
+  const u = startTrace('halves_trace')
+  const quick = u.startStep('map')
+  quick.end()
+  await sleep(30)
+  quick.end()
+  t.startStep('other').end()
+  u.end()
+  assert('a second end judges nothing, and a step begun after the run is not timed', readLastEntry(LOG_DIR) === undefined)
+}
+
+async function testStepNeverEndedSaysNothingAndTheRunIsJudged() {
+  console.log('\nTest: a step never ended is not reported for itself, and the run still is')
+  clearLog(LOG_DIR)
+  configureTraces({ never_ended_trace: { steps: { map: 1000 }, warnAfterMs: 10 } })
+  const t = startTrace('never_ended_trace')
+  t.startStep('map')
+  await sleep(30)
+  assert('nothing before an end', readLastEntry(LOG_DIR) === undefined)
+  t.end()
+
+  const entry = readLastEntry(LOG_DIR)
+  assert('the run is judged', entry?.message === 'never_ended_trace slow: passed 10 ms', JSON.stringify(entry))
+  assert('the step is waiting', JSON.stringify(entry?.jsonPayload).includes('"waiting":["map"]'), JSON.stringify(entry))
+}
+
 function testNoTimerIsUsed() {
   console.log('\nTest: the server trace module starts no timer')
   const source = fs.readFileSync(new URL('../src/functions/trace.ts', import.meta.url), 'utf-8')
@@ -199,6 +238,8 @@ async function run() {
   await testNothingMoreAfterReporting()
   await testStepAfterEndAndDoubleEndAreIgnored()
   await testCarriesTheRequestsLabels()
+  await testStepInTwoHalvesEndsOnceAndIsJudgedAfterTheRun()
+  await testStepNeverEndedSaysNothingAndTheRunIsJudged()
   await testCallbackFormEndsOnRejection()
   await testNoLimitsConfiguredSendsNothing()
   testNoTimerIsUsed()

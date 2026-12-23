@@ -22,7 +22,23 @@ export interface Trace {
    * cancelled call and adds nothing, as does a step called after the trace has ended.
    */
   step<T>(name: string, fn: () => T | Promise<T>): Promise<T>
+  /**
+   * A step that begins in one place and ends in another, such as a map that starts to load when it
+   * appears and says in a callback that it is ready. `step` is the usual form, because it cannot be
+   * left open: a step that is never ended goes on, and is reported once it passes its limit.
+   */
+  startStep(name: string): TraceStep
   end(): void
+}
+
+export interface TraceStep {
+  /**
+   * Ends the step. With an `error` it does what `step` does when its function throws: the
+   * breadcrumb `<name> failed`, and nothing for an `AbortError`. `undefined` and `null` are no
+   * error, so a callback can pass on what it got. A second call does nothing, and neither does a
+   * call after the trace has ended.
+   */
+  end(error?: unknown): void
 }
 
 let config: TraceConfig = {}
@@ -107,8 +123,10 @@ function isCancellation(thrown: unknown): boolean {
   return (thrown as { name?: unknown } | null | undefined)?.name === 'AbortError'
 }
 
-async function runStep<T>(run: TraceRun, active: ActiveRun, name: string, fn: () => T | Promise<T>): Promise<T> {
-  if (run.isEnded) return fn()
+type FinishStep = (failure?: { thrown: unknown }) => void
+
+function beginStep(run: TraceRun, active: ActiveRun, name: string): FinishStep {
+  if (run.isEnded) return () => {}
 
   const startMark = markName(run, name, 'start')
   const endMark = markName(run, name, 'end')
@@ -118,17 +136,37 @@ async function runStep<T>(run: TraceRun, active: ActiveRun, name: string, fn: ()
 
   performance.mark(startMark)
   run.startStep(name)
+  return (failure) => {
+    if (failure && !isCancellation(failure.thrown)) addBreadcrumb('state', `${name} failed`)
+    if (run.isEnded) return
+    run.endStep(name)
+    performance.mark(endMark)
+    performance.measure(measureName, startMark, endMark)
+  }
+}
+
+async function runStep<T>(run: TraceRun, active: ActiveRun, name: string, fn: () => T | Promise<T>): Promise<T> {
+  const finish = beginStep(run, active, name)
+  let result: T
   try {
-    return await fn()
+    result = await fn()
   } catch (thrown) {
-    if (!isCancellation(thrown)) addBreadcrumb('state', `${name} failed`)
+    finish({ thrown })
     throw thrown
-  } finally {
-    if (!run.isEnded) {
-      run.endStep(name)
-      performance.mark(endMark)
-      performance.measure(measureName, startMark, endMark)
-    }
+  }
+  finish()
+  return result
+}
+
+function stepEndedByTheApp(run: TraceRun, active: ActiveRun, name: string): TraceStep {
+  const finish = beginStep(run, active, name)
+  let hasEnded = false
+  return {
+    end(error) {
+      if (hasEnded || run.isEnded) return
+      hasEnded = true
+      finish(error === undefined || error === null ? undefined : { thrown: error })
+    },
   }
 }
 
@@ -152,6 +190,7 @@ function startRun(name: string): Trace {
 
   return {
     step: (stepName, fn) => runStep(run, active, stepName, fn),
+    startStep: (stepName) => stepEndedByTheApp(run, active, stepName),
     end: () => endRun(run, active),
   }
 }

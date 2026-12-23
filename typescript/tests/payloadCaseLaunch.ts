@@ -54,9 +54,13 @@ async function play(launch: Launch): Promise<LaunchResult> {
     }
   }
 
-  async function runTraceStep(name: string, outcome: 'succeeds' | 'fails' | 'cancelled'): Promise<void> {
+  async function runTraceStep(name: string, outcome: 'succeeds' | 'fails' | 'cancelled', inTwoHalves = false): Promise<void> {
     const thrown = new Error(`${name} ${outcome}`)
     if (outcome === 'cancelled') thrown.name = 'AbortError'
+    if (inTwoHalves) {
+      await trace('payload-case', (running) => running.startStep(name).end(outcome === 'succeeds' ? undefined : thrown))
+      return
+    }
     let caught: unknown
     await trace('payload-case', (running) =>
       running.step(name, () => {
@@ -143,7 +147,7 @@ async function play(launch: Launch): Promise<LaunchResult> {
         placeLabels.set(step.as, client.currentPlaceLabels())
         return
       case 'step':
-        return runTraceStep(step.name, step.outcome)
+        return runTraceStep(step.name, step.outcome, step.startStep)
       case 'offline':
       case 'online':
         setOnline(step.do === 'online')

@@ -562,6 +562,64 @@ async function testWarningPassesTheProductionFloor() {
 
 // --- Not in the core bundle ---
 
+function stepsNotedAsFailed(): string[] {
+  return getLastBreadcrumbs(MAX_BREADCRUMBS)
+    .filter((crumb) => crumb.name.endsWith(' failed'))
+    .map((crumb) => crumb.name)
+}
+
+async function testStepInTwoHalvesEndsOnce() {
+  console.log('\nTest: a step begun with startStep ends once, with its first end')
+  clearBreadcrumbs()
+  configureTraces({})
+  const t = startTrace('halves_demo')
+
+  const noError = t.startStep('no_error')
+  noError.end(null)
+  noError.end(new Error('late'))
+  const failing = t.startStep('failing')
+  failing.end('no connection')
+  failing.end(new Error('again'))
+  t.startStep('nothing_thrown').end(undefined)
+  t.end()
+
+  assert('only the first end of each counts', stepsNotedAsFailed().join() === 'failing failed', stepsNotedAsFailed().join())
+}
+
+async function testEndOfAStepAfterTheTraceDoesNothing() {
+  console.log('\nTest: after the trace has ended, the end of a step does nothing')
+  clearBreadcrumbs()
+  resetSent()
+  configureTraces({})
+  const t = startTrace('late_end_demo')
+  const begunBefore = t.startStep('begun_before')
+  t.end()
+  begunBefore.end(new Error('too late'))
+  t.startStep('begun_after').end(new Error('too late'))
+
+  assert('no breadcrumb', stepsNotedAsFailed().length === 0, stepsNotedAsFailed().join())
+  assert('no mark is left', performance.getEntriesByType('mark').every((mark) => !mark.name.includes('late_end_demo')))
+  assert('nothing was sent', sent.length === 0, JSON.stringify(sent))
+}
+
+async function testStepNeverEndedIsReportedAsSlow() {
+  console.log('\nTest: a step that is never ended is reported once it passes its limit')
+  installFakeClock()
+  try {
+    resetSent()
+    configureTraces({ never_ended_demo: { steps: { map: 1500 } } })
+    const t = startTrace('never_ended_demo')
+    t.startStep('map')
+    advanceFakeTime(3000)
+
+    assert('one entry', sent.length === 1, JSON.stringify(sent))
+    assert('it says the step is still waiting', sent[0]?.message === 'never_ended_demo slow: map passed 1500 ms, still waiting', sent[0]?.message)
+    t.end()
+  } finally {
+    uninstallFakeClock()
+  }
+}
+
 async function testTimingCodeIsNotInTheCoreBundle() {
   console.log('\nTest: an esbuild bundle of src/client/index.ts contains none of the timing code')
   const result = await build({
@@ -605,6 +663,9 @@ async function run() {
   await testLongStepNameKeepsFailed()
   await testMarksAndMeasuresAreClearedOnEnd()
   await testWarningPassesTheProductionFloor()
+  await testStepInTwoHalvesEndsOnce()
+  await testEndOfAStepAfterTheTraceDoesNothing()
+  await testStepNeverEndedIsReportedAsSlow()
   await testTimingCodeIsNotInTheCoreBundle()
   reportResults()
 }

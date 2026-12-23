@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -80,11 +81,38 @@ func WithTrace(ctx context.Context, name string, work func(*Trace) error) error 
 // Give steps that run at the same time, or one inside another, names of their own. Of two
 // with one name, only the one that ends first gets a time, counted from the later start.
 func (t *Trace) Step(name string, work func() error) error {
-	if !t.startStep(name) {
-		return work()
-	}
-	defer t.endStep(name)
+	step := t.StartStep(name)
+	defer step.End()
 	return work()
+}
+
+// TraceStep is one step of a [Trace], from [Trace.StartStep]. A nil or zero TraceStep does
+// nothing.
+type TraceStep struct {
+	trace *Trace
+	name  string
+	ended atomic.Bool
+}
+
+// StartStep starts a step that one function begins and another ends, with [TraceStep.End]. It
+// is timed and judged as [Trace.Step] is. A step that is never ended says nothing of itself:
+// the run is still judged when it ends. A step started after [Trace.End] is not timed.
+//
+// Give steps that run at the same time names of their own, as for [Trace.Step].
+func (t *Trace) StartStep(name string) *TraceStep {
+	if !t.startStep(name) {
+		return &TraceStep{}
+	}
+	return &TraceStep{trace: t, name: name}
+}
+
+// End ends the step, once: a second call does nothing. A step that ends after its run is
+// judged by its own limit all the same. It is safe to call from any goroutine.
+func (s *TraceStep) End() {
+	if s == nil || s.trace == nil || s.ended.Swap(true) {
+		return
+	}
+	s.trace.endStep(s.name)
 }
 
 // End judges the run, once. A step still running then is listed as waiting.

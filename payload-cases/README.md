@@ -83,11 +83,12 @@ Every step has `atSeconds` and `do`. A field marked `?` can be left out.
 | `action` | `name` | The person did something the app marked. | `bc.action` |
 | `setUser` | `id`, `labels?` | | `setUser` |
 | `clearUser` | | | `clearUser` |
+| `setLabels` | `labels` | The app sets labels of the whole app. A value of `null` removes that label. | `setLabels` |
 | `error` | `type`, `message`, `labels?`, `times?` | The app logs an error of this type. | `logger.error` |
 | `warning` | `message`, `labels?`, `times?` | | `logger.warning` |
 | `feedback` | `text`, `labels?`, `placeLabels?`, `files?`, `times?` | Feedback is sent. `placeLabels` names labels taken earlier; they are passed as labels, and `labels` win over them. `files` names attachments, each a few bytes. | `sendFeedback` |
 | `takePlaceLabels` | `as` | Keep the labels of the current place under this name. | `currentPlaceLabels` |
-| `step` | `name`, `outcome` | A trace with no limits runs one step. `outcome` is `succeeds`, `fails`, or `cancelled` (the platform's own cancellation error). The error must reach the caller unchanged. | `trace`, `step` |
+| `step` | `name`, `outcome`, `startStep?` | A trace with no limits runs one step. `outcome` is `succeeds`, `fails`, or `cancelled` (the platform's own cancellation error). The error must reach the caller unchanged. With `"startStep": true` the step is begun with `startStep` and ended with `end`, which is given the error. | `trace`, `step`, `startStep` |
 | `offline`, `online` | | The device loses or finds a connection, as the system reports it. | browser events |
 | `background`, `foreground` | | The app goes out of sight or comes back. | `visibilitychange` |
 | `sends` | `work`, `refusal?` | From now on the log function accepts (`true`) or fails (`false`). It accepts at the start. `refusal` `entry` makes it throw `EntryRefused` with the answer `400` for every entry; `files` makes it throw `EntryRefused` with `tooLarge` and the answer `413` for each entry that carries attachments, and `work` holds for the others. A `sends` step with no `refusal` ends it. | the runner's `logFunction` |

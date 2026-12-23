@@ -1,0 +1,13 @@
+{
+  "promise": "A step begun with startStep and ended with its error leaves what a failed step leaves, and one that works or was cancelled leaves nothing.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 1, "do": "step", "name": "load_cart", "outcome": "succeeds", "startStep": true},
+    {"atSeconds": 2, "do": "step", "name": "apply_coupon", "outcome": "fails", "startStep": true},
+    {"atSeconds": 3, "do": "step", "name": "load_prices", "outcome": "cancelled", "startStep": true},
+    {"atSeconds": 4, "do": "warning", "message": "Total not shown"}
+  ],
+  "entries": [
+    {"severity": "WARNING", "message": "Total not shown", "labels": {"appId": "example-app", "releaseId": "1.0.0"}, "breadcrumbs": [{"type": "state", "name": "apply_coupon failed", "atSeconds": 2}]}
+  ]
+}

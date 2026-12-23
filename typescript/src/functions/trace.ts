@@ -6,6 +6,20 @@ export type { TraceConfig, TraceLimits } from '../shared/trace'
 
 export interface Trace {
   step<T>(name: string, fn: () => T | Promise<T>): Promise<T>
+  /**
+   * A step that begins in one place and ends in another. `step` is the usual form, because it
+   * cannot be left open: the server judges only at an end, so a step that is never ended is
+   * never reported as slow, and the run is still judged.
+   */
+  startStep(name: string): TraceStep
+  end(): void
+}
+
+export interface TraceStep {
+  /**
+   * Ends the step and judges it, also after the run has ended. It takes no error: a server has
+   * no trail to note one in. A second call does nothing.
+   */
   end(): void
 }
 
@@ -32,19 +46,37 @@ function report(run: TraceRun, found: ReturnType<TraceRun['check']>): void {
   getLogger().warning(traceMessage(run.name, found), traceLabels(run.name, run.run, found), traceContext(found))
 }
 
+function beginStep(run: TraceRun, name: string): () => void {
+  if (run.isEnded) return () => {}
+  run.startStep(name)
+  return () => {
+    const ms = run.endStep(name)
+    if (ms !== undefined) report(run, run.checkFinishedStep(name, ms))
+    report(run, run.check())
+  }
+}
+
 function startRun(name: string): Trace {
   const run = new TraceRun(name, config[name], now, ulid())
 
   return {
     async step(stepName, fn) {
-      if (run.isEnded) return fn()
-      run.startStep(stepName)
+      const end = beginStep(run, stepName)
       try {
         return await fn()
       } finally {
-        const ms = run.endStep(stepName)
-        if (ms !== undefined) report(run, run.checkFinishedStep(stepName, ms))
-        report(run, run.check())
+        end()
+      }
+    },
+    startStep(stepName) {
+      const end = beginStep(run, stepName)
+      let hasEnded = false
+      return {
+        end() {
+          if (hasEnded) return
+          hasEnded = true
+          end()
+        },
       }
     },
     end() {

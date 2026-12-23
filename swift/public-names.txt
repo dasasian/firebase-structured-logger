@@ -114,11 +114,16 @@ FirebaseStructuredLogger: Trace (swift.class)
 FirebaseStructuredLogger: Trace conforms to Swift.Sendable
 FirebaseStructuredLogger: Trace conforms to Swift.SendableMetatype
 FirebaseStructuredLogger: Trace.end() (swift.method)
+FirebaseStructuredLogger: Trace.startStep(_:) (swift.method)
 FirebaseStructuredLogger: Trace.step(_:isolation:_:) (swift.method)
 FirebaseStructuredLogger: TraceLimits (swift.struct)
 FirebaseStructuredLogger: TraceLimits conforms to Swift.Sendable
 FirebaseStructuredLogger: TraceLimits conforms to Swift.SendableMetatype
 FirebaseStructuredLogger: TraceLimits.init(warnAfter:steps:) (swift.init)
+FirebaseStructuredLogger: TraceStep (swift.class)
+FirebaseStructuredLogger: TraceStep conforms to Swift.Sendable
+FirebaseStructuredLogger: TraceStep conforms to Swift.SendableMetatype
+FirebaseStructuredLogger: TraceStep.end(_:) (swift.method)
 FirebaseStructuredLogger: View.fslScreen(_:route:ids:) (swift.method)
 FirebaseStructuredLogger: View.fslView(_:) (swift.method)
 FirebaseStructuredLogger: calling FSL.initLogger: 'initLogger(appId:releaseId:logFunction:minSeverity:)' has been renamed to 'configure(appId:releaseId:consent:logFunction:)'

@@ -197,6 +197,58 @@ func TestAStepAfterTheEndRunsAndIsNotTimed(t *testing.T) {
 	}
 }
 
+func TestAStepInTwoHalvesEndsOnceAndIsJudgedAfterTheRun(t *testing.T) {
+	setUp(t, limitsOf("order", TraceLimits{Steps: map[string]time.Duration{"charge": soon, "quick": work}}))
+	lines := linesOf(t, func() {
+		trace := StartTrace(context.Background(), "order")
+		charge := trace.StartStep("charge")
+		trace.End()
+		time.Sleep(work)
+		charge.End()
+		charge.End()
+	})
+	if len(lines) != 1 {
+		t.Fatalf("want one line, got %+v", lines)
+	}
+	wantSlowStep(t, lines[0], "charge")
+
+	lines = linesOf(t, func() {
+		trace := StartTrace(context.Background(), "order")
+		quick := trace.StartStep("quick")
+		quick.End()
+		time.Sleep(work + soon)
+		quick.End()
+		trace.End()
+		late := trace.StartStep("charge")
+		time.Sleep(work)
+		late.End()
+		var none *TraceStep
+		none.End()
+		(&TraceStep{}).End()
+		(&Trace{}).StartStep("zero").End()
+	})
+	if len(lines) != 0 {
+		t.Errorf("a second end, or a step begun after the run, was judged: %+v", lines)
+	}
+}
+
+func TestAStepNeverEndedSaysNothingAndTheRunIsJudged(t *testing.T) {
+	setUp(t, limitsOf("order", TraceLimits{WarnAfter: soon, Steps: map[string]time.Duration{"charge": time.Hour}}))
+	var trace *Trace
+	before := linesOf(t, func() {
+		trace = StartTrace(context.Background(), "order")
+		trace.StartStep("charge")
+		time.Sleep(work)
+	})
+	if len(before) != 0 {
+		t.Errorf("something was written before an end: %+v", before)
+	}
+	lines := linesOf(t, trace.End)
+	if len(lines) != 1 || lines[0].Labels["slow"] != "trace" || !slices.Equal(waitingOf(t, lines[0]), []any{"charge"}) {
+		t.Errorf("lines %+v", lines)
+	}
+}
+
 func TestEndTwiceIsOneJudgement(t *testing.T) {
 	setUp(t, limitsOf("order", TraceLimits{WarnAfter: work}))
 	lines := linesOf(t, func() {

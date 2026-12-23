@@ -1,0 +1,12 @@
+{
+  "promise": "A step begun with startStep is judged when it ends, as a step that wraps its work is.",
+  "setup": {"appId": "example-app", "traces": {"place_order": {"steps": {"charge_card": 50}}}},
+  "steps": [
+    {"do": "trace", "as": "t", "name": "place_order"},
+    {"do": "step", "trace": "t", "name": "charge_card", "takes": 100, "startStep": true},
+    {"do": "end", "trace": "t"}
+  ],
+  "lines": [
+    {"severity": "WARNING", "message": "place_order slow: charge_card passed 50 ms", "labels": {"appId": "example-app", "trace": "place_order", "slow": "step", "step": "charge_card"}, "context": {"timing": {"elapsedMs": {"atLeast": 100, "under": 2000}, "limitMs": 50, "steps": {"charge_card": {"atLeast": 100, "under": 2000}}, "waiting": []}}}
+  ]
+}

@@ -20,7 +20,7 @@ export type Step = { atSeconds: number } & (
   | { do: 'warning'; message: string; labels?: Labels; times?: number }
   | { do: 'feedback'; text: string; labels?: Labels; placeLabels?: string; files?: string[]; times?: number }
   | { do: 'takePlaceLabels'; as: string }
-  | { do: 'step'; name: string; outcome: 'succeeds' | 'fails' | 'cancelled' }
+  | { do: 'step'; name: string; outcome: 'succeeds' | 'fails' | 'cancelled'; startStep?: boolean }
   | { do: 'sends'; work: boolean; refusal?: Refusal }
   | { do: 'restart'; releaseId?: string }
 )
@@ -116,7 +116,7 @@ const STEP_FIELDS: Record<Step['do'], Fields> = {
   warning: { message: need(isText), labels: may(isTextMap), times: may(isCount) },
   feedback: { text: need(isText), labels: may(isTextMap), placeLabels: may(isText), files: may(isTextList), times: may(isCount) },
   takePlaceLabels: { as: need(isText) },
-  step: { name: need(isText), outcome: need(isOutcome) },
+  step: { name: need(isText), outcome: need(isOutcome), startStep: may(isFlag) },
   offline: {},
   online: {},
   background: {},

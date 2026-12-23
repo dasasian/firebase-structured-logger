@@ -84,13 +84,25 @@ public final class Trace: Sendable {
         _ body: () async throws -> T
     ) async rethrows -> T {
         guard start(name) else { return try await body() }
-        defer { finish(name) }
         do {
-            return try await body()
+            let result = try await body()
+            finish(name, failedWith: nil)
+            return result
         } catch {
-            if !Self.isCancellation(error) { client.addStep(state: "\(name) failed") }
+            finish(name, failedWith: error)
             throw error
         }
+    }
+
+    /// Starts the step `name`, for a step that one place begins and another ends, with
+    /// `TraceStep.end`. It is timed as `step` times its body. A step that is never ended goes on, and
+    /// is reported once it is over its limit. A step started after `end()` is not timed.
+    public func startStep(_ name: StaticString) -> TraceStep {
+        startStep(named: name.description)
+    }
+
+    package func startStep(named name: String) -> TraceStep {
+        TraceStep(trace: start(name) ? self : nil, name: name)
     }
 
     /// Ends the run. A second call does nothing.
@@ -132,7 +144,12 @@ public final class Trace: Sendable {
         }
     }
 
-    private func finish(_ step: String) {
+    fileprivate var hasEnded: Bool {
+        progress.withLock { $0.hasEnded }
+    }
+
+    fileprivate func finish(_ step: String, failedWith error: (any Error)?) {
+        if let error, !Self.isCancellation(error) { client.addStep(state: "\(step) failed") }
         let moment = elapsed()
         progress.withLock { progress in
             guard !progress.hasEnded, let index = progress.running.firstIndex(where: { $0.name == step }) else { return }
@@ -150,5 +167,29 @@ public final class Trace: Sendable {
 
     private static func milliseconds(_ duration: Duration) -> Int {
         Int((duration / .milliseconds(1)).rounded())
+    }
+}
+
+/// One step of a `Trace`, from `Trace.startStep`. It can be ended from any thread or actor.
+public final class TraceStep: Sendable {
+    private let trace: Trace?
+    private let name: String
+    private let hasEnded = OSAllocatedUnfairLock(initialState: false)
+
+    fileprivate init(trace: Trace?, name: String) {
+        self.trace = trace
+        self.name = name
+    }
+
+    /// Ends the step. With an `error` it is a step that failed, as when the body of `Trace.step`
+    /// throws it: the trail gets `<name> failed`, and nothing for a cancelled call. A second call
+    /// does nothing, and neither does one after the trace has ended.
+    public func end(_ error: (any Error)? = nil) {
+        let isFirst = hasEnded.withLock { hasEnded in
+            defer { hasEnded = true }
+            return !hasEnded
+        }
+        guard isFirst, let trace, !trace.hasEnded else { return }
+        trace.finish(name, failedWith: error)
     }
 }

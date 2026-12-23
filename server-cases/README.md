@@ -33,6 +33,8 @@ this folder and `receiver/`, the cases of the receiver of the apps' entries.
 The four top fields above are required, and `files` and `stored` are the only others. In `setup` only `appId` is required.
 Without `minSeverity` the logger's own default holds, which is `WARNING` on a live server.
 
+`setup.labels` holds the labels of the whole server, as `initLogger` takes them.
+
 `setup.traces` holds the limits of the traces, by name, in milliseconds:
 `{"place_order": {"warnAfterMs": 2000, "steps": {"charge_card": 1000}}}`. Without it there is no limit.
 
@@ -62,7 +64,7 @@ A message can be `{"repeat": "x", "times": 9, "then": "…"}` in place of a text
 | `do` | Fields | What happens |
 |---|---|---|
 | `trace` | `in?`, `as`, `name` | A run of the trace `name` starts. |
-| `step` | `in?`, `trace`, `name`, `takes`, `type?`, `message?`, `goesOn?` | A step of the run `trace` takes `takes` milliseconds or more. With `type` and `message` it fails with that error. With `"goesOn": true` the next step happens while this one still runs; it has finished before the lines are compared. |
+| `step` | `in?`, `trace`, `name`, `takes`, `type?`, `message?`, `goesOn?`, `startStep?` | A step of the run `trace` takes `takes` milliseconds or more. With `type` and `message` it fails with that error. With `"goesOn": true` the next step happens while this one still runs; it has finished before the lines are compared. With `"startStep": true` it is begun with `startStep` and ended with `end`, and has no `type`: a server's `end` takes no error. |
 | `wait` | `in?`, `ms` | `ms` milliseconds or more pass, in no step. |
 | `end` | `in?`, `trace` | The run ends. A later `step` of it still happens. |
 

@@ -174,6 +174,51 @@ final class TraceTests: FSLTestCase {
         XCTAssertEqual(entry.trail, [])
     }
 
+    private func failedSteps() async -> [String] {
+        FSL.warning("steps")
+        return await sent().last!.breadcrumbs?.filter { $0.type == .state }.map(\.name) ?? []
+    }
+
+    func testAStepInTwoHalvesEndsOnceFromAnyThread() async {
+        configureWithLimits()
+        let run = FSL.startTrace("load_menu")
+        let fine = run.startStep("fine")
+        fine.end()
+        fine.end(Refusal())
+        let failing = run.startStep("failing")
+        await Task.detached {
+            failing.end(Refusal())
+            failing.end(Refusal())
+        }.value
+        run.end()
+
+        let steps = await failedSteps()
+        XCTAssertEqual(steps, ["failing failed"])
+    }
+
+    func testAStepEndedAfterItsRunOrLetGoAddsNothing() async {
+        configureWithLimits()
+        let run = FSL.startTrace("load_menu")
+        let begunBefore = run.startStep("begun_before")
+        run.end()
+        begunBefore.end(Refusal())
+        run.startStep("begun_after").end(Refusal())
+
+        let steps = await failedSteps()
+        XCTAssertEqual(steps, [])
+    }
+
+    func testAStepNeverEndedIsReportedAsSlow() async {
+        configureWithLimits()
+        let run = FSL.startTrace("load_menu")
+        _ = run.startStep("fetch")
+        clock.advance(1)
+
+        let reported = await warnings()
+        XCTAssertEqual(reported.map(\.message), ["load_menu slow: fetch passed 1000 ms, still waiting"])
+        run.end()
+    }
+
     @MainActor
     func testClosuresRunWhereTheCallerRunsWithItsOwnState() async throws {
         configureWithLimits()

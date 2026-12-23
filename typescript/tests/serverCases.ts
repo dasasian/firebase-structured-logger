@@ -46,7 +46,7 @@ type HandlerStep =
   | { do: 'fails'; in: string; type: string; message: string }
 type TraceStep =
   | { do: 'trace'; in?: string; as: string; name: string }
-  | { do: 'step'; in?: string; trace: string; name: string; takes: number; type?: string; message?: string; goesOn?: boolean }
+  | { do: 'step'; in?: string; trace: string; name: string; takes: number; type?: string; message?: string; goesOn?: boolean; startStep?: boolean }
   | { do: 'wait'; in?: string; ms: number }
   | { do: 'end'; in?: string; trace: string }
 type ReceiverStep =
@@ -112,7 +112,7 @@ const STEP_FIELDS: Record<string, string[]> = {
   failsWithLoggedError: ['in'],
   failsWithInnerError: ['in'],
   trace: ['in', 'as', 'name'],
-  step: ['in', 'trace', 'name', 'takes', 'type', 'message', 'goesOn'],
+  step: ['in', 'trace', 'name', 'takes', 'type', 'message', 'goesOn', 'startStep'],
   wait: ['in', 'ms'],
   end: ['in', 'trace'],
   receive: ['entry', 'body', 'headers', 'authorized', 'answer'],
@@ -151,6 +151,7 @@ function checkCase(found: ServerCase): void {
     const fields = STEP_FIELDS[step.do]
     if (!fields) throw new Error(`unknown step ${step.do}`)
     refuseUnknownFields(step, ['do', ...fields], step.do)
+    if (step.do === 'step' && step.startStep && step.type !== undefined) throw new Error('a step begun with startStep ends with no error on a server')
     if (step.do === 'receive' || step.do === 'preflight') continue
     if (step.in !== undefined && !open.has(step.in)) throw new Error(`${step.do} is in the request ${step.in}, which is not open`)
     if (step.do === 'request') open.set(step.as, step.in)
@@ -212,6 +213,12 @@ async function takeAtLeast(ms: number): Promise<void> {
 
 async function runStep(step: TraceStep & { do: 'step' }): Promise<void> {
   const failure = step.type === undefined ? undefined : errorOfType(step.type, step.message!)
+  if (step.startStep) {
+    const started = startedTraces.get(step.trace)!.startStep(step.name)
+    await takeAtLeast(step.takes)
+    started.end()
+    return
+  }
   const result = {}
   const [outcome] = await Promise.allSettled([
     startedTraces.get(step.trace)!.step(step.name, async () => {

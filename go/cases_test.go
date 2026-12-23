@@ -42,7 +42,7 @@ var stepFields = map[string][]string{
 	"failsWithLoggedError": {"in"},
 	"failsWithInnerError":  {"in"},
 	"trace":                {"in", "as", "name"},
-	"step":                 {"in", "trace", "name", "takes", "type", "message", "goesOn"},
+	"step":                 {"in", "trace", "name", "takes", "type", "message", "goesOn", "startStep"},
 	"wait":                 {"in", "ms"},
 	"end":                  {"in", "trace"},
 	"receive":              {"entry", "body", "headers", "authorized", "answer"},
@@ -97,6 +97,7 @@ type step struct {
 	Takes        int               `json:"takes"`
 	Ms           int               `json:"ms"`
 	GoesOn       bool              `json:"goesOn"`
+	StartStep    bool              `json:"startStep"`
 }
 
 type expectedFile struct {
@@ -241,6 +242,9 @@ func stepsOf(found serverCase) ([]step, error) {
 		if (next.Do == "step" || next.Do == "end") && !traces[next.Trace] {
 			return nil, fmt.Errorf("%s is of the trace %s, which never started", next.Do, next.Trace)
 		}
+		if next.StartStep && next.Type != "" {
+			return nil, fmt.Errorf("the step %s begins with startStep, which has no error", next.Name)
+		}
 		if next.Do == "end" {
 			delete(unended, next.Trace)
 		}
@@ -278,12 +282,19 @@ func runStep(t *testing.T, traces startedTraces, s step) {
 	}
 	trace := traces[s.Trace]
 	underWay := make(chan struct{})
+	work := func() error {
+		close(underWay)
+		time.Sleep(time.Duration(s.Takes) * time.Millisecond)
+		return failure
+	}
 	run := func() {
-		received := trace.Step(s.Name, func() error {
-			close(underWay)
-			time.Sleep(time.Duration(s.Takes) * time.Millisecond)
-			return failure
-		})
+		if s.StartStep {
+			step := trace.StartStep(s.Name)
+			_ = work()
+			step.End()
+			return
+		}
+		received := trace.Step(s.Name, work)
 		if received != failure {
 			t.Errorf("the caller of the step %s got %v, not its own %v", s.Name, received, failure)
 		}

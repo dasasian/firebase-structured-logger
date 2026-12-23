@@ -453,6 +453,9 @@ The names are the web's: `FSL.configureTraces(["load_menu": TraceLimits(warnAfte
 `step` pass on the result and the error, and run their closure where the caller runs, so a view
 model on the main actor needs nothing extra.
 
+A step that begins in one place and ends in another is `startStep`, then `end()` or `end(error)`. Its
+`TraceStep` is `Sendable`, because a delegate or a completion handler answers on a thread of its own.
+
 As on the web: one warning for a slow run, nothing for one in time, and the warning spends the
 budget like any other. Limits are a `Duration`. Time is measured on a clock that a change of the
 phone's date does not move. A run during which the app went to the background is not judged.

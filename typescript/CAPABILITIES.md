@@ -463,13 +463,28 @@ await trace('app_boot', async (boot) => {
   ])
 })
 ```
-For a flow spanning functions: `startTrace(name)`, then `.step(...)`, then `.end()`. On the server, import `trace`, `startTrace`, `configureTraces` from `@dasasian/firebase-structured-logger/functions`.
+For a flow spanning functions: `startTrace(name)`, then `.step(...)`, then `.end()`.
+For a step that one function begins and another ends, such as a map that reports it is ready by an event:
+```ts
+import { startTrace } from '@dasasian/firebase-structured-logger/client/timing'
+
+const boot = startTrace('app_boot')
+const mapStep = boot.startStep('map')
+map.once('load', () => {
+  mapStep.end()
+  boot.end()
+})
+map.once('error', (error) => mapStep.end(error))
+```
+`end(error)` notes a failed step as a `step` that throws does; on the server `end()` takes no error. Its type is `TraceStep`. On the server, import `trace`, `startTrace`, `configureTraces` from `@dasasian/firebase-structured-logger/functions`.
 
 ### Mistakes
 - `trace(` for a name with no entry in `configureTraces(` → timed but never reported → add limits.
 - `configureTraces(` called after the first run starts → limits are read when a run starts → call it at startup.
 - A run name or step name built from a value (`` `load_${id}` ``) → names must be fixed → use a fixed name.
-- `step(` after `end()` or a second `end()` → ignored → remove it.
+- `step(` or `startStep(` after `end()`, or a second `end()` → ignored → remove it.
+- `startStep(` where the work is one call that returns a promise → an early return or a throw can miss `end` → `step(name, () => call())`.
+- `end()` on a path where the work failed → the trail has no `<step> failed` → in the browser, `end(error)`.
 - Using traces for percentiles or sampling → not supported → use a monitoring tool.
 
 ## Testing what an app logs
