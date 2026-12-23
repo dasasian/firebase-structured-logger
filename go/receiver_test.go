@@ -299,3 +299,24 @@ func TestAnEntryHasNoneOfTheServersRequestLabelsAndItsTrace(t *testing.T) {
 		t.Errorf("trace %q", written.Trace)
 	}
 }
+
+func TestAClientsTimeIsReadAsOnNode(t *testing.T) {
+	const moment = "2026-03-04T05:06:07.008Z"
+	want, _ := time.Parse(time.RFC3339Nano, moment)
+	for _, sent := range []string{
+		moment, "2026-03-04T05:06:07.008999Z", "2026-03-04T05:06:07.008+00:00", "2026-03-04T05:06:07.008+0000",
+		"2026-03-04 05:06:07.008Z", "2026-03-04t05:06:07.008z", "2026-03-04T10:36:07.008+05:30",
+	} {
+		if at, err := parseClientTime(sent); err != nil || !at.Truncate(time.Millisecond).Equal(want) {
+			t.Errorf("%q: %v %v", sent, at, err)
+		}
+	}
+	if at, err := parseClientTime("Wed, 04 Mar 2026 05:06:07 GMT"); err != nil || !at.Equal(want.Truncate(time.Second)) {
+		t.Errorf("an HTTP date: %v %v", at, err)
+	}
+	for _, sent := range []string{"yesterday", "2026-03-04T05:06:07,008Z", " " + moment, "1772600767008"} {
+		if at, err := parseClientTime(sent); err == nil {
+			t.Errorf("%q is read as %v", sent, at)
+		}
+	}
+}

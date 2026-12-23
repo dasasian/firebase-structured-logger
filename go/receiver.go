@@ -229,24 +229,42 @@ func decodedAsNode(text string) []byte {
 	return decoded[:written]
 }
 
+// clientTimeForms are the ways of writing a time that Node's Date.parse reads and that a
+// client or a proxy can send.
+var clientTimeForms = []struct {
+	layout string
+	zone   *time.Location
+}{
+	{time.RFC3339Nano, time.UTC},
+	{"2006-01-02T15:04:05.999999999Z0700", time.UTC},
+	{"2006-01-02T15:04Z07:00", time.UTC},
+	{"2006-01-02T15:04:05.999999999", time.Local},
+	{time.DateOnly, time.UTC},
+	{"Mon, 02 Jan 2006 15:04:05 GMT", time.UTC},
+}
+
+func parseClientTime(sent string) (at time.Time, err error) {
+	written := strings.ToUpper(sent)
+	if len(written) > len(time.DateOnly) && written[len(time.DateOnly)] == ' ' && written[0] >= '0' && written[0] <= '9' {
+		written = written[:len(time.DateOnly)] + "T" + written[len(time.DateOnly)+1:]
+	}
+	if strings.Contains(written, ",") && !strings.HasSuffix(written, " GMT") {
+		return at, errors.New("not a time Node reads")
+	}
+	for _, form := range clientTimeForms {
+		if at, err = time.ParseInLocation(form.layout, written, form.zone); err == nil {
+			break
+		}
+	}
+	return at, err
+}
+
 func clientTime(labels *object, sent string) (*object, bool) {
 	_, isSummary := labels.get("repeatCount")
 	if !isSummary && labels.text("sentLate") != "true" || sent == "" {
 		return nil, false
 	}
-	var at time.Time
-	var err error
-	for _, form := range []struct {
-		layout string
-		zone   *time.Location
-	}{
-		{time.RFC3339Nano, time.UTC}, {"2006-01-02T15:04Z07:00", time.UTC},
-		{"2006-01-02T15:04:05.999999999", time.Local}, {time.DateOnly, time.UTC},
-	} {
-		if at, err = time.ParseInLocation(form.layout, sent, form.zone); err == nil {
-			break
-		}
-	}
+	at, err := parseClientTime(sent)
 	at = at.Truncate(time.Millisecond)
 	if now := time.Now(); err != nil || now.Sub(at) > maxClientTimeAge || at.Sub(now) > maxClientClockSkew {
 		return nil, false
