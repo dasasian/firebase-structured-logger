@@ -65,8 +65,8 @@ export interface RateLimitConfig {
  * `labels.repeatKey` (see the module doc below), and — once the limit is
  * passed — a running count of repeats waiting to become a summary.
  *
- * Deliberately thin: no label snapshot, no copy of the message, only the page of
- * the last counted repeat. The rest already lives in Cloud Logging on the full copies
+ * Deliberately thin: no snapshot of every label, no copy of the message, only the page and the
+ * app's own labels of the last counted repeat. The rest already lives in Cloud Logging on the full copies
  * `repeatKey`/`repeatOf` link together, and the message, screen, releaseId and userId are already
  * encoded in this signature's own key (see `parseSignatureKey`) — storing
  * them again here would be a second copy of exactly the data this cap exists
@@ -79,6 +79,7 @@ interface SignatureState {
   firstSeen?: number
   lastSeen?: number
   lastRepeatPage?: { screen?: string; route?: string; path?: string }
+  lastRepeatAppLabels?: Record<string, string>
   /** Last time this signature was touched by `allow()` — what eviction sorts by. */
   lastTouched: number
 }
@@ -98,7 +99,8 @@ interface RateLimitState {
  * carries a different one, which makes its send a late one.
  *
  * `message`/`errorType`/`releaseId`/`userId` are rebuilt from the signature's key (see
- * `parseSignatureKey`); `screen`/`route`/`path` are those of the last repeat counted.
+ * `parseSignatureKey`); `screen`/`route`/`path` and `appLabels` are those of the last repeat
+ * counted.
  * Everything else about the error is in Cloud Logging on the full copies `repeatOf` points
  * back to.
  */
@@ -111,6 +113,7 @@ export interface PendingSummary {
   path?: string
   releaseId?: string
   userId?: string
+  appLabels?: Record<string, string>
   repeatOf: string
   repeatCount: number
   firstSeen: string
@@ -354,6 +357,8 @@ export interface AllowOptions {
   signature?: string
   severity: LogSeverity
   labels?: Record<string, string | undefined>
+  /** Those of the labels that the app set for itself, for the summary of a repeat to carry. */
+  labelsOfTheApp?: Record<string, string>
 }
 
 /**
@@ -412,6 +417,8 @@ export function allow(options: AllowOptions): RateLimitDecision {
     sig.lastSeen = now
     const { screen, route, path } = options.labels ?? {}
     sig.lastRepeatPage = { screen, route, path }
+    const appLabels = options.labelsOfTheApp
+    sig.lastRepeatAppLabels = appLabels && Object.keys(appLabels).length > 0 ? appLabels : undefined
     state.signatures[key] = sig
     pruneSignatures(state)
     writeState(state)
@@ -473,6 +480,7 @@ export function flushDueSummaries(force = false): void {
       path: sig.lastRepeatPage?.path,
       releaseId,
       userId,
+      appLabels: sig.lastRepeatAppLabels,
       repeatOf: sig.repeatKey,
       repeatCount: sig.repeatCount,
       firstSeen: new Date(sig.firstSeen).toISOString(),
@@ -489,6 +497,7 @@ export function flushDueSummaries(force = false): void {
     sig.firstSeen = undefined
     sig.lastSeen = undefined
     sig.lastRepeatPage = undefined
+    sig.lastRepeatAppLabels = undefined
     changed = true
   }
 

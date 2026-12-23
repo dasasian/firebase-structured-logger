@@ -1,0 +1,18 @@
+{
+  "promise": "Two requests open at once each have the server's labels under their own, and a label of one is on no line of the other or of the server.",
+  "setup": {"appId": "example-app", "minSeverity": "INFO", "labels": {"environment": "staging", "store": "all"}},
+  "steps": [
+    {"do": "request", "as": "a", "functionName": "orders", "labels": {"store": "north"}},
+    {"do": "request", "as": "b", "functionName": "stock"},
+    {"do": "info", "in": "a", "message": "From a"},
+    {"do": "info", "in": "b", "message": "From b"},
+    {"do": "info", "message": "From neither"},
+    {"do": "returns", "in": "a"},
+    {"do": "returns", "in": "b"}
+  ],
+  "lines": [
+    {"severity": "INFO", "message": "From a", "labels": {"appId": "example-app", "environment": "staging", "store": "north", "functionName": "orders"}},
+    {"severity": "INFO", "message": "From b", "labels": {"appId": "example-app", "environment": "staging", "store": "all", "functionName": "stock"}},
+    {"severity": "INFO", "message": "From neither", "labels": {"appId": "example-app", "environment": "staging", "store": "all"}}
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "promise": "A label of the server is on every line it writes of its own, also outside a request, and the request's and then the call's win over it.",
+  "setup": {"appId": "example-app", "minSeverity": "INFO", "labels": {"environment": "staging", "region": "north", "plan": "basic"}},
+  "steps": [
+    {"do": "info", "message": "Started"},
+    {"do": "request", "as": "a", "functionName": "orders", "userId": "u1", "labels": {"region": "south", "plan": "trial"}},
+    {"do": "info", "in": "a", "message": "Order placed", "labels": {"plan": "full"}},
+    {"do": "fails", "in": "a", "type": "PaymentError", "message": "Card declined"},
+    {"do": "warning", "message": "Idle", "labels": {"environment": "test"}}
+  ],
+  "lines": [
+    {"severity": "INFO", "message": "Started", "labels": {"appId": "example-app", "environment": "staging", "region": "north", "plan": "basic"}},
+    {"severity": "INFO", "message": "Order placed", "labels": {"appId": "example-app", "environment": "staging", "region": "south", "plan": "full", "functionName": "orders", "userId": "u1"}},
+    {"severity": "ERROR", "message": "Card declined", "labels": {"appId": "example-app", "environment": "staging", "region": "south", "plan": "trial", "functionName": "orders", "userId": "u1", "errorType": "PaymentError"}, "error": {"message": "Card declined"}, "reportedAs": {"service": "example-app"}},
+    {"severity": "WARNING", "message": "Idle", "labels": {"appId": "example-app", "environment": "test", "region": "north", "plan": "basic"}}
+  ]
+}

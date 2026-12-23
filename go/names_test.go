@@ -75,7 +75,7 @@ func TestThePublicNames(t *testing.T) {
 	want := strings.Fields(`
 		AttachmentConfig AttachmentConfig.AnswerBeforeSaved AttachmentConfig.Bucket AttachmentConfig.Prefix
 		Attachments Call Call.FunctionName Call.Labels Call.RefusalOf Call.UserID
-		Config Config.AppID Config.Attachments Config.Bucket Config.LogLocalDir Config.MinSeverity Config.SourceMaps Config.Traces
+		Config Config.AppID Config.Attachments Config.Bucket Config.Labels Config.LogLocalDir Config.MinSeverity Config.SourceMaps Config.Traces
 		Context Extra HTTPLogConfig HTTPLogConfig.AllowOrigin HTTPLogConfig.MaxBodyBytes InitLogger Labels
 		LogDebug LogError LogInfo LogWarn NewHTTPLogHandler SourceMapConfig SourceMapConfig.Bucket
 		SourceMapConfig.Prefix Unauthenticated

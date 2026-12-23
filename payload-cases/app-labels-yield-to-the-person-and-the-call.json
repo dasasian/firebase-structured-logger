@@ -1,0 +1,23 @@
+{
+  "promise": "A label set for the app is on every entry, the person's and then the call's win over it, a sign-out leaves it and a restart forgets it.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 0, "do": "setLabels", "labels": {"store": "main-street", "channel": "counter", "plan": "basic"}},
+    {"atSeconds": 1, "do": "warning", "message": "Before sign-in"},
+    {"atSeconds": 2, "do": "setUser", "id": "user-1", "labels": {"channel": "phone"}},
+    {"atSeconds": 3, "do": "warning", "message": "Signed in", "labels": {"plan": "trial"}},
+    {"atSeconds": 4, "do": "setLabels", "labels": {"register": "2", "plan": null}},
+    {"atSeconds": 5, "do": "warning", "message": "Changed"},
+    {"atSeconds": 6, "do": "clearUser"},
+    {"atSeconds": 7, "do": "warning", "message": "Signed out"},
+    {"atSeconds": 8, "do": "restart"},
+    {"atSeconds": 9, "do": "warning", "message": "Started again"}
+  ],
+  "entries": [
+    {"severity": "WARNING", "message": "Before sign-in", "labels": {"appId": "example-app", "releaseId": "1.0.0", "store": "main-street", "channel": "counter", "plan": "basic"}},
+    {"severity": "WARNING", "message": "Signed in", "labels": {"appId": "example-app", "releaseId": "1.0.0", "store": "main-street", "channel": "phone", "plan": "trial", "userId": "user-1"}},
+    {"severity": "WARNING", "message": "Changed", "labels": {"appId": "example-app", "releaseId": "1.0.0", "store": "main-street", "channel": "phone", "register": "2", "userId": "user-1"}},
+    {"severity": "WARNING", "message": "Signed out", "labels": {"appId": "example-app", "releaseId": "1.0.0", "store": "main-street", "channel": "counter", "register": "2"}},
+    {"severity": "WARNING", "message": "Started again", "labels": {"appId": "example-app", "releaseId": "1.0.0"}}
+  ]
+}

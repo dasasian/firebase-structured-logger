@@ -39,6 +39,7 @@ import { captureEntries } from '../src/testing.js'
 import { initLogger as initClientLogger, sendFeedback } from '../src/client/logger.js'
 import { configureTraces as configureClientTraces, startTrace as startClientTrace } from '../src/client/timing.js'
 import { initLogger as initFunctionsLogger } from '../src/functions/logger.js'
+import { getLogger as getFunctionsLogger } from '../src/functions/requestLogger.js'
 import { configureTraces as configureServerTraces, startTrace as startServerTrace } from '../src/functions/trace.js'
 import {
   configureAttachments,
@@ -406,6 +407,37 @@ async function testInitLoggerTwiceReplacesTheAttachmentLimit() {
   }
 }
 
+function testInitFunctionsLoggerTwiceReplacesTheLabels() {
+  console.log('\nTest: initLogger of /functions — a second call replaces the labels, and each call copies them')
+  const labels: Record<string, string | undefined> = { environment: 'staging', region: 'north', unset: undefined }
+  const written = () => {
+    clearLog(LOG_DIR)
+    getFunctionsLogger().warning('labels')
+    return readLastEntry(LOG_DIR)!.labels as Record<string, string>
+  }
+  initFunctionsLogger({ appId: 'cfg-twice', logLocalDir: LOG_DIR, labels })
+  labels.environment = 'changed-by-the-app'
+  const first = written()
+  assert('the labels are those given at the call', first.environment === 'staging' && first.region === 'north', JSON.stringify(first))
+  assert('one with no value is left out', !('unset' in first), JSON.stringify(first))
+  initFunctionsLogger({ appId: 'cfg-twice', logLocalDir: LOG_DIR, labels: { plan: 'basic' } })
+  const second = written()
+  assert('the second call replaces them all', second.plan === 'basic' && !('environment' in second), JSON.stringify(second))
+  initFunctionsLogger({ appId: 'cfg-twice', logLocalDir: LOG_DIR })
+  assert('a call with none leaves none', !('plan' in written()))
+}
+
+async function testInitLoggerTwiceForgetsTheAppLabels() {
+  console.log('\nTest: initLogger — a second call starts with no app labels, as it does with no user')
+  const sent: LogPayload[] = []
+  const config = { appId: 'cfg-test', releaseId: 'r1', logFunction: async (data: LogPayload) => void sent.push(data) }
+  initClientLogger(config).setLabels({ store: 'north' })
+  initClientLogger(config).warning('after the second call')
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  const entry = sent.findLast((one) => one.message === 'after the second call')
+  assert('the label set before it is gone', entry !== undefined && !('store' in entry.labels), JSON.stringify(entry))
+}
+
 async function run() {
   testConfigureRateLimiterTwice()
   testWaitingListLimitsSetTwice()
@@ -422,6 +454,8 @@ async function run() {
   await testCaptureEntriesTwiceBothSettleWaitForSends()
   testInitLoggerTwiceAddsOneStepPerChange()
   await testInitLoggerTwiceReplacesTheAttachmentLimit()
+  testInitFunctionsLoggerTwiceReplacesTheLabels()
+  await testInitLoggerTwiceForgetsTheAppLabels()
   fs.rmSync(LOG_DIR, { recursive: true, force: true })
   reportResults()
 }

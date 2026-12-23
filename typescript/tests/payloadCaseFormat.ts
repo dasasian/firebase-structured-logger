@@ -14,6 +14,7 @@ export type Step = { atSeconds: number } & (
   | { do: 'screen'; name: string; route?: string; ids?: Labels }
   | { do: 'openView' | 'closeView' | 'action'; name: string }
   | { do: 'setUser'; id: string; labels?: Labels }
+  | { do: 'setLabels'; labels: Record<string, string | null> }
   | { do: 'clearUser' | 'offline' | 'online' | 'background' | 'foreground' | 'wait' }
   | { do: 'error'; type: string; message: string; labels?: Labels; times?: number }
   | { do: 'warning'; message: string; labels?: Labels; times?: number }
@@ -97,6 +98,7 @@ const isTextList: Check = (value) => Array.isArray(value) && value.length > 0 &&
 const isNumberOfEntries: Check = (value) => Number.isInteger(value) && (value as number) >= 0
 const isRefusal: Check = (value) => value === 'entry' || value === 'files'
 const isTextMap: Check = (value) => isObject(value) && Object.values(value as object).every((item) => typeof item === 'string')
+const isTextOrNullMap: Check = (value) => isObject(value) && Object.values(value as object).every((item) => item === null || typeof item === 'string')
 const isOutcome: Check = (value) => value === 'succeeds' || value === 'fails' || value === 'cancelled'
 
 const need = (check: Check) => ({ check })
@@ -108,6 +110,7 @@ const STEP_FIELDS: Record<Step['do'], Fields> = {
   closeView: { name: need(isText) },
   action: { name: need(isText) },
   setUser: { id: need(isText), labels: may(isTextMap) },
+  setLabels: { labels: need(isTextOrNullMap) },
   clearUser: {},
   error: { type: need(isText), message: need(isText), labels: may(isTextMap), times: may(isCount) },
   warning: { message: need(isText), labels: may(isTextMap), times: may(isCount) },

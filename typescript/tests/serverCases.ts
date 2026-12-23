@@ -74,7 +74,7 @@ interface ExpectedLine {
 
 interface ServerCase {
   promise: string
-  setup: { appId: string; minSeverity?: LogSeverity; project?: string; saves?: 'fail'; traces?: TraceConfig }
+  setup: { appId: string; labels?: Labels; minSeverity?: LogSeverity; project?: string; saves?: 'fail'; traces?: TraceConfig }
   stored?: Record<string, unknown>
   steps: Step[]
   lines: ExpectedLine[]
@@ -93,7 +93,7 @@ const CLOUD_RUN_CUTS_A_LINE_AT = 102_400
 const LABELS = 'logging.googleapis.com/labels'
 const TRACE = 'logging.googleapis.com/trace'
 const CASE_FIELDS = ['promise', 'setup', 'stored', 'steps', 'lines', 'files']
-const SETUP_FIELDS = ['appId', 'minSeverity', 'project', 'saves', 'traces']
+const SETUP_FIELDS = ['appId', 'labels', 'minSeverity', 'project', 'saves', 'traces']
 const LIMIT_FIELDS = ['warnAfterMs', 'steps']
 const TRACE_STEPS = ['trace', 'step', 'wait', 'end']
 const EXPECTED_FIELDS = ['severity', 'message', 'labels', 'context', 'error', 'trace', 'reportedAs', 'fields']
@@ -476,7 +476,7 @@ async function main(): Promise<void> {
       checkCase(found)
       if (found.setup.project) process.env.GOOGLE_CLOUD_PROJECT = found.setup.project
       else delete process.env.GOOGLE_CLOUD_PROJECT
-      initLogger({ appId: found.setup.appId, minSeverity: found.setup.minSeverity })
+      initLogger({ appId: found.setup.appId, labels: found.setup.labels, minSeverity: found.setup.minSeverity })
       resetAttachmentConfig()
       configureTraces(found.setup.traces ?? {})
       startedTraces.clear()

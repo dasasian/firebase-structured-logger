@@ -301,6 +301,20 @@ final class CrashReportTests: FSLTestCase {
         XCTAssertEqual(crashed.labels["plan"], "free")
     }
 
+    func testTheAppsLabelsOfTheRunAreOnItsCrashAndItsFreezeAlsoAfterItsUserChanged() async {
+        launch(pid: 100)
+        FSL.setLabels(["store": "north", "plan": "basic"])
+        FSL.setUser("user-1", labels: ["plan": "pro"])
+        FSL.clearUser()
+        FSL.setUser("user-2")
+        FSL.setLabels(["store": "south"])
+        launch(pid: 200)
+        FSL.setLabels(["store": "west"])
+        let entries = await deliver(freeze(end: clock.now), crash(end: clock.now))
+        XCTAssertEqual(entries.map { $0.labels["store"] }, ["south", "south"])
+        XCTAssertEqual(entries.map { $0.labels["plan"] }, ["basic", "basic"])
+    }
+
     func testAFreezeBelowTheSeverityFloorIsNotSentAndACrashIs() async {
         launch(pid: 200, hangSeverity: .info, minSeverity: .warning)
         let entries = await deliver(freeze(end: clock.now), crash(end: clock.now))

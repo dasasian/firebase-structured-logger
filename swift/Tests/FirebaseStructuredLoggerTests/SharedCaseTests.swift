@@ -34,7 +34,7 @@ private let casesFolder = URL(filePath: #filePath)
     .deletingLastPathComponent().appending(path: "../../../payload-cases").standardized
 
 private enum CaseFormat {
-    enum Kind { case text, seconds, count, numberOfEntries, flag, object, list, textList, textMap, outcome, refusal }
+    enum Kind { case text, seconds, count, numberOfEntries, flag, object, list, textList, textMap, textOrNullMap, outcome, refusal }
 
     static let steps: [String: [String: (Kind, optional: Bool)]] = [
         "screen": ["name": (.text, false), "route": (.text, true), "ids": (.textMap, true)],
@@ -42,6 +42,7 @@ private enum CaseFormat {
         "closeView": ["name": (.text, false)],
         "action": ["name": (.text, false)],
         "setUser": ["id": (.text, false), "labels": (.textMap, true)],
+        "setLabels": ["labels": (.textOrNullMap, false)],
         "clearUser": [:],
         "error": ["type": (.text, false), "message": (.text, false), "labels": (.textMap, true), "times": (.count, true)],
         "warning": ["message": (.text, false), "labels": (.textMap, true), "times": (.count, true)],
@@ -67,6 +68,7 @@ private enum CaseFormat {
         case .textList: return (value as? [String])?.isEmpty == false && !(value as! [String]).contains("")
         case .refusal: return ["entry", "files"].contains(value as? String)
         case .textMap: return value is [String: String]
+        case .textOrNullMap: return (value as? JSON)?.values.allSatisfy { $0 is String || $0 is NSNull } == true
         case .outcome: return ["succeeds", "fails", "cancelled"].contains(value as? String)
         }
     }
@@ -198,6 +200,9 @@ private final class Session {
             try await playTraceStep(step["name"] as! String, outcome: step["outcome"] as! String)
         case "action": client.addStep(action: step["name"] as! String)
         case "setUser": FSL.setUser(step["id"] as! String, labels: labels)
+        case "setLabels":
+            let given = step["labels"] as! JSON
+            FSL.setLabels(FSL.Labels(uniqueKeysWithValues: given.map { (FSL.LabelKey($0), $1 as? String) }))
         case "clearUser": FSL.clearUser()
         case "error":
             let type = step["type"] as! String

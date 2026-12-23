@@ -15,7 +15,7 @@ type Call struct {
 	// UserID is the signed-in user, the label "userId". Empty when nobody is signed in.
 	UserID string
 	// Labels are more labels of every line of the request. One of them wins over
-	// FunctionName, UserID and the appId of [Config], but not over the "errorType" of an
+	// FunctionName, UserID, the appId and the Labels of [Config], but not over the "errorType" of an
 	// error: give that one to the log call. They are read once, when the request starts.
 	Labels Labels
 	// RefusalOf says whether an error is a refusal of the call, and with which code and HTTP

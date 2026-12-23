@@ -214,6 +214,7 @@ export class Logger<
   private readonly minLevel: number
   private userId: string | undefined
   private userLabels: Partial<AppLabels> = {}
+  private appLabels: Record<string, string> = {}
 
   constructor(config: InitLoggerConfig<AppLabels>) {
     this.config = config
@@ -222,6 +223,20 @@ export class Logger<
     if (config.rateLimitOptions) {
       configureRateLimiter(config.rateLimitOptions)
     }
+  }
+
+  /**
+   * Labels of the whole app, such as the store a tablet belongs to: on every entry from now on,
+   * also before anyone signs in and after `clearUser()`. Adds to those set before; a key with no
+   * value (`undefined`) is removed. Where a `setUser` label or a label of a log call has the same
+   * name, that one wins. They last as long as the page, so set them again after a reload or a
+   * second `initLogger`. An entry has those of the moment it was written.
+   */
+  setLabels(labels: Partial<AppLabels>): void {
+    const merged: Record<string, string | undefined> = { ...this.appLabels, ...labels }
+    this.appLabels = Object.fromEntries(
+      Object.entries(merged).filter((label): label is [string, string] => label[1] !== undefined && label[1] !== null),
+    )
   }
 
   setUser(uid: string, extraLabels?: Partial<AppLabels>): void {
@@ -357,6 +372,7 @@ export class Logger<
       userId: this.userId,
       platform: PLATFORM,
       browser: BROWSER,
+      ...this.appLabels,
       ...this.userLabels,
     }
   }
@@ -389,7 +405,7 @@ export class Logger<
 
     const decision = isFeedback
       ? ({ allowed: true } as const)
-      : allow({ severity, signature, labels: allLabels })
+      : allow({ severity, signature, labels: allLabels, labelsOfTheApp: this.appLabels })
     if (!decision.allowed) {
       if (decision.reason === 'duplicate') {
         console.warn(`[fsl] Duplicate counted for the next summary: ${describeSignature(decision.signature ?? '')}`)
@@ -541,6 +557,7 @@ export class Logger<
         releaseId: summary.releaseId ?? this.config.releaseId,
         platform: PLATFORM,
         browser: BROWSER,
+        ...summary.appLabels,
         ...(itsUserIsStillSignedIn ? (this.userLabels as Record<string, string | undefined>) : {}),
         userId: summary.userId,
         screen: summary.screen,

@@ -117,6 +117,9 @@ async function play(launch: Launch): Promise<LaunchResult> {
       case 'setUser':
         logger.setUser(step.id, step.labels)
         return
+      case 'setLabels':
+        logger.setLabels(Object.fromEntries(Object.entries(step.labels).map(([name, value]) => [name, value ?? undefined])))
+        return
       case 'clearUser':
         logger.clearUser()
         return

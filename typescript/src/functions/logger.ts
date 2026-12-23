@@ -362,6 +362,13 @@ export const LOG_FILENAME = "dev.jsonl";
 interface FunctionsLoggerConfig {
   appId: string;
   /**
+   * Labels of the whole server, such as `environment: 'staging'`: on every line this server writes
+   * of its own, also outside a request, and on none that an app sent. A request's label
+   * (`withLogging`) and a log call's win over one of the same name. Never a value of one request or
+   * person: every other line would carry it too. Copied here; one with no value is left out.
+   */
+  labels?: Record<string, string | undefined>;
+  /**
    * A folder for the local log file `dev.jsonl`, which `fsl logs --local` reads.
    * The file is written only in a development process: inside the Functions
    * emulator, or on any server where `K_SERVICE` is unset and `NODE_ENV` is neither
@@ -385,7 +392,7 @@ let currentRecordCount = 0;
  * Call once at module load (before any onCall handlers run).
  */
 export function initLogger(config: FunctionsLoggerConfig): void {
-  globalConfig = config;
+  globalConfig = { ...config, labels: cleanLabels(config.labels) };
   currentRecordCount = 0;
 
   if (IS_DEVELOPMENT_PROCESS && config.logLocalDir) {
@@ -735,7 +742,7 @@ export function createLogWriter(
   baseLabels: Record<string, string | undefined>,
 ) {
   const merge = (extra?: Record<string, string | undefined>) => {
-    const labels = { ...baseLabels, ...extra };
+    const labels = { ...globalConfig?.labels, ...baseLabels, ...extra };
     const appId = labels.appId ?? globalConfig?.appId;
     return (appId === undefined ? labels : { ...labels, appId }) as LogPayload["labels"];
   };

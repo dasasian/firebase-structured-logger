@@ -17,6 +17,7 @@ package final class FSLClient: Sendable {
         var consent: Consent?
         var userId: String?
         var userLabels: FSL.Labels = [:]
+        var appLabels: [FSL.LabelKey: String] = [:]
         var trail = Trail()
         var places = Places()
         var traceLimits: [String: TraceLimits] = [:]
@@ -118,6 +119,7 @@ package final class FSLClient: Sendable {
             if state.settings != nil {
                 state.userId = nil
                 state.userLabels = [:]
+                state.appLabels = [:]
             }
             state.settings = Settings(
                 appId: appId, releaseId: releaseId, minSeverity: minSeverity ?? floorOfThisBuild,
@@ -172,6 +174,14 @@ package final class FSLClient: Sendable {
 
     func waitForAttachments() {
         folder.waitForAttachments()
+    }
+
+    func setLabels(_ labels: FSL.Labels) {
+        changing { state in
+            for (name, value) in labels {
+                state.appLabels[name] = value
+            }
+        }
     }
 
     func setUser(_ userId: String, labels: FSL.Labels) {
@@ -387,7 +397,9 @@ package final class FSLClient: Sendable {
                         releaseId: sentLabels["releaseId"] ?? "", userId: sentLabels["userId"]
                     )
                 }
-                let place = RateLimiter.Place(screen: sentLabels["screen"], route: sentLabels["route"], path: sentLabels["path"])
+                let place = RateLimiter.Place(
+                    screen: sentLabels["screen"], route: sentLabels["route"], path: sentLabels["path"], appLabels: state.appLabels
+                )
                 switch state.limiter?.allow(severity, signature: signature, place: place, at: writtenAt) {
                 case .send(let repeatKey):
                     if let repeatKey { sentLabels["repeatKey"] = repeatKey }
@@ -532,6 +544,7 @@ package final class FSLClient: Sendable {
         for (name, value) in DeviceLabels.current {
             labels[FSL.LabelKey(name)] = value
         }
+        labels.merge(state.appLabels) { _, app in app }
         labels.merge(state.userLabels) { _, user in user }
         return labels
     }
@@ -634,6 +647,9 @@ package final class FSLClient: Sendable {
         var labels: FSL.Labels = ["appId": settings.appId]
         for (name, value) in DeviceLabels.current {
             labels[FSL.LabelKey(name)] = value
+        }
+        for (name, value) in summary.place.appLabels {
+            labels[name] = value
         }
         if itsUserIsStillSignedIn { labels.merge(state.userLabels) { _, user in user } }
         let firstSeen = summary.firstSeen.iso8601WithMilliseconds

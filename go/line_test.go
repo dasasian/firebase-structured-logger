@@ -184,6 +184,25 @@ func TestAnEmptyLabelKeepsTheRequestsValue(t *testing.T) {
 	}
 }
 
+func TestTheServersLabelsAreThoseOfTheInitLoggerCall(t *testing.T) {
+	labels := Labels{"environment": "staging", "empty": ""}
+	setUp(t, Config{AppID: "shop", Labels: labels})
+	labels["environment"] = "changed-by-the-app"
+	found := oneLine(t, func() {
+		_ = WithLogging(context.Background(), Call{Labels: Labels{"environment": ""}}, func(ctx context.Context) error {
+			LogWarn(ctx, "w", Labels{"environment": ""})
+			return nil
+		})
+	})
+	if found.Labels["environment"] != "staging" || len(found.Labels) != 3 {
+		t.Error(found.Labels)
+	}
+	InitLogger(Config{AppID: "shop"})
+	if found := oneLine(t, func() { LogWarn(context.Background(), "w") }); len(found.Labels) != 2 {
+		t.Error(found.Labels)
+	}
+}
+
 func TestTheWorstLineIsStillUnderTheLimit(t *testing.T) {
 	long := strings.Repeat("\x01€\"", 5_000)
 	labels := Labels{"releaseId": long, "userId": "u1"}

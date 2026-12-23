@@ -90,6 +90,7 @@ function testClientLoggerIsNotConstructible() {
 }
 
 const CLIENT_LOGGER_MEMBERS_PINNED_BY_TYPECHECK: Record<keyof Logger, true> = {
+  setLabels: true,
   setUser: true,
   clearUser: true,
   setScreen: true,

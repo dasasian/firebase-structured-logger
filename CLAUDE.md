@@ -932,7 +932,8 @@ anyone signs in and after they sign out. That is no fact about the person, so `s
 the log call's.
 
 **`setLabels` adds to what is set.** A key with no value (`undefined`, `nil`) is removed. `clearUser` leaves
-these labels alone. They live as long as the page or the run, and the app sets them again at a start. An entry
+these labels alone. They live as long as the page or the run, and the app sets them again at a start; a second
+`initLogger` or `configure` forgets them with the user. An entry
 has those of the moment it was written, a repeat summary those of the last repeat it counts, and a crash report
 those of the moment of the crash. They are no part of the repeat signature.
 

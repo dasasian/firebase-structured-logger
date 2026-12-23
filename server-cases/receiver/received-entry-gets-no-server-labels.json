@@ -1,0 +1,12 @@
+{
+  "promise": "An entry that an app sent gets none of the server's labels.",
+  "setup": {"appId": "example-app", "labels": {"environment": "staging"}},
+  "steps": [
+    {"do": "receive", "answer": 204, "entry": {"message": "sent", "severity": "WARNING", "labels": {"appId": "web", "releaseId": "r1"}}},
+    {"do": "warning", "message": "The server's own"}
+  ],
+  "lines": [
+    {"severity": "WARNING", "message": "sent", "labels": {"appId": "web", "releaseId": "r1"}},
+    {"severity": "WARNING", "message": "The server's own", "labels": {"appId": "example-app", "environment": "staging"}}
+  ]
+}

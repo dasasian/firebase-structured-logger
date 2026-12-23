@@ -86,11 +86,12 @@ func notice(format string, values ...any) {
 
 func labelsOf(ctx context.Context, config Config, line record) Labels {
 	labels := Labels{}
+	if config.AppID != "" {
+		labels["appId"] = config.AppID
+	}
+	maps.Copy(labels, config.Labels)
 	if request := scopeOf(ctx); request != nil {
 		maps.Copy(labels, request.labels)
-	}
-	if labels["appId"] == "" && config.AppID != "" {
-		labels["appId"] = config.AppID
 	}
 	if line.errorType != "" {
 		labels["errorType"] = line.errorType

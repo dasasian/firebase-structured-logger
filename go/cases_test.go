@@ -147,6 +147,7 @@ type serverCase struct {
 	Promise string `json:"promise"`
 	Setup   struct {
 		AppID       string       `json:"appId"`
+		Labels      fsl.Labels   `json:"labels"`
 		MinSeverity fsl.Severity `json:"minSeverity"`
 		Project     string       `json:"project"`
 		Saves       string       `json:"saves"`
@@ -713,7 +714,7 @@ func TestServerCases(t *testing.T) {
 			t.Setenv("K_SERVICE", "")
 			t.Setenv("GCLOUD_PROJECT", "")
 			t.Setenv("GOOGLE_CLOUD_PROJECT", found.Setup.Project)
-			config := fsl.Config{AppID: found.Setup.AppID, MinSeverity: found.Setup.MinSeverity, Traces: traceLimitsOf(found.Setup.Traces)}
+			config := fsl.Config{AppID: found.Setup.AppID, Labels: found.Setup.Labels, MinSeverity: found.Setup.MinSeverity, Traces: traceLimitsOf(found.Setup.Traces)}
 			var storage *fakeStorage
 			if found.Files != nil {
 				storage = startFakeStorage(t, found.Setup.Saves == "fail")

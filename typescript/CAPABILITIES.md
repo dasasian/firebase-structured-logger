@@ -262,12 +262,15 @@ Mark first the controls of the flows where a failure costs the user most: paymen
 
 ### Gives
 - `setUser(uid, extraLabels)` puts `userId` and the extra labels on every client entry until `clearUser()`. The backend writes `userId` from the verified `request.auth.uid`, so `labels.userId="…"` returns both halves.
-- Three label scopes that merge, innermost wins: `initLogger`, `setUser`, the individual log call.
+- `setLabels(labels)` on the client logger puts labels of the whole app on every entry from then on, before sign-in and after `clearUser()` too. It adds to those set before; a key with `undefined` is removed. They last as long as the page.
+- On the backend, `initLogger({ labels })` puts labels of the whole server on every line it writes of its own, also outside a request, and on none that an app sent. A server has no `setLabels`.
+- Where two have the same name, the narrower one wins: fsl's own, then the app's or the server's, then the person's (`setUser`) or the request's (`withLogging`), then the log call's.
 - One shared labels type used on both sides.
 
 ### Fits when
 - An auth state listener: `onAuthStateChanged(`, `useAuth(`, a sign-in or sign-out handler.
 - Log calls that repeat the same label (`orderId`, `organizationId`) in many places.
+- A value that is fixed for a device or a deployment and repeated: `storeId`, `tenant`, `environment`, `region`, in many log calls, in `setUser(` or in every `withLogging(`.
 - An `AppLabels` or similar labels type already exported from a shared file.
 
 ### Add
@@ -276,6 +279,7 @@ import { initLogger, httpsLogFunction } from '@dasasian/firebase-structured-logg
 
 type MyAppLabels = {
   organizationId?: string
+  storeId?: string
 }
 
 const logger = initLogger<MyAppLabels>({
@@ -284,14 +288,25 @@ const logger = initLogger<MyAppLabels>({
   logFunction: httpsLogFunction('/fsl-client-logs'),
 })
 
+logger.setLabels({ storeId })
+
 logger.setUser(uid, { organizationId })
 logger.clearUser()
 ```
-Call `setUser` on sign in and `clearUser` on sign out.
+Call `setUser` on sign in and `clearUser` on sign out, and `setLabels` as soon as the app knows the value, at each start.
+On the server, once at module load:
+```ts
+import { initLogger } from '@dasasian/firebase-structured-logger/functions'
+
+initLogger({ appId: 'my-app', labels: { environment: 'staging' } })
+```
 
 ### Mistakes
 - An auth listener that calls `setUser` on sign in and has no `clearUser` on sign out → the next person on the device inherits the previous `userId` → call `clearUser()` when the user is null.
 - `userId` passed as a label on log calls → `setUser` already attaches it → remove it.
+- A fact of the device or the app given to `setUser`, such as `setUser(uid, { storeId })` → entries before sign-in and after `clearUser()` lack it → `logger.setLabels({ storeId })`.
+- `setLabels(` called only where the value is chosen, such as a settings screen → the labels last as long as the page, so after a reload they are gone → call it at each start too, from the saved value.
+- A value of one request or person in the server's `labels`, such as `initLogger({ labels: { orderId } })` inside a handler → the server serves many at once, and every later line of every request carries it → give it to `withLogging(` or to the log call.
 - Treating client `userId` as verified → it is self-reported by the browser → use it for debugging only; backend entries carry the verified uid.
 - A labels type written as `interface` and passed to `initLogger<` or `withLogging<` → `tsc` reports TS2344, because an interface has no index signature and the limit is `Record<string, string | undefined>` → write it as a `type` alias.
 - Email, name or phone in a label → labels are written to the logs verbatim → use an id.
@@ -461,7 +476,7 @@ For a flow spanning functions: `startTrace(name)`, then `.step(...)`, then `.end
 
 ### Gives
 - `captureEntries()` returns `{ logFunction, entries, clear(), settled() }`; `entries` are what the logger sends, after cleaning, size limits and the rate limiter.
-- `resetSession()` empties the trail, current page, rate-limit budget, duplicate counts and the entries waiting to be sent. Navigation and views stay enabled.
+- `resetSession()` empties the trail, current page, rate-limit budget, duplicate counts and the entries waiting to be sent. Navigation and views stay enabled, and so do the user and the labels of `setLabels`.
 
 ### Fits when
 - Test files (`*.test.ts`, `*.test.tsx`, `*.spec.ts`) in an app that imports `@dasasian/firebase-structured-logger/client`.

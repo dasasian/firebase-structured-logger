@@ -1,0 +1,21 @@
+{
+  "promise": "An entry that waits keeps the app labels it was written with, and the report of dropped entries has those of its own moment.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 0, "do": "sends", "work": false},
+    {"atSeconds": 0, "do": "setLabels", "labels": {"store": "north"}},
+    {"atSeconds": 1, "do": "warning", "message": "Written offline"},
+    {"atSeconds": 2, "do": "setLabels", "labels": {"store": "south"}},
+    {"atSeconds": 3, "do": "sends", "work": true},
+    {"atSeconds": 200, "do": "sends", "work": false, "refusal": "entry"},
+    {"atSeconds": 201, "do": "warning", "message": "Never taken"},
+    {"atSeconds": 210, "do": "sends", "work": true},
+    {"atSeconds": 211, "do": "setLabels", "labels": {"store": "west"}},
+    {"atSeconds": 220, "do": "warning", "message": "Taken"}
+  ],
+  "entries": [
+    {"severity": "WARNING", "message": "Written offline", "labels": {"appId": "example-app", "releaseId": "1.0.0", "store": "north", "sentLate": "true"}, "timeSeconds": 1, "refusedFirst": true},
+    {"severity": "WARNING", "message": "Taken", "labels": {"appId": "example-app", "releaseId": "1.0.0", "store": "west"}},
+    {"severity": "WARNING", "message": "fsl dropped 1 entry", "labels": {"appId": "example-app", "releaseId": "1.0.0", "store": "west"}, "report": {"refused": 1, "expired": 0, "noRoom": 0, "lastAnswer": "400"}}
+  ]
+}

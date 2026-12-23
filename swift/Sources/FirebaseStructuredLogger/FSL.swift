@@ -27,7 +27,7 @@ public enum FSL {
     public typealias Labels = [LabelKey: String?]
 
     /// Sets fsl up, once, at launch. A second call replaces the first: the trail, the counts and the
-    /// waiting entries stay, and the user must be set again. In an Xcode preview nothing is sent. An
+    /// waiting entries stay, and the user and the app's labels must be set again. In an Xcode preview nothing is sent. An
     /// app extension is not supported.
     ///
     /// - Parameters:
@@ -68,6 +68,16 @@ public enum FSL {
     /// except feedback, which loses its trail. A send that has already started is not called back.
     public static func setConsent(_ consent: Consent) {
         FSLClient.shared.setConsent(consent)
+    }
+
+    /// Labels of the whole app, such as the store a tablet belongs to: on every entry from now on,
+    /// also before anyone signs in and after `clearUser()`. Adds to those set before; a key with a
+    /// `nil` value is removed. Where a `setUser` label or a label of a log call has the same name,
+    /// that one wins. They last as long as the run, so set them at each launch; a second `configure`
+    /// forgets them, as it does the user. An entry has those of the moment it was written, and a
+    /// crash report those at the crash.
+    public static func setLabels(_ labels: Labels) {
+        FSLClient.shared.setLabels(labels)
     }
 
     /// The person signed in, with any labels to put on each of their entries.

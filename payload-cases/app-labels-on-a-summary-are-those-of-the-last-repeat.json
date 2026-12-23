@@ -1,0 +1,21 @@
+{
+  "promise": "A change of the app's labels makes no new error, and a summary has the labels of the last repeat it counts.",
+  "setup": {"appId": "example-app", "releaseId": "1.0.0"},
+  "steps": [
+    {"atSeconds": 0, "do": "setLabels", "labels": {"store": "north", "channel": "counter"}},
+    {"atSeconds": 1, "do": "setUser", "id": "user-1", "labels": {"channel": "phone"}},
+    {"atSeconds": 2, "do": "error", "type": "StockError", "message": "Out of stock"},
+    {"atSeconds": 3, "do": "error", "type": "StockError", "message": "Out of stock"},
+    {"atSeconds": 4, "do": "error", "type": "StockError", "message": "Out of stock"},
+    {"atSeconds": 5, "do": "setLabels", "labels": {"store": "south"}},
+    {"atSeconds": 6, "do": "error", "type": "StockError", "message": "Out of stock"},
+    {"atSeconds": 7, "do": "setLabels", "labels": {"store": "west"}},
+    {"atSeconds": 8, "do": "background"}
+  ],
+  "entries": [
+    {"severity": "ERROR", "message": "Out of stock", "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "StockError", "repeatKey": "stock", "userId": "user-1", "channel": "phone", "store": "north"}, "carriesError": true},
+    {"severity": "ERROR", "message": "Out of stock", "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "StockError", "repeatKey": "stock", "userId": "user-1", "channel": "phone", "store": "north"}, "breadcrumbs": [{"type": "error", "name": "StockError", "atSeconds": 2}], "carriesError": true},
+    {"severity": "ERROR", "message": "Out of stock", "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "StockError", "repeatKey": "stock", "userId": "user-1", "channel": "phone", "store": "north"}, "breadcrumbs": [{"type": "error", "name": "StockError", "atSeconds": 2}], "carriesError": true},
+    {"severity": "WARNING", "message": "Repeated 1 more times: Out of stock", "labels": {"appId": "example-app", "releaseId": "1.0.0", "errorType": "StockError", "repeatOf": "stock", "repeatCount": "1", "firstSeen": 6, "lastSeen": 6, "userId": "user-1", "channel": "phone", "store": "south"}, "timeSeconds": 6, "repeat": {"count": 1, "firstSeen": 6, "lastSeen": 6}}
+  ]
+}

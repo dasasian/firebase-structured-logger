@@ -17,6 +17,7 @@ struct RateLimiter {
         var screen: String?
         var route: String?
         var path: String?
+        var appLabels: [FSL.LabelKey: String] = [:]
     }
 
     enum Decision {

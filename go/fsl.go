@@ -36,6 +36,11 @@ type Config struct {
 	// AppID names the app on every line, and the service in Error Reporting. Without it an
 	// ERROR keeps its stack under "error" and is not reported.
 	AppID string
+	// Labels are what belongs to the whole server, such as "environment": on every line it writes
+	// of its own, also outside a request, and on none that an app sent. A label of the request
+	// ([Call]) or of a log call with the same name wins, unless its value is empty. Never a value
+	// of one request or person: every other line would carry it too. [InitLogger] takes a copy.
+	Labels Labels
 	// MinSeverity is the floor: less serious lines are not written. The default, also for a
 	// value that is no severity, is [SeverityWarning]. A line with the label "feedback" set
 	// to "true" is written whatever the floor.
@@ -160,6 +165,9 @@ func InitLogger(config Config) {
 		notice("Unknown MinSeverity %q, so the floor is WARNING.", config.MinSeverity)
 		config.MinSeverity = ""
 	}
+	serverLabels := Labels{}
+	config.Labels.copyNonEmptyInto(serverLabels)
+	config.Labels = serverLabels
 	config.Traces = copyOfTraceLimits(config.Traces)
 	settings.Store(&config)
 	startProjectLookup()
