@@ -180,7 +180,7 @@ app, with `defer trace.End()`. A step after the end runs and is not timed.
 Steps can run in goroutines beside each other, so a `Trace` is safe for that. As on Node, a run keeps
 a step by its name: of two with one name at once, or one inside the other, only the one that ends first
 is timed, from the later start, so a slow one can go unjudged. Such steps need names of their own. Also
-as on Node, a step that started before the end and ends after it is still judged.
+as on Node, a step that started before the end and ends after it is still judged, by its own limit only.
 
 `WithTrace` and not `Trace`, Node's name: in Go a type and a function cannot share one, and the type is
 what an app passes on. The limits are `Traces` in `Config`, because a Go server has one call that sets

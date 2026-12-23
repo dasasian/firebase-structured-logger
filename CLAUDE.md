@@ -949,6 +949,11 @@ browser pausing a page is not the app being slow; the late-tick watchdog exists 
 laptop sleep often fires no event. The server judges only when a step or trace ends: no
 timers, since the CPU can be throttled after a response.
 
+**The message says `, still waiting` only when what passed its limit is still going**, the step or the
+run. A client finds a slow run while it goes, so there it always says so; a server finds a slow step
+when the step has ended, and says `place_order slow: charge_card passed 1000 ms`. **A run that has ended
+is not judged by its own limit again.** A step that outlives its run is still judged by the step's.
+
 **A step that fails is misbehaviour, and leaves one breadcrumb.** When the function of a
 client trace's `step` throws or rejects, the client adds a `state` breadcrumb named
 `<step> failed`, before the error reaches the caller. The app logs the error where it catches
