@@ -303,6 +303,34 @@ that later moment instead, a Checkout error's summary said `route: /home`.
 The backend logger has none of this. It writes to its process's own output, and there is no
 send that can fail.
 
+## `httpsLogFunction` sends to a receiver that is no Firebase function
+
+`httpsCallable` is a ready-made `logFunction` for a Firebase function. For a Go server, or a Node server
+of one's own, `httpsLogFunction(url, token)` is the same: one line, on the web and on iOS. Left to the
+app, the part it forgets is that `fetch` does not fail when the server refuses, and a refused entry then
+counts as sent and is deleted.
+
+The long form takes `{ token, headers }`. `headers` is for what `httpsCallable` adds by itself or a
+gateway asks for, such as App Check's `X-Firebase-AppCheck`. Both are functions and are asked for each
+send, because both kinds of token expire. No token means no `Authorization` header, and the server
+decides. When one of them fails, the send failed: an entry never goes without what the app asked for.
+fsl loads no Firebase for this, so any sign-in works.
+
+**Only a success is a success.** Any answer outside 200 to 299 fails, and so does a redirect: followed, a
+redirected POST can become a GET of some page that answers 200, and the entry is lost.
+
+**A server that never answers fails too**, because entries wait for the one before them. On the web that
+is after 2 minutes, long enough for 7 MB of files on a slow line. On iOS it is after a minute in which
+nothing moved.
+
+A send that is under way when the tab closes is not saved by a special mode: the entry is still in the
+browser and goes at the next visit.
+
+The address in every example is `/fsl-client-logs`. It is only an example; `/log` said too little and
+can be a route of the app.
+
+It is in `/client` and not an entry point of its own, because every app needs a `logFunction`.
+
 ## What a receiver does with an entry
 
 The receiver is the server's half: `createHttpLogHandler`, `createClientLogFunction`, and Go's

@@ -19,6 +19,11 @@ same content as dictionaries, for a callable:
 so it accepts the struct itself when the app compiles and then refuses it on every send. The docs
 show `jsonObject`, and the smoke app sends both ways.
 
+An app that sends to a server of its own passes `FSL.httpsLogFunction(url, token: { … }, headers: { … })`,
+where each of the two can be left out. The rules are in the root `CLAUDE.md`, "`httpsLogFunction` sends to
+a receiver that is no Firebase function". It has one form and not the web's two, because Swift lets a
+caller leave an argument out.
+
 ## Setup
 
 `FSL.configure(appId:releaseId:consent:logFunction:)`, once, at launch. `initLogger` exists only as an
@@ -370,6 +375,9 @@ FSL.configure(appId: String, releaseId: String, consent: Consent,
               minSeverity: LogSeverity? = nil, rateLimitOptions: RateLimitConfig = RateLimitConfig(),
               maxAttachmentBytes: Int = 7_000_000,
               logFunction: @escaping @Sendable (LogPayload) async throws -> Void)
+FSL.httpsLogFunction(_ url: URL, token: (@Sendable () async throws -> String?)? = nil,
+                     headers: (@Sendable () async throws -> [String: String])? = nil)
+    -> @Sendable (LogPayload) async throws -> Void
 FSL.setConsent(_: Consent)
 FSL.setUser(_: String, labels: Labels = [:])
 FSL.clearUser()
