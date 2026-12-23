@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import * as fs from 'fs'
 import * as path from 'path'
-import { uploadSourceMaps, EXIT_UPLOAD_FAILED_BUT_EMBEDDED } from './uploadSourceMaps'
+import { uploadSourceMaps, bucketNamedIn, EXIT_UPLOAD_FAILED_BUT_EMBEDDED } from './uploadSourceMaps'
 import { installSkills } from './installSkills'
 import { runDoctor, exitCodeFor, formatDoctorReport } from './doctor'
 import { warnDeprecated } from '../shared/deprecate'
@@ -105,7 +105,7 @@ async function main() {
   switch (command) {
     case 'upload-sourcemaps': {
       const { values: args, switches } = parseCommandFlags(rawArgs, UPLOAD_FLAGS)
-      const bucket = args.bucket ?? process.env.VITE_FIREBASE_STORAGE_BUCKET ?? process.env.FIREBASE_STORAGE_BUCKET
+      const bucket = args.bucket ?? bucketNamedIn(process.env)
       const embed = switches.has('embed-sourcemaps')
       if (args.functions !== undefined) {
         warnDeprecated('--functions', '--backend')

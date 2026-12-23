@@ -1,7 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { Storage } from '@google-cloud/storage'
-import { resolveKeyFile } from './keyFile.js'
+import { resolveKeyFile, type KeyFile } from './keyFile.js'
 import { RELEASE_MARKER, bundleNameOf, embeddedDir, storageMapPath } from '../shared/paths.js'
 
 /**
@@ -90,11 +90,12 @@ export function stripSourcesContent(raw: string): { json: string; stripped: bool
   }
 }
 
-function readStrippedMap(localPath: string): { json: string; before: number; after: number } {
-  const raw = fs.readFileSync(localPath, 'utf-8')
+function strippedMap(raw: string): { json: string; before: number; after: number } {
   const { json } = stripSourcesContent(raw)
   return { json, before: Buffer.byteLength(raw), after: Buffer.byteLength(json) }
 }
+
+const readStrippedMap = (localPath: string) => strippedMap(fs.readFileSync(localPath, 'utf-8'))
 
 const kb = (bytes: number) => `${Math.round(bytes / 1024)}KB`
 
@@ -154,6 +155,47 @@ function warnThisReleaseHasOnlyTheEmbeddedCopy(releaseId: string, err: unknown):
   console.warn('[fsl]   longer be symbolicated. Re-run upload-sourcemaps before deploying again.')
 }
 
+/** The bucket the environment names for source maps. */
+export function bucketNamedIn(env: NodeJS.ProcessEnv): string | undefined {
+  return env.VITE_FIREBASE_STORAGE_BUCKET ?? env.FIREBASE_STORAGE_BUCKET
+}
+
+export interface MapToSave {
+  /** The bundle's file name with `.map`, as the receiver looks it up. */
+  fileName: string
+  read: () => string
+}
+
+export interface MapSaving<T extends MapToSave> {
+  maps: readonly T[]
+  bucket: string
+  releaseId: string
+  prefix?: string
+  keyFile?: KeyFile
+  onSaved?: (map: T) => void
+}
+
+/**
+ * Upload maps to Storage, one after another, without their `sourcesContent`. Throws at the
+ * first that fails.
+ */
+export async function saveMapsToStorage<T extends MapToSave>(saving: MapSaving<T>): Promise<void> {
+  const { maps, releaseId, prefix, keyFile, onSaved } = saving
+  const storage = new Storage(keyFile ? { keyFilename: keyFile.path } : {})
+  const bucket = storage.bucket(saving.bucket)
+
+  for (const map of maps) {
+    const destination = storageMapPath(releaseId, bundleNameOf(map.fileName), prefix)
+
+    const { json, before, after } = strippedMap(map.read())
+    await bucket.file(destination).save(json, { contentType: 'application/json' })
+    const saved = before > after ? ` (${kb(before)} → ${kb(after)}, -${Math.round(100 - (after / before) * 100)}%)` : ''
+    console.log(`  ✓ ${map.fileName} → gs://${saving.bucket}/${destination}${saved}`)
+
+    onSaved?.(map)
+  }
+}
+
 /**
  * Upload every `.map` under `distDir` to Storage and/or embed it into the backend, then
  * delete it from `distDir` so no source map is served to browsers.
@@ -208,23 +250,22 @@ export async function uploadSourceMaps(options: UploadOptions): Promise<{ upload
     return { uploaded: true }
   }
 
-  const storage = new Storage(keyFile ? { keyFilename: keyFile.path } : {})
-  const bucket = storage.bucket(options.bucket)
-
   try {
-    for (const localPath of mapFiles) {
-      const fileName = path.basename(localPath)
-      const destination = storageMapPath(releaseId, bundleNameOf(fileName), options.prefix)
-
-      const { json, before, after } = readStrippedMap(localPath)
-      await bucket.file(destination).save(json, { contentType: 'application/json' })
-      const saved = before > after ? ` (${kb(before)} → ${kb(after)}, -${Math.round(100 - (after / before) * 100)}%)` : ''
-      console.log(`  ✓ ${fileName} → gs://${options.bucket}/${destination}${saved}`)
-
-      fs.unlinkSync(localPath)
-      console.log(`  ✗ deleted ${path.relative(process.cwd(), localPath)}`)
-    }
-
+    await saveMapsToStorage({
+      maps: mapFiles.map((localPath) => ({
+        localPath,
+        fileName: path.basename(localPath),
+        read: () => fs.readFileSync(localPath, 'utf-8'),
+      })),
+      bucket: options.bucket,
+      releaseId,
+      prefix: options.prefix,
+      keyFile,
+      onSaved: ({ localPath }) => {
+        fs.unlinkSync(localPath)
+        console.log(`  ✗ deleted ${path.relative(process.cwd(), localPath)}`)
+      },
+    })
     console.log('[fsl] Source map upload complete.')
     return { uploaded: true }
   } catch (err) {
