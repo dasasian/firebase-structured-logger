@@ -84,14 +84,14 @@ private func atosAnswers(_ offsets: [Int], _ file: URL, _ build: Build, root: St
             levels = []
         } else if let match = text.wholeMatch(of: atosLine) {
             var level = Level.nothing
-            level.name = withoutHomeFolders(String(match.1))
+            level.name = shortened(withoutHomeFolders(String(match.1)))
             if let path = match.2, let line = match.3.flatMap({ Int($0) }), line > 0 {
                 level.source = shownSource(String(path), from: root)
                 if level.source != compilerGeneratedSource { level.line = line }
             }
             levels.append(level)
         } else {
-            levels.append(Level(name: String(text), source: compilerGeneratedSource, line: 1))
+            levels.append(Level(name: shortened(String(text)), source: compilerGeneratedSource, line: 1))
         }
     }
     return answers

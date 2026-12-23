@@ -70,9 +70,9 @@ func declarationNamedIn(name string) string {
 // swiftFunctionName is the bare name of the function a demangled Swift or Objective-C name
 // belongs to, as #function gives it: without type, argument labels, generics and accessor, and
 // for a closure or a defer the function that holds it. It is empty where that is no plain name,
-// as for an operator.
+// as for an operator, and for a name that the upload step cut, which ends with "…".
 func swiftFunctionName(shown string) string {
-	if mangledName.MatchString(shown) {
+	if mangledName.MatchString(shown) || strings.HasSuffix(shown, "…") {
 		return ""
 	}
 	for _, objectiveC := range []*regexp.Regexp{objectiveCMethod, blockInC} {

@@ -3,6 +3,8 @@ import Foundation
 let compilerGeneratedSource = "<compiler-generated>"
 let bytesOfCodeInAPiece = 262_144
 private let layoutVersionTheReceiversRead = 1
+private let charactersANameMayHave = 300
+private let cutMark: Character = "…"
 private let base64Digits = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".utf8)
 
 /// One function at an address. An address holds the innermost first, then those it was inlined into.
@@ -18,6 +20,40 @@ struct Level: Hashable, Codable {
 struct Change: Codable {
     var offset: Int
     var levels: [Level]
+}
+
+/// `name` with each outermost pair of generic brackets emptied, `nil` where they do not pair up, as
+/// around an operator.
+private func withoutGenericArguments(_ name: String) -> String? {
+    var kept = ""
+    var depth = 0
+    var before: Character = " "
+    var rest = name[...]
+    while let character = rest.popFirst() {
+        if character == "<", let next = rest.first, next != " ", next != "=" {
+            if depth == 0 { kept += "<\(cutMark)" }
+            depth += 1
+        } else if character == ">", before != "-" {
+            if depth == 0 { return nil }
+            depth -= 1
+            if depth == 0 { kept.append(character) }
+        } else if depth == 0 {
+            kept.append(character)
+        }
+        before = character
+    }
+    return depth == 0 ? kept : nil
+}
+
+/// A name as a map holds it. A receiver reads a whole piece for one address, and the name of a
+/// symbol made for a nested generic type can have 100,000 characters, so a long name loses its
+/// generic arguments, which no reader of a function's name looks at. One that is still too long is
+/// cut and ends with `…`, which tells a receiver that no function's name is in it.
+func shortened(_ name: String) -> String {
+    if name.count <= charactersANameMayHave { return name }
+    let plain = withoutGenericArguments(name) ?? name
+    if plain.count <= charactersANameMayHave { return plain }
+    return String(plain.prefix(charactersANameMayHave - 1)) + String(cutMark)
 }
 
 private struct Numbered {
@@ -90,7 +126,7 @@ func mapPieces(_ changes: [Change]) throws -> [Data] {
                 if !isFirst { mappings.append(UInt8(ascii: ",")) }
                 isFirst = false
                 let sourceNumber = sources.number(of: level.source)
-                let nameNumber = names.number(of: level.name)
+                let nameNumber = names.number(of: shortened(level.name))
                 appendVLQ(at - column, to: &mappings)
                 appendVLQ(sourceNumber - source, to: &mappings)
                 appendVLQ(level.line - 1 - line, to: &mappings)

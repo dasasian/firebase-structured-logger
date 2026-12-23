@@ -202,6 +202,41 @@ private let vendorSource = """
 @inline(__always) func vendor(_ x: Int) -> Int { x &* 3 }
 """
 
+private let deeplyNestedViews: String = {
+    let modifiers = [
+        "padding()", "background(Color.red)", "overlay(Text(name))", "frame(width: 10)", "offset(x: 1)",
+        "opacity(0.5)", "clipShape(Circle())", "layoutPriority(1)", "accessibilityLabel(name)",
+    ]
+    func modified(_ view: String, _ count: Int, from first: Int) -> String {
+        view + (0..<count).map { "." + modifiers[(first + $0 * 2) % modifiers.count] }.joined()
+    }
+    let parts = ["HStack", "VStack", "ZStack", "Group", "LazyVStack", "ScrollView"].enumerated().map { number, container in
+        """
+          @ViewBuilder var part\(number): some View {
+            \(container) {
+              \(modified("Text(name)", 4, from: number))
+              if count > \(number) { \(modified("Image(systemName: name)", 4, from: number + 2)) } else { \(modified("Color.red", 5, from: number + 4)) }
+              \(modified("Color.blue", 5, from: number + 5))
+            }.\(modifiers[number])
+          }
+        """
+    }
+    return """
+    import SwiftUI
+
+    struct Screen: View {
+      @State var count = 0
+      var name = "a"
+    \(parts.joined(separator: "\n"))
+      var body: some View {
+        List { Section { part0; part1; part2 } header: { part3 } footer: { part4 }; part5 }
+      }
+    }
+
+    MainActor.assumeIsolated { print(ImageRenderer(content: Screen()).cgImage as Any) }
+    """
+}()
+
 private final class Fixture: @unchecked Sendable {
     let folder: URL
     let project: URL
@@ -531,6 +566,61 @@ final class UploadSymbolsTests: XCTestCase {
                 try String(contentsOf: written.appending(path: name), encoding: .utf8),
                 try String(contentsOf: builtMapCases.appending(path: name), encoding: .utf8), name)
         }
+    }
+
+    func testNamesOfDeeplyNestedViewsAreShortened() throws {
+        let made = try Run(fixture())
+        let source = made.folder.appending(path: "views/main.swift")
+        try write(deeplyNestedViews, to: source)
+        let object = made.folder.appending(path: "views/App.o")
+        let binary = made.folder.appending(path: "views/Views")
+        let dsym = made.folder.appending(path: "views/App.app.dSYM")
+        _ = try succeed(["swiftc", "-g", "-O", "-wmo", "-module-name", "App", "-emit-object", "-o", object.path, source.path])
+        _ = try succeed(["swiftc", "-o", binary.path, object.path])
+        _ = try succeed(["dsymutil", binary.path, "-o", dsym.path])
+        let stored = try succeed(["nm", "-j", dsym.appending(path: "Contents/Resources/DWARF/Views").path])
+        let shown = try execute("/bin/sh", ["-c", "xcrun nm -j '\(dsym.path)/Contents/Resources/DWARF/Views' | sed 's/^_//' | xcrun swift-demangle -simplified -compact"])
+        XCTAssertFalse(stored.isEmpty)
+        XCTAssertGreaterThan(shown.lines.map(\.count).max() ?? 0, 2_000, "the made-up app no longer has a long name")
+
+        let ran = try made.upload([made.archive(dsyms: [dsym]).path], bucket)
+        XCTAssertEqual(ran.status, 0, ran.output)
+        var names: [String] = []
+        for file in try FileManager.default.contentsOfDirectory(at: made.build().folder, includingPropertiesForKeys: nil) {
+            let data = try Data(contentsOf: file)
+            XCTAssertLessThan(data.count, 150_000, file.lastPathComponent)
+            names += try XCTUnwrap((JSONSerialization.jsonObject(with: data) as? [String: Any])?["names"] as? [String])
+        }
+        XCTAssertLessThanOrEqual(names.map(\.count).max() ?? 0, 300)
+        XCTAssertTrue(names.contains { $0.contains("<…>") })
+    }
+
+    func testALongNameLosesItsGenericArgumentsAndIsCutOnlyWhereThatIsNotEnough() throws {
+        let made = try Run(fixture())
+        let type = String(repeating: "Pair<Int, ", count: 40) + "Int" + String(repeating: ">", count: 40)
+        let plain = String(repeating: "a", count: 400)
+        let written = [
+            "Card<\(type)>.total(_:)": "Card<…>.total(_:)",
+            "closure #1 (\(type)) -> () in Card<\(type)>.body.getter": "closure #1 (Pair<…>) -> () in Card<…>.body.getter",
+            "static Card<\(type)>.< infix(_:_:)": "static Card<…>.< infix(_:_:)",
+            "static Card<\(type)>.<< infix(_:_:)": String("static Card<\(type)>.<< infix(_:_:)".prefix(299)) + "…",
+            plain: String(plain.prefix(299)) + "…",
+            String(plain.prefix(300)): String(plain.prefix(300)),
+        ]
+        let driver = made.folder.appending(path: "names/main.swift")
+        try write("""
+        import Foundation
+        let names = try JSONDecoder().decode([String].self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
+        try JSONEncoder().encode(names.map(shortened)).write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+        """, to: driver)
+        let program = made.folder.appending(path: "names/shorten")
+        _ = try succeed(["swiftc", "-module-name", "Names", "-o", program.path, driver.path, toolSources.appending(path: "MapPieces.swift").path])
+        let input = made.folder.appending(path: "names/input.json")
+        let output = made.folder.appending(path: "names/output.json")
+        let names = written.keys.sorted()
+        try JSONEncoder().encode(names).write(to: input)
+        XCTAssertEqual(try execute(program.path, [input.path, output.path]).status, 0)
+        XCTAssertEqual(try JSONDecoder().decode([String].self, from: Data(contentsOf: output)), names.map { written[$0]! })
     }
 
     override class func tearDown() {

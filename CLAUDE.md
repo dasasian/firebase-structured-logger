@@ -418,7 +418,7 @@ address stays.
 `CheckoutView.body (MyApp/CheckoutView.swift:12:1)`. The function's name is what `#function` would give:
 without type, argument labels, generics and accessor, and for a closure or a `defer` the function that holds
 it. A character of a file's name that no type name has becomes `_`. Where the function has no plain name, as
-an operator, it is `unnamed`. Both loggers are held to one table of names, `go/testdata/buildmaps/names.jsonl`.
+an operator, or where the upload step cut the name, which then ends with `…`, it is `unnamed`. Both loggers are held to one table of names, `go/testdata/buildmaps/names.jsonl`.
 
 **The warning for a missing map is for the app's own build.** For a crash that is the binary its stack names,
 and for any other entry the binary of the first line, which is where the entry was logged. It cannot tell one

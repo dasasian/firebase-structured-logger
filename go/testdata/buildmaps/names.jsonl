@@ -41,3 +41,13 @@
 {"shown": "$s5MyApp8CheckoutCMa", "bare": ""}
 {"shown": "_$s5MyApp8CheckoutCMa", "bare": ""}
 {"shown": "", "bare": ""}
+{"shown": "lazy protocol witness table accessor for type ModifiedContent<…> and conformance <…> ModifiedContent<…>", "bare": ""}
+{"shown": "outlined destroy of VStack<…>", "bare": ""}
+{"shown": "specialized Card<…>.row(_:)", "bare": "row"}
+{"shown": "closure #1 in closure #1 in Card<…>.body.getter", "bare": "body"}
+{"shown": "Card<…>.total<…>(of:)", "bare": "total"}
+{"shown": "closure #1 (Binding<…>, Card<…>…", "bare": ""}
+{"shown": "closure #1 (Int, String, Stri…", "bare": ""}
+{"shown": "static Card<…>.rowWithAVeryLongNa…", "bare": ""}
+{"shown": "-[CheckoutViewController tappedOnTheVeryLo…", "bare": ""}
+{"shown": "Card<…>…", "bare": ""}

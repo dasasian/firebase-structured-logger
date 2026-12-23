@@ -307,7 +307,9 @@ there is nothing, and has what `atos -i` gives.
 capitals, as `dwarfdump` and `UUID.uuidString` write it. A position that
 goes on from the piece before is written again at its start, so a piece is read alone.
 
-Names are written as Swift code shows them, not as the compiler stores them. A place with no line, which
+Names are written as Swift code shows them, not as the compiler stores them. One of more than 300 characters,
+as of a symbol made for a nested SwiftUI type, loses its generic arguments, and one still too long is cut
+and ends with `…`, for which a receiver takes no function's name. A place with no line, which
 the compiler made up, has the source `<compiler-generated>`.
 
 **A path starts at the top of the git repository that holds the project**, so a package beside the project

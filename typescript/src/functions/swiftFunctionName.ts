@@ -47,10 +47,11 @@ function declarationNamedIn(shown: string): string {
 /**
  * The bare name of the function a demangled Swift or Objective-C name belongs to, as `#function`
  * gives it: without type, argument labels, generics and accessor, and for a closure or a `defer`
- * the function that holds it. `null` where that is no plain name, as for an operator.
+ * the function that holds it. `null` where that is no plain name, as for an operator, and for a
+ * name that the upload step cut, which ends with `…`.
  */
 export function swiftFunctionName(shown: string): string | null {
-  if (MANGLED.test(shown)) return null
+  if (MANGLED.test(shown) || shown.endsWith('…')) return null
   const objectiveC = OBJC_METHOD.exec(shown) ?? C_BLOCK.exec(shown)
   if (objectiveC) return objectiveC[1]
   const declaration = declarationNamedIn(shown.replace(COPY_NUMBER_OF_THE_COMPILER, '')).replace(/ #\d+(?= |$)/, '')
