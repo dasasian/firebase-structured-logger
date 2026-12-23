@@ -3,11 +3,9 @@
 What `/functions` is on Node, for a server written in Go. The rules for every language are in the
 root `CLAUDE.md`, "One product in several languages". This file holds what is different in Go.
 
-It is the design, written before the code.
+## Two halves
 
-## What comes first, and what waits
-
-| First: a server's own lines | Later: receiving the apps' entries |
+| First, built: a server's own lines | Second: receiving the apps' entries |
 |---|---|
 | `InitLogger`, `LogError`, `LogWarn`, `LogInfo`, `LogDebug` | the client log receiver |
 | `WithLogging`, `WithRequestTrace` | readable browser stacks, from source maps |
@@ -23,9 +21,13 @@ language does the same. Until then an app names a commit.
 only by a tag with the folder's name in front, so a release has a second tag, `go/v1.8.0`, on the
 same commit as `v1.8.0`.
 
-**The standard library only.** No Firebase, no Google Cloud client: a line is JSON on stdout or
-stderr, which Cloud Run collects. The receiver will need Storage, and gets it through an
-interface that the app fills.
+**Two packages from outside, and no Google Cloud client.** A line is JSON on stdout or stderr, which
+Cloud Run collects, and needs nothing. Storage needs a sign-in, and that is Google's
+`golang.org/x/oauth2/google`: fsl never holds a token, and asks for one that is good for Storage
+only. Google's Storage library was measured and left out: a bare server grows from 8 MB to 52 MB with
+it, and to 47 MB when it is never called, because what a package sets up when it loads stays in the
+program. With the sign-in alone it is 11 MB. Source maps are read with `go-sourcemap/sourcemap`, which
+Elastic's APM server and Grafana Alloy use for the same work.
 
 ## A request's labels travel in the context
 
@@ -50,10 +52,9 @@ A label with an empty value is not written. Go cannot tell a value that was neve
 empty one, and Node leaves out a label that was never set.
 
 **A call takes only what it needs, as on Node.** After the message or the error come `fsl.Labels` and
-`fsl.Context`, each left out when there is none, and later `fsl.Attachments`. Go has no optional
+`fsl.Context`, each left out when there is none, and `fsl.Attachments`. Go has no optional
 arguments, so these are the types of one last, repeatable parameter; anything else there does not
-compile. With a fixed place for each, most calls would end in `nil, nil`, and attachments would break
-every call already written.
+compile. With a fixed place for each, most calls would end in `nil, nil`.
 
 ## An error that a call returns
 
@@ -135,8 +136,8 @@ and `card declined`, both made with `errors.New` and both of type `error`, stay 
 
 The same line as on Node, so `fsl logs` needs no change: `severity`, `message`, the labels under
 `logging.googleapis.com/labels`, the trace, `stack_trace` and `serviceContext` for an `ERROR`,
-`error` and `context`. Under 90 KiB, shortened in Node's order; until attachments are there, no full
-copy is saved, and fsl's warning says so once.
+`error` and `context`. Under 90 KiB, shortened in Node's order, with the full line saved as
+`fsl-overflow.json` where a bucket is named; without one, fsl's warning says so once.
 
 One line is one write under a lock, so two requests never mix theirs. `WARNING` and above go to
 stderr, the rest to stdout. Nothing is held back, so a line is out before a process ends.
@@ -157,6 +158,64 @@ call replaces the settings. The project is looked up in `GCLOUD_PROJECT`, then
 `GOOGLE_CLOUD_PROJECT`, then, only on Cloud Run and for a second at most, on the metadata server,
 without holding up the start.
 
+## Receiving what the apps send
+
+`NewHTTPLogHandler` is Node's `createHttpLogHandler`: an `http.Handler` that takes one entry as JSON,
+writes its line and answers 204. What it accepts, refuses and writes is Node's, and an entry gives the
+same line on both.
+
+**It takes fsl's plain entry, and not the form a Firebase callable sends.** An app that calls a function
+by its name reaches Firebase's own address and never a Go server, so taking that form would help
+nobody. An app that moves leaves its Node function in place for the versions people have installed, and
+new versions send the plain entry to the new address. Both write the same lines.
+
+**Who may send is the first argument, so it cannot be forgotten.** `authorize` gets the request and
+says yes or no; a no is a 401. An open address writes to the owner's log bill for anyone. A server that
+has already checked the caller passes `fsl.Unauthenticated`, Node's word: the handler checks nothing. It
+is a gate and not an identity: `userId` is what the app says, as on Node. An `authorize` that panics
+is a no.
+
+The body is read up to `MaxBodyBytes`, 10 MB by default, which is what the clients' limit on
+attachments is made for. One over it is a 413, and one that is not JSON a 400. Node leaves
+both to the parser in front of it, and Go has none there.
+
+An entry's line has the labels the app sent, and none of a `WithLogging` around the handler: they belong
+to the server's request, and the entry to a moment on somebody's phone. The trace is that of the
+request.
+
+## Files go to one bucket
+
+`Bucket` in `Config` names it once, for attachments, for the full copy of a shortened line and for source
+maps. `Attachments` and `SourceMaps` can each name another, and a prefix; the folders are Node's, so
+`fsl logs attachments` and `fsl upload-sourcemaps` need no change. Node can find a project's default
+bucket through `firebase-admin`. Go has no such library here, so with no name nothing is saved, the
+line is written, and fsl says so once.
+
+fsl makes two requests of its own, save one object and read one object, over HTTPS. A save or a read that
+fails for a passing reason (no answer, 408, 429, 5xx) is tried again, three times in all. An object's
+name is escaped: it holds a name the app sent. `STORAGE_EMULATOR_HOST` is honoured, as in Google's
+libraries, and then nobody signs in.
+
+**A request ends after its files are saved.** Cloud Run may take the CPU away once a request is answered,
+and a save still under way is then lost while the line says that the file is there. So the line is
+written, the saves it started are waited for, and then the handler answers and `WithLogging` returns.
+A request that saved nothing waits for nothing. The wait is 10 seconds at most, and a save that failed
+is a warning on the server: the app gets its 204 all the same, because an error would make it send the
+whole entry again. `AnswerBeforeSaved` turns the wait off, for a server whose CPU is always allocated
+or an answer that must never wait: the app decides. A log call outside `WithLogging` has nothing that
+could wait.
+
+## A browser's stack is made readable
+
+As on Node: the frames of the stack are looked up in the maps of the entry's `releaseId`, first in
+`sourcemaps/current/` under the working directory, with its `.release`, and then in the bucket, with the
+same order, fallback, cache limit and warnings. A stack from iOS names no `.js` file and is left as it
+is. So is any stack when a map is missing or cannot be read.
+
+The library has open faults: some maps make it panic, and some positions give the line of another. So a
+panic there leaves the stack as it came, and a test looks up the same positions in the same maps with
+Go and with Node's library and fails where they differ.
+
 ## The local log file
 
 With `LogLocalDir` set, a server in development writes the file `fsl logs --local` reads, in Node's
@@ -170,11 +229,21 @@ These compile together, with a `net/http` server and an interceptor that use the
 here is not public, and a test pins the list.
 
 ```go
-type Config struct { AppID string; MinSeverity Severity; LogLocalDir string }
+type Config struct {
+    AppID       string
+    MinSeverity Severity
+    LogLocalDir string
+    Bucket      string
+    Attachments AttachmentConfig
+    SourceMaps  SourceMapConfig
+}
+type AttachmentConfig struct { Bucket, Prefix string; AnswerBeforeSaved bool }
+type SourceMapConfig struct { Bucket, Prefix string }
 type Severity string   // SeverityError, SeverityWarning, SeverityInfo, SeverityDebug
 type Labels map[string]string
 type Context map[string]any
-type Extra interface{ … }   // Labels or Context, and later Attachments
+type Attachments map[string][]byte
+type Extra interface{ … }   // Labels, Context or Attachments
 type Call struct {
     FunctionName, UserID string
     Labels    Labels
@@ -189,7 +258,14 @@ func LogDebug(ctx context.Context, message string, extras ...Extra)
 func WithLogging(ctx context.Context, call Call, handler func(context.Context) error) error
 func WithRequestTrace(next http.Handler) http.Handler
 func WithTraceHeaders(ctx context.Context, headers http.Header) context.Context
+
+type HTTPLogConfig struct { AllowOrigin string; MaxBodyBytes int64 }
+func NewHTTPLogHandler(authorize func(*http.Request) bool, config HTTPLogConfig) http.Handler
+func Unauthenticated(*http.Request) bool
 ```
+
+A bucket and a prefix are in `Config` and not in the handler, as they are on Node, because the line's
+files are saved outside any handler: a field there would be a setting that two handlers share in secret.
 
 `Call` and not `Request`, which every Go server already uses for `http.Request`. Two `Labels` in one
 call are joined, and the later wins.
@@ -205,4 +281,5 @@ when an app needs one.
 ## Tests
 
 `go test ./...` needs no cloud. It plays the server cases (`server-cases/`), the same files the Node
-logger passes, through the public API and reads what was written.
+logger passes, through the public API and reads what was written. The receiver has cases there too: an
+entry that arrives, the answer, the lines and the files. Storage is a small server in the test.
