@@ -9,7 +9,8 @@ public enum FSL {
     /// `extension FSL.LabelKey { static let orderId: Self = "orderId" }` can write `.orderId`, and a
     /// mistyped name then does not compile.
     public struct LabelKey: Hashable, Sendable, ExpressibleByStringLiteral {
-        let name: String
+        /// The name the label is sent under, so an app's test can see which labels its code gives.
+        public let name: String
 
         /// The label with this name.
         public init(_ name: String) {

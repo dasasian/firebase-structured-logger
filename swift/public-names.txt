@@ -29,6 +29,7 @@ FirebaseStructuredLogger: FSL.LabelKey conforms to Swift.Sendable
 FirebaseStructuredLogger: FSL.LabelKey conforms to Swift.SendableMetatype
 FirebaseStructuredLogger: FSL.LabelKey.init(_:) (swift.init)
 FirebaseStructuredLogger: FSL.LabelKey.init(stringLiteral:) (swift.init)
+FirebaseStructuredLogger: FSL.LabelKey.name (swift.property)
 FirebaseStructuredLogger: FSL.Labels (swift.typealias)
 FirebaseStructuredLogger: FSL.bc (swift.enum)
 FirebaseStructuredLogger: FSL.bc.action(_:) (swift.type.method)
