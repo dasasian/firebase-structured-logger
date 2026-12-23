@@ -42,6 +42,10 @@ struct CrashReport: Sendable {
     }
 
     /// The message of the entry, which is fixed.
+    var isFreeze: Bool {
+        if case .freeze = kind { true } else { false }
+    }
+
     var message: String {
         switch kind {
         case .crash: "The app crashed"

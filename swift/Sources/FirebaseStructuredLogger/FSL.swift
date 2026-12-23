@@ -179,8 +179,12 @@ public enum FSL {
         FSLClient.shared.startTrace(named: name.description)
     }
 
-    /// Sends a crash as an `ERROR`, and a freeze the app came back from as a `hangSeverity` entry,
-    /// with the trail, screen, labels and release of the run they happened in. Call it at launch,
+    /// Sends a crash as an `ERROR`, with the trail, screen, labels and release of the run it
+    /// happened in, and a freeze the app came back from as a `hangSeverity` entry. A freeze has no
+    /// trail and no screen or view: that run went on and nobody knows when in it the app froze, so
+    /// its `timestamp` is the end of the time MetricKit reports on, and it has no user if the user
+    /// changed in that run. A `setUser` after this call counts as a change, so give a user who is already
+    /// signed in to `setUser` before it. Call it at launch,
     /// after `configure`. Without it fsl keeps no record of a run and hears nothing.
     ///
     /// A report comes from MetricKit, at a later launch, often the next one, and can take a day or not

@@ -10,6 +10,8 @@ struct RunRecord: Codable, Equatable, Sendable {
     var changedAtMilliseconds: Int64
     var labels: [String: String]
     var trail: [JSONValue]
+    /// The names of the labels that said who the user was, once that has changed within the run.
+    var labelsOfAChangedUser: [String]?
 
     var changedAt: Date { Date(timeIntervalSince1970: Double(changedAtMilliseconds) / 1000) }
 }

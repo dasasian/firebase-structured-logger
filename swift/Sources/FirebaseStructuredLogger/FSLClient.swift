@@ -536,12 +536,15 @@ package final class FSLClient: Sendable {
         if let (screen, changedAt) = placesAsSettled.takeNewScreenInFront() {
             trail.add(.nav, screen.name, data: screen.stepData, at: changedAt)
         }
+        let labels = Self.withoutMissingValues(Self.standingLabels(settings: settings, state: state))
+        let hasTheUserChanged = state.recorded.map { $0.labelsOfAChangedUser != nil || $0.labels["userId"] != labels["userId"] } ?? false
         var record = RunRecord(
             processId: run.processId, startedAtMilliseconds: startedAt.millisecondsSince1970,
             appVersion: run.appVersion, appBuild: run.appBuild,
             changedAtMilliseconds: state.recorded?.changedAtMilliseconds ?? 0,
-            labels: Self.withoutMissingValues(Self.standingLabels(settings: settings, state: state)),
-            trail: trail.read(at: time).map(\.json)
+            labels: labels,
+            trail: trail.read(at: time).map(\.json),
+            labelsOfAChangedUser: hasTheUserChanged ? ["userId"] + state.userLabels.keys.map(\.name).sorted() : nil
         )
         if record == state.recorded { return }
         record.changedAtMilliseconds = time.millisecondsSince1970
@@ -580,8 +583,15 @@ package final class FSLClient: Sendable {
         var labels = record?.labels ?? DeviceLabels.current.merging(
             ["appId": settings.appId, "releaseId": "\(report.appVersion)+\(report.appBuild)"]
         ) { _, own in own }
+        let isFreeze = report.isFreeze
+        if isFreeze {
+            let placeLabels = Places().labels.keys.map(\.name)
+            for name in placeLabels + (record?.labelsOfAChangedUser ?? []) {
+                labels[name] = nil
+            }
+        }
         labels["errorType"] = report.errorType
-        if case .crash = report.kind { labels["errorCategory"] = "crash" }
+        if !isFreeze { labels["errorCategory"] = "crash" }
         labels["sentLate"] = "true"
         labels["clientEntryId"] = UUID().uuidString
         let nativeStack = report.stackLines.joined(separator: "\n")
@@ -589,12 +599,12 @@ package final class FSLClient: Sendable {
             message: report.message,
             severity: severity,
             labels: labels,
-            breadcrumbs: record.map { $0.trail.compactMap(LogPayload.Breadcrumb.init) },
+            breadcrumbs: isFreeze ? nil : record.map { $0.trail.compactMap(LogPayload.Breadcrumb.init) },
             error: LogPayload.ErrorPayload(
                 message: report.shortDescription, stack: report.stack(appBinary: run.appBinary), name: report.errorType,
                 cause: nil, nativeStack: nativeStack.isEmpty ? nil : nativeStack
             ),
-            timestamp: (record?.changedAt ?? report.end).iso8601WithMilliseconds
+            timestamp: (isFreeze ? report.end : record?.changedAt ?? report.end).iso8601WithMilliseconds
         )
     }
 

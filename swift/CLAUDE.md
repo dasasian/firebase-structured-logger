@@ -193,6 +193,15 @@ where a step's name is fixed in the code; an app adds detail with `bc.state`.
 Reports are read with one of Apple's two interfaces and never both, or a crash arrives twice:
 `MetricManager` from iOS 27, and `MXMetricManager` before it.
 
+**A freeze has no trail and no place.** A run that froze went on, so its record holds where that
+run ended, perhaps hours after the freeze, and Apple promises no exact time: a report can cover 24
+hours. So a freeze's entry has no trail and no `screen`, `route`, `path` or `view`. It keeps the
+labels of the app, the device and the user and the release of its run, its length and its stack,
+and its `timestamp` is the end of the report's time range. Where the user changed within the run,
+by a sign-in or a sign-out, nobody can know who froze, so the user's labels are left out too. The
+record can tell only from its first write, so a `setUser` after that is a sign-in, the restoring of
+a session at launch included, and one before `enableCrashReports()` is not.
+
 So a crash of 1.0 reported after the update to 1.1 is labelled 1.0, and its `timestamp` is the
 record's last change, the nearest time anyone knows, with `sentLate`. With no record it takes
 the release from the report itself, the end of the report's time range, and no trail.

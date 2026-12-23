@@ -33,7 +33,7 @@ Every entry given to the log function is in the list at the bottom, with what be
 | Turn "Refuse every send" on, send feedback, close the app, open it, turn it off, wait a minute or leave the app | the feedback arrives with `sentLate` and the time it was written |
 | Choose consent pending, log an error, then granted | nothing is sent while pending, then the entry with its trail |
 | Choose consent notGranted, log an error and send feedback | only the feedback, with no trail |
-| Choose granted, open an order, go back, press "Freeze for 10 seconds", wait until the app answers | a freeze entry at a later launch |
+| Choose granted, open an order, go back, press "Freeze for 10 seconds", wait until the app answers | a freeze entry at a later launch, with no trail and no screen |
 | Press "Crash", note the time, open the app again | a crash entry, at this launch or a later one |
 
 Reports arrive late. With none, open the app again after an hour, and the next day. A crash entry

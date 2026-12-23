@@ -246,6 +246,51 @@ final class CrashReportTests: FSLTestCase {
         XCTAssertEqual(entries.last?.message, "The app froze for 8.0 s")
     }
 
+    func testAFreezeHasNoTrailAndNoPlaceAndACrashOfTheSameRunHasBoth() async {
+        launch(pid: 100, crashReports: false)
+        FSL.setUser("user-1", labels: ["plan": "pro"])
+        FSL.enableCrashReports()
+        FSL.navigatedTo("Checkout", route: "/orders/:id", ids: ["42"])
+        client.viewAppeared(UUID(), "OrderSummary", enclosing: [])
+        clock.set(20)
+        FSL.bc.action("pay")
+        clock.set(90)
+        launch(pid: 200, version: "1.1")
+        let end = clock.now.addingTimeInterval(-30)
+        let entries = await deliver(freeze(end: end), crash(end: end))
+
+        let frozen = entries.first { $0.message == "The app froze for 6.2 s" }!
+        let crashed = entries.first { $0.message == "The app crashed" }!
+        XCTAssertNil(frozen.breadcrumbs)
+        for name in ["screen", "route", "path", "view"] {
+            XCTAssertNil(frozen.labels[name], name)
+            XCTAssertNotNil(crashed.labels[name], name)
+        }
+        XCTAssertEqual(crashed.trail, ["nav:Checkout", "action:pay"])
+        XCTAssertEqual(frozen.timestamp, end.iso8601WithMilliseconds)
+        XCTAssertEqual(crashed.timestamp, "2030-01-01T00:00:20.000Z")
+        for name in ["appId", "releaseId", "userId", "plan", "osVersion", "deviceModel"] {
+            XCTAssertNotNil(frozen.labels[name], name)
+            XCTAssertEqual(frozen.labels[name], crashed.labels[name], name)
+        }
+    }
+
+    func testAFreezeOfARunWhoseUserChangedNamesNoUser() async {
+        launch(pid: 100)
+        FSL.setUser("user-1", labels: ["plan": "pro"])
+        FSL.clearUser()
+        FSL.setUser("user-2", labels: ["plan": "free"])
+        launch(pid: 200)
+        let entries = await deliver(freeze(end: clock.now), crash(end: clock.now))
+        let frozen = entries.first { $0.message == "The app froze for 6.2 s" }!
+        let crashed = entries.first { $0.message == "The app crashed" }!
+        XCTAssertNil(frozen.labels["userId"])
+        XCTAssertNil(frozen.labels["plan"])
+        XCTAssertEqual(frozen.labels["releaseId"], "release-1.0")
+        XCTAssertEqual(crashed.labels["userId"], "user-2")
+        XCTAssertEqual(crashed.labels["plan"], "free")
+    }
+
     func testAFreezeBelowTheSeverityFloorIsNotSentAndACrashIs() async {
         launch(pid: 200, hangSeverity: .info, minSeverity: .warning)
         let entries = await deliver(freeze(end: clock.now), crash(end: clock.now))
