@@ -1,12 +1,17 @@
+import FirebaseStructuredLogger
 import SwiftUI
 
+/// The launch arguments of the Simulator: `-press syncError,crash`, `-consent pending`, `-offline YES`.
 @main
 struct SmokeApp: App {
-    @Environment(\.scenePhase) private var scenePhase
-    private let reports = ReportReceiver()
-
     init() {
-        reports.start()
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        FSL.configure(appId: "fsl-smoke", releaseId: "\(version)+\(build)", consent: ConsentChoice.saved.consent) { payload in
+            try await Outbox.shared.take(payload)
+        }
+        FSL.enableCrashReports()
     }
 
     var body: some Scene {
@@ -14,19 +19,29 @@ struct SmokeApp: App {
             ContentView()
                 .task { runLaunchArguments() }
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { RecordStore.shared.sendWaiting() }
-        }
     }
 
     private func runLaunchArguments() {
-        if let path = UserDefaults.standard.string(forKey: "report"),
-           let data = FileManager.default.contents(atPath: path) {
-            RecordStore.shared.receiveReport(data, source: .file)
-        }
         let names = UserDefaults.standard.string(forKey: "press")?.split(separator: ",") ?? []
-        for name in names {
-            Trial(rawValue: String(name))?.run()
+        for trial in names.compactMap({ Trial(rawValue: String($0)) }) {
+            FSL.bc.action(trial.step)
+            trial.run()
+        }
+    }
+}
+
+enum ConsentChoice: String, CaseIterable {
+    case pending, granted, notGranted
+
+    static var saved: ConsentChoice {
+        UserDefaults.standard.string(forKey: "consent").flatMap(ConsentChoice.init) ?? .granted
+    }
+
+    var consent: Consent {
+        switch self {
+        case .pending: .pending
+        case .granted: .granted
+        case .notGranted: .notGranted
         }
     }
 }

@@ -1,14 +1,16 @@
+import FirebaseStructuredLogger
+
 @MainActor
-func openWorkspace(shape: StackShape, sentence: String) {
-    restoreDraft(shape: shape, sentence: sentence)
+func openWorkspace(sentence: String) {
+    restoreDraft(sentence: sentence)
 }
 
 @MainActor
-func restoreDraft(shape: StackShape, sentence: String) {
+func restoreDraft(sentence: String) {
     do {
         try readDraft(named: "draft")
     } catch {
-        logError(sentence, error, shape: shape)
+        FSL.error(sentence, error)
     }
 }
 

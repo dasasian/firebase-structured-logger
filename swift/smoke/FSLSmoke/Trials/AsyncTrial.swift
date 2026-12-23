@@ -1,3 +1,5 @@
+import FirebaseStructuredLogger
+
 enum ServerFailure {
     case ownError, network, decoding
 }
@@ -7,7 +9,7 @@ func startAsyncTrial(_ failure: ServerFailure, sentence: String) async {
     do {
         print(try await refreshAccount(failure))
     } catch {
-        logError(sentence, error)
+        FSL.error(sentence, error)
     }
 }
 

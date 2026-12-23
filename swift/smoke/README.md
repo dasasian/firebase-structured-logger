@@ -1,60 +1,57 @@
-# iOS trial and smoke app
+# iOS smoke app
 
-A small app for what no test can show: a release build on a real iPhone. It answers the
-questions of issue #107. It is not the package.
+What no test can show: a release build on a real iPhone, a real crash, a real log function. It uses
+the package of this repo, so it tries the code as it is. Run it by hand before a release that changes
+the iOS client. It is in no test command.
 
 ## Set up, once
 
 1. Copy `Config/Local.example.xcconfig` to `Config/Local.xcconfig` and fill it in. git ignores it.
 2. Write the address as `https:/$()/host/path`, because `//` starts a comment in that file.
-3. Leave the address empty to send nowhere. Everything can still be shared off the phone.
+3. Leave the address empty to send nowhere. Every entry is then saved on the phone only.
 
 ## Install on an iPhone
 
 1. On the iPhone, turn on Developer Mode (Settings, Privacy & Security).
-2. Open `FSLSmoke.xcodeproj`, choose the iPhone, and press Run. The scheme builds Release
-   and attaches no debugger.
-3. Press Stop in Xcode, unplug the phone, and open the app from the Home Screen. A debugger
-   keeps MetricKit from seeing a crash.
-4. Do not change the code and build again until you have read the reports. The new build
-   replaces the dSYM in DerivedData.
+2. In Settings, Privacy & Security, Analytics & Improvements, turn on "Share iPhone Analytics" and
+   "Share With App Developers". Write down the iOS version.
+3. Open `FSLSmoke.xcodeproj`, choose the iPhone, and press Run. The scheme builds Release and
+   attaches no debugger.
+4. Press Stop in Xcode, unplug the phone, and open the app from the Home Screen. A debugger keeps
+   MetricKit from seeing a crash.
+5. Keep the build's dSYM until the reports are read: a new build replaces it in DerivedData.
 
-## Before you press anything
+## The run
 
-1. On the iPhone open Settings, Privacy & Security, Analytics & Improvements. Turn on
-   "Share iPhone Analytics" and "Share With App Developers". Write down the iOS version.
+Every entry given to the log function is in the list at the bottom, with what became of it.
 
-## Logged errors (questions 2, 6 and 7)
+| Do | Expect |
+|---|---|
+| Press the five logged errors | five entries "sent", each with `error.stack` and `nativeStack` |
+| Open an order, warn there, go back; open help, warn and close | `screen`, `route`, `path`, `view`, and `nav` and `action` steps in the trail |
+| Send feedback with a picture | an entry with the attachment |
+| Turn "Refuse every send" on, send feedback, close the app, open it, turn it off, wait a minute or leave the app | the feedback arrives with `sentLate` and the time it was written |
+| Choose consent pending, log an error, then granted | nothing is sent while pending, then the entry with its trail |
+| Choose consent notGranted, log an error and send feedback | only the feedback, with no trail |
+| Choose granted, open an order, go back, press "Freeze for 10 seconds", wait until the app answers | a freeze entry at a later launch |
+| Press "Crash", note the time, open the app again | a crash entry, at this launch or a later one |
 
-1. Press "Log an error (synchronous)", "... thrown deep in async", "Real URLSession failure",
-   "Real JSONDecoder failure" and "Log from deep inside async".
-2. Press "Shape 1", "Shape 2" and "Shape 3". Each row must say "sent".
-3. In the Google Cloud console open Error Reporting. Write down which of the three messages
-   ("smoke: shape one line", "... raw addresses", "... report location") have a group, and
-   what each group shows as its location.
+Reports arrive late. With none, open the app again after an hour, and the next day. A crash entry
+must have `errorCategory: crash`, the screen and the trail of the run that crashed, `sentLate`, and a
+`timestamp` of that run.
 
-## Crash and freeze (questions 1 and 4)
+For a crash of an older release: press "Crash", then raise the version (`MARKETING_VERSION`), install
+over the app and open it. The entry must carry the old `releaseId`. Keep the old build's dSYM first.
 
-1. Turn on Airplane Mode.
-2. Press "Freeze for 10 seconds". Wait until the app answers again.
-3. Press "Crash". Note the time.
-4. Open the app again. Note which "MetricKit report" rows are there and their arrival times.
-   If there are none, open it again after an hour, and again the next day.
-5. Turn off Airplane Mode and press "Send again".
+Also turn Airplane Mode on before "Crash": the report must wait and arrive when it is off.
 
-## Analytics off (question 3)
-
-1. Turn off both analytics settings.
-2. Press "Crash" once. Open the app again, and again the next day.
-3. Note whether a new report row appeared.
-
-## Read the results on the Mac (questions 1, 2 and 5)
+## Read the stacks on the Mac
 
 1. In the app press "Share all" and AirDrop the files to the Mac.
 2. Run `python3 -I swift/smoke/symbolicate.py <the files>`.
-3. Compare with the source, innermost first. The stack is where the error was logged:
+3. Compare with the source, innermost first. An error's stack is where it was logged:
 
-| Button | Expected |
+| Entry | Expected |
 |---|---|
 | synchronous | `restoreDraft`, `openWorkspace`, `startSyncTrial` |
 | async, URLSession, JSONDecoder | `startAsyncTrial` only: the functions that threw had returned (#112) |
@@ -66,24 +63,22 @@ The `async` functions in these chains are marked `@inline(never)`. Without it th
 inlines functions this small, and an inlined `async` function is missing from the stack. An
 inlined synchronous function is not missing: `atos -i` brings it back.
 
-In a report, check `context.offsetRule` in the report's entry. It says which reading of
-MetricKit's offset field fitted. Check also that the first line of each stack is the
-innermost function, which the app assumes.
+Check that the first line of a crash's and of a freeze's `nativeStack` is the innermost function, and
+that the lines resolve. A freeze's tree is the one fsl turns around.
 
-From iOS 27 both MetricKit APIs run, so one crash can give two report rows: `delivered` or
-`past` from the old one, `newAPI` from the new one. Note which of them arrive.
+## Without an iPhone
+
+A Simulator build takes the launch arguments `-press syncError,crash,...` (the cases of `Trial`),
+`-consent pending` and `-offline YES`. The Simulator delivers no MetricKit report, so no Simulator
+result says anything about crash reports.
+
+    xcodebuild -project swift/smoke/FSLSmoke.xcodeproj -scheme FSLSmoke -destination 'generic/platform=iOS Simulator' build
 
 ## A stack line
 
     <binary> <UUID> 0x<offset>[ pc]
 
-The offset is counted from the binary's load address, so it is the same in every launch and
-is what `atos -offset` takes. ` pc` marks the instruction that was running. A line without it
-is where a call returns to, and a reader looks up one byte earlier, or it can name the next
-line or the wrong function.
-
-## Without an iPhone
-
-A Simulator build takes `-press syncError,crash,...` (the cases of `Trial`) and
-`-report <file.json>`, which is received as a MetricKit report.
-`fixtures/made-up-mx-report.json` is made up. No Simulator result answers a question.
+The offset is counted from the binary's load address, so it is the same in every launch and is what
+`atos -offset` takes. ` pc` marks the instruction that was running. A line without it is where a call
+returns to, and a reader looks up one byte earlier, or it can name the next line or the wrong
+function.

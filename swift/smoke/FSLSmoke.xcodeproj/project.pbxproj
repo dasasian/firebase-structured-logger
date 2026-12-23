@@ -4,16 +4,19 @@
 	classes = {};
 	objectVersion = 77;
 	objects = {
-		F51000000000000000000001 = {isa = PBXProject; buildConfigurationList = F51000000000000000000010; compatibilityVersion = "Xcode 16.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = F51000000000000000000002; productRefGroup = F51000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (F51000000000000000000004); };
+		F51000000000000000000001 = {isa = PBXProject; buildConfigurationList = F51000000000000000000010; compatibilityVersion = "Xcode 16.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = F51000000000000000000002; productRefGroup = F51000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (F51000000000000000000004); packageReferences = (F51000000000000000000040); };
 		F51000000000000000000002 = {isa = PBXGroup; children = (F51000000000000000000005, F51000000000000000000006, F51000000000000000000007, F51000000000000000000003); sourceTree = "<group>"; };
 		F51000000000000000000003 = {isa = PBXGroup; children = (F51000000000000000000008); name = Products; sourceTree = "<group>"; };
 		F51000000000000000000005 = {isa = PBXFileSystemSynchronizedRootGroup; path = FSLSmoke; sourceTree = "<group>"; };
 		F51000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Smoke.xcconfig; path = Config/Smoke.xcconfig; sourceTree = "<group>"; };
 		F51000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F51000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FSLSmoke.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		F51000000000000000000004 = {isa = PBXNativeTarget; buildConfigurationList = F51000000000000000000020; buildPhases = (F51000000000000000000030, F51000000000000000000031); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (F51000000000000000000005); name = FSLSmoke; productName = FSLSmoke; productReference = F51000000000000000000008; productType = "com.apple.product-type.application"; };
+		F51000000000000000000004 = {isa = PBXNativeTarget; buildConfigurationList = F51000000000000000000020; buildPhases = (F51000000000000000000030, F51000000000000000000031); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (F51000000000000000000005); name = FSLSmoke; packageProductDependencies = (F51000000000000000000041); productName = FSLSmoke; productReference = F51000000000000000000008; productType = "com.apple.product-type.application"; };
 		F51000000000000000000030 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		F51000000000000000000031 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		F51000000000000000000031 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (F51000000000000000000042); runOnlyForDeploymentPostprocessing = 0; };
+		F51000000000000000000040 = {isa = XCLocalSwiftPackageReference; relativePath = ../..; };
+		F51000000000000000000041 = {isa = XCSwiftPackageProductDependency; productName = FirebaseStructuredLogger; };
+		F51000000000000000000042 = {isa = PBXBuildFile; productRef = F51000000000000000000041; };
 		F51000000000000000000010 = {isa = XCConfigurationList; buildConfigurations = (F51000000000000000000011, F51000000000000000000012); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		F51000000000000000000020 = {isa = XCConfigurationList; buildConfigurations = (F51000000000000000000021, F51000000000000000000022); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		F51000000000000000000011 = {isa = XCBuildConfiguration; baseConfigurationReference = F51000000000000000000006; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 6.0; CLANG_ENABLE_MODULES = YES; ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES;}; name = Debug; };

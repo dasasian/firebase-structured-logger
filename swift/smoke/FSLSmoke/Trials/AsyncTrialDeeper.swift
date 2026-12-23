@@ -1,3 +1,4 @@
+import FirebaseStructuredLogger
 import Foundation
 
 private struct Profile: Decodable {
@@ -49,6 +50,6 @@ func loadProfileAndLogInside() async -> Int {
 @inline(never)
 func logAfterSuspending() async -> Int {
     try? await Task.sleep(for: .milliseconds(50))
-    await logError("smoke: logged deep inside async", TrialError.diskFull)
+    FSL.error("smoke: logged deep inside async", TrialError.diskFull)
     return 1
 }

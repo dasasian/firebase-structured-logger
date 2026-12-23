@@ -3,6 +3,6 @@ enum TrialError: Int, Error {
 }
 
 @MainActor
-func startSyncTrial(shape: StackShape, sentence: String) {
-    openWorkspace(shape: shape, sentence: sentence)
+func startSyncTrial(sentence: String) {
+    openWorkspace(sentence: sentence)
 }

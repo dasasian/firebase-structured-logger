@@ -65,7 +65,6 @@ test-*-output/
 
 # iOS smoke app: the log function's address, signing team and bundle id stay local
 swift/smoke/Config/Local.xcconfig
-!swift/smoke/fixtures/*.json
 xcuserdata/
 
 # Swift build folders

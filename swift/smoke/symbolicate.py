@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turn the address lines in a saved entry or raw MetricKit report into function, file and line.
+"""Turn the address lines in a saved entry into function, file and line.
 
     python3 -I swift/smoke/symbolicate.py <file.json> [...]
 
@@ -15,7 +15,6 @@ from pathlib import Path
 
 STACK_LINE = re.compile(r"^(?P<binary>.+) (?P<uuid>[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}) "
                         r"0x(?P<offset>[0-9a-f]+)(?P<pc> pc)?$")
-SMALLEST_PAGE_SIZE = 4096
 DSYM_PLACES = (("Library/Developer/Xcode/Archives", "*/*.xcarchive/dSYMs/*.dSYM"),
                ("Library/Developer/Xcode/DerivedData", "*/Build/Products/*/*.dSYM"))
 
@@ -65,33 +64,11 @@ def frames_at(dwarf, arch, offset):
     return [line for line in lines if line.strip() and not line.startswith("0x")]
 
 
-def offset_in_binary(address, field):
-    if address is None or address < field:
-        return field
-    if (address - field) % SMALLEST_PAGE_SIZE and field % SMALLEST_PAGE_SIZE == 0:
-        return address - field
-    return field
-
-
-def lines_of_tree(frame, depth=0):
-    if "binaryUUID" in frame and "offsetIntoBinaryTextSegment" in frame:
-        offset = offset_in_binary(frame.get("address"), frame["offsetIntoBinaryTextSegment"])
-        pc = " pc" if depth == 0 else ""
-        yield f"{frame.get('binaryName', '?')} {frame['binaryUUID'].upper()} 0x{offset:x}{pc}"
-    for sub in frame.get("subFrames", []):
-        yield from lines_of_tree(sub, depth + 1)
-
-
 def stacks_in(value, where=""):
     """Every stack in the JSON, as (where it was found, its lines)."""
     if isinstance(value, dict):
-        for number, stack in enumerate(value.get("callStacks", [])):
-            lines = [line for root in stack.get("callStackRootFrames", []) for line in lines_of_tree(root)]
-            blamed = ", the thread blamed" if stack.get("threadAttributed") else ""
-            yield f"{where}.callStacks[{number}]{blamed}", lines
         for key, child in value.items():
-            if key != "callStacks":
-                yield from stacks_in(child, f"{where}.{key}")
+            yield from stacks_in(child, f"{where}.{key}")
     elif isinstance(value, list):
         for number, child in enumerate(value):
             yield from stacks_in(child, f"{where}[{number}]")
