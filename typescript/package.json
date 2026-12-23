@@ -126,6 +126,7 @@
     "smoke:deploy:run": "bash smoke/cloudrun/deploy.sh",
     "smoke:deploy:go": "bash ../go/smoke/deploy.sh",
     "smoke": "tsx smoke/run.ts",
+    "smoke:local": "tsx smoke/local.ts",
     "smoke:install": "tsx smoke/install.ts"
   },
   "dependencies": {

@@ -40,6 +40,7 @@ free tier.
 npm run smoke:deploy       # packs the WORKING TREE, deploys the functions
 npm run smoke:deploy:run   # packs the WORKING TREE, deploys the Cloud Run service
 npm run smoke:deploy:go    # builds the WORKING TREE, deploys the Go Cloud Run service
+npm run smoke:local        # no cloud: tries the checks against servers on this machine
 npm run smoke              # invokes, waits for ingestion, asserts, cleans up
 npm run smoke:install      # no cloud: installs the tarball with no optional peers
 ```
@@ -57,14 +58,16 @@ difference between them fails the run:
 | `fsl-cloudrun-smoke` | `smoke/cloudrun/`, plain `http`, **no `firebase-functions` and no `firebase-admin`** | `npm run smoke:deploy:run` |
 | `fsl-cloudrun-go-smoke` | `../go/smoke/`, plain `net/http` | `npm run smoke:deploy:go` |
 
-Both are built from the working tree. Each serves `/log`, the receiver of the apps' entries,
-and `/work`, a request that logs a line of its own with a file. The Node one proves the
+Both are built from the working tree. Each serves `/fsl-client-logs`, the receiver of the apps'
+entries, and `/work`, a request that logs a line of its own with a file and runs one trace with
+a slow step. The Node one proves the
 fallback paths too: JSON lines instead of `write()`, and Storage through
 `@google-cloud/storage` with a named bucket (#39). The Go one is the only place its sign-in
 to Storage runs for real.
 
 The checks: the answer; the file there when the answer has come, for a small entry, for one
-of 150 KB with its full copy, and for the server's own line; the trace; the group in Error
+of 150 KB with its full copy, and for the server's own line; the one `WARNING` of the slow
+step, with its message, labels and `timing`; the trace; the group in Error
 Reporting; a stack read with a map from Storage; a forged field and `ignoredFields`; an error
 with no text; and `fsl logs attachments` downloading the file.
 
@@ -98,38 +101,65 @@ the leg that found both of these, after the unit suites had passed:
 - An entry whose body is only `message` is filed as `textPayload`, so a
   `jsonPayload.message` filter never finds it. Give every entry a second field.
 
-## The real-client leg
+## The real clients
 
-Every other leg posts a payload the harness built by hand. This one runs the real
-`/client` logger from the working tree, in jsdom, with a `logFunction` that calls the
-deployed `fslSmokeClient`. So what the client decides (which copy is a repeat, what a
-summary carries, which breadcrumbs go with an entry) is checked where it ends up: in
+Every other leg posts a payload the harness built by hand. This one runs the real loggers from
+the working tree: the web's `/client` in jsdom (`smoke/realClient.ts`), and the iOS package in a
+small program for the Mac (`../swift/live/`). So what a client decides (which copy is a repeat,
+what a summary carries, which breadcrumbs go with an entry) is checked where it ends up: in
 Cloud Logging.
 
-One user reaches the same error on one screen by two paths, four times each:
+Each client sends to both receivers, so there are four runs, each with a `smokeRunId` of its own:
 
-| Path | First action | How it is recorded |
-|---|---|---|
-| A | `apply_discount` | `bc.action()` in code |
-| B | `edit_quantity` | a click on a `data-fsl-action` button, with `enableActions()` |
+| Receiver | How the entry is sent |
+|---|---|
+| the callable `fslSmokeClient` | a POST of the callable's `{data}` form |
+| the Go service, `/fsl-client-logs` | `httpsLogFunction`, with the identity token of `gcloud` |
 
-Both paths end with `tap_place_order`. Every attempt starts by arriving on the screen
-(`navigatedTo('Checkout')`), as a user does: the signature holds the last 3 `action`
-breadcrumbs since the last `nav` one, so without the arrival the actions of attempt 1
-and attempts 2 to 4 differ (measured: 4 full copies, 2 keys, no summary for one path).
-Then the tab goes hidden, which is what sends repeat summaries in a browser. The leg
-asserts 6 full copies under 2 `repeatKey`s, 3 each; 2 summaries with `repeatCount` "1",
-each `repeatOf` one of those keys; and, on every full copy, the actions since its last
-`nav` breadcrumb are its own path's (the trail itself also holds the earlier path's
-crumbs, so path B's copies are read from their last arrival on).
+In each run one user reaches the same error on one screen by two paths, four times each:
 
-`smoke/realClient.ts` is that user, run by `run.ts` as a child process. jsdom's
-globals stay out of the process the other legs run in: a `window` there changes how
-the Google libraries and `fetch` behave. The child gets the callable's URL, the run id
-and the release through its environment and exits non-zero if a send failed; `run.ts`
-scrubs the URL from anything the child printed. The leg runs after the older ones, so the
-entries it adds under the run id do not change what they wait for; the thrown-error leg
-runs after it, and finds its entries by their own messages.
+| Path | First action |
+|---|---|
+| A | `apply_discount` |
+| B | `edit_quantity`, on the web a click on a `data-fsl-action` button |
+
+Both paths end with `tap_place_order`, and every attempt starts by arriving on the screen, as a
+user does: the signature holds the last 3 `action` breadcrumbs since the last `nav` one, so
+without the arrival the actions of attempt 1 and attempts 2 to 4 differ. Then the user sends
+feedback with a file, and one warning is logged whose first send the program refuses, so fsl
+sends it again later.
+
+`smoke/checks.ts` holds one list of checks for all four runs: the 10 entries and their labels,
+6 full copies under 2 `repeatKey`s with each path's actions, 2 summaries filed at their
+`lastSeen`, the feedback with its trail and its saved file, and the late entry marked
+`sentLate` and filed at the time it was written. For iOS alone it also checks `platform`,
+`deviceModel`, `osVersion` and `nativeStack`.
+
+Each client is a child process (`smoke/clientRuns.ts`). The address and the token go in through
+the environment and are scrubbed from anything the child printed. The iOS program gets a home
+folder of its own (`CFFIXED_USER_HOME`), so its waiting entries never go into your Library, and
+it stops before it logs anything when that did not work. The clients start at the beginning of
+the run and are read at its end, so Google's delay is waited for once. The web client needs 10
+seconds. The iOS client needs a minute: with `summaryIntervalMinutes: 0` its summaries and its
+late entry go on fsl's minute timer, because a Mac has no background to go to.
+
+On a machine that is no Mac or has no Swift, the iOS client is reported as `NOT RUN`, and the
+results line counts it. It is never counted as passed.
+
+What the iOS program does not try: the SwiftUI marks (`.fslScreen`, `.fslView`, `fslAction:`),
+the summaries that go when an app goes to the background, and crash reports.
+
+## Try the checks without a deploy
+
+```
+npm run smoke:local
+```
+
+The same clients send to the Go smoke server and to a stand-in for the callable, `/work` of both
+Cloud Run servers is called, Storage is a small server on this machine, and the checks read the
+lines the servers print. Then each thing the checks look for is broken in turn, and its check
+has to fail. It needs Go, takes about a minute and a half and sends nothing to Google. It shows
+nothing about what Google does with a line.
 
 ## The thrown-error leg
 

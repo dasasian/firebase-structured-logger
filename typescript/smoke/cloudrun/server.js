@@ -9,7 +9,8 @@
  *   trace     -> parsed from the request header by createHttpLogHandler
  *   storage   -> @google-cloud/storage with FSL_SMOKE_BUCKET (step 2 of the chain)
  *
- * /log hands the request to the receiver unread; /work writes a line of its own with a file.
+ * /fsl-client-logs hands the request to the receiver unread; /work writes a line of its own with a
+ * file, and runs one trace with a slow step.
  * go/smoke serves the same two, and the smoke run asks both the same.
  *
  * The package comes from a local tarball of the working tree, packed by
@@ -21,9 +22,11 @@
  */
 
 const http = require('http')
-const { initLogger, createHttpLogHandler, withLogging, logWarn } = require('@dasasian/firebase-structured-logger/functions')
+const { setTimeout: sleep } = require('timers/promises')
+const { initLogger, createHttpLogHandler, withLogging, logWarn, configureTraces, trace } = require('@dasasian/firebase-structured-logger/functions')
 
 initLogger({ appId: process.env.FSL_SMOKE_APP_ID || 'smoke-app', minSeverity: 'DEBUG' })
+configureTraces({ fsl_smoke_work: { steps: { slow_step: 50 } } })
 
 const logHandler = createHttpLogHandler({
   authorize: 'unauthenticated',
@@ -34,11 +37,12 @@ const work = withLogging(
   (request) => ({ functionName: 'fslSmokeWork', labels: { smokeRunId: request.runId } }),
   async (request) => {
     logWarn(`[fsl-verify] own line ${request.runId}`, undefined, undefined, { [`own-${request.runId}.txt`]: `own ${request.runId}` })
+    await trace('fsl_smoke_work', (run) => run.step('slow_step', () => sleep(100)))
   },
 )
 
 const routes = {
-  '/log': (req, res) => logHandler(req, res),
+  '/fsl-client-logs': (req, res) => logHandler(req, res),
   '/work': async (req, res, url) => {
     await work({ runId: url.searchParams.get('run') })
     res.statusCode = 204

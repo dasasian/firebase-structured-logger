@@ -29,6 +29,16 @@ import { Storage } from '@google-cloud/storage'
 import { ulid } from 'ulid'
 import type { EncodedSourceMap } from '@jridgewell/trace-mapping'
 import { runDoctor } from '../src/tools/doctor.js'
+import {
+  checkClientRun,
+  checkWorkTrace,
+  ENTRIES_OF_A_CLIENT_RUN,
+  WORK_TRACE,
+  type SmokeEntry,
+  type SmokeEntryData,
+  type SmokeEntryMeta,
+} from './checks.js'
+import { startClients, type Destination, type StartedClients } from './clientRuns.js'
 
 // --- config ---------------------------------------------------------------
 
@@ -99,6 +109,7 @@ const SOURCE_MAP: EncodedSourceMap = {
 
 let passed = 0
 let failed = 0
+let notRun = 0
 function assert(name: string, condition: boolean, detail?: string): void {
   if (condition) {
     console.log(`  ✓ ${name}`)
@@ -153,43 +164,6 @@ async function callFunctionForAnswer(name: string, data: unknown): Promise<Calle
  * could not tell "labels were not promoted to entry labels" from "nothing was
  * logged at all". The label filter is asserted separately, as a result.
  */
-/**
- * What a log entry looks like to this harness.
- *
- * Written out rather than left as `any` because `any` is what let
- * `entry.metadata.errorGroups` through — a field the client library does not
- * surface at all, which cost a full deploy-and-wait cycle and a wrong conclusion
- * about whether Error Reporting had grouped anything (#38).
- *
- * `errorGroups` is declared here precisely because the client's own `LogEntry`
- * type omits it. That omission is the reason entries are read over REST.
- */
-interface SmokeEntryData {
-  message?: string
-  stack_trace?: string
-  serviceContext?: { service?: string; version?: string }
-  error?: { message?: string; name?: string; stack?: string; cause?: string }
-  breadcrumbs?: Array<{ type: string; name: string }>
-  context?: Record<string, unknown>
-  [key: string]: unknown
-}
-
-interface SmokeEntryMeta {
-  severity?: string
-  labels?: Record<string, string | undefined>
-  trace?: string
-  timestamp?: string
-  textPayload?: string
-  errorGroups?: Array<{ id?: string }>
-  [key: string]: unknown
-}
-
-interface SmokeEntry {
-  data?: SmokeEntryData
-  metadata?: SmokeEntryMeta
-  errorGroups?: Array<{ id?: string }>
-}
-
 /**
  * Poll until `want` entries of this run have arrived — and, when given, until
  * `ready` agrees. A count alone is not enough: other lines can carry the run id
@@ -325,7 +299,7 @@ async function waitForErrorGroups(marker: string, timeoutMs = 300_000): Promise<
  * Shaped to match the client's `{ data, metadata }` so the assertions below do
  * not care which path an entry arrived by.
  */
-async function listEntriesRest(filter: string): Promise<SmokeEntry[]> {
+async function listEntriesRest(filter: string, pageSize = 20): Promise<SmokeEntry[]> {
   const auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/logging.read'] })
   const client = await auth.getClient()
   const res = await client.request<{ entries?: Array<SmokeEntryMeta & { jsonPayload?: SmokeEntryData }> }>({
@@ -335,7 +309,7 @@ async function listEntriesRest(filter: string): Promise<SmokeEntry[]> {
       resourceNames: [`projects/${PROJECT}`],
       filter,
       orderBy: 'timestamp desc',
-      pageSize: 20,
+      pageSize,
     },
   })
   return (res.data.entries ?? []).map((e) => ({ data: e.jsonPayload, metadata: e, errorGroups: e.errorGroups }))
@@ -373,6 +347,10 @@ async function main(): Promise<void> {
   const objectPath = `sourcemaps/${RELEASE_ID}/${BUNDLE}.map`
   await storage.bucket(BUCKET).file(objectPath).save(JSON.stringify(SOURCE_MAP))
   console.log(`  uploaded gs://${BUCKET}/${objectPath}`)
+
+  // The real clients wait on their own minute timer, so they start now and are read last.
+  const clients = startRealClients()
+  clients.catch(() => {})
 
   // 2. Client path: a minified stack that can only resolve via that map.
   const minified = `duplicate@https://app.example.com/assets/${BUNDLE}:1:4`
@@ -653,8 +631,8 @@ async function main(): Promise<void> {
   for (const service of CLOUD_RUN_SERVICES) await cloudRunLeg(service)
   await bigEntryLeg()
   await repeatSummaryLeg()
-  await realClientLeg()
   await thrownErrorLeg()
+  await realClientsLeg(await clients)
 }
 
 // --- Cloud Run: the receiver of each server language (#39, #125) ---
@@ -763,7 +741,7 @@ async function cloudRunLeg(service: CloudRunService): Promise<void> {
 
   const marker = `[fsl-verify] cloud run ${run}`
   const note = `note-${run}`
-  if (!await send('an error with a file', `${url}/log`, {
+  if (!await send('an error with a file', `${url}/fsl-client-logs`, {
     message: marker,
     severity: 'ERROR',
     labels: labelsOf('fsl-cloud-run'),
@@ -778,7 +756,7 @@ async function cloudRunLeg(service: CloudRunService): Promise<void> {
   check('its file is there when the answer has come', notePath !== undefined)
 
   const big = `big-${run}`
-  await send('an entry of 150 KB with a file', `${url}/log`, {
+  await send('an entry of 150 KB with a file', `${url}/fsl-client-logs`, {
     message: `[fsl-verify] 150 KB ${run}`,
     severity: 'WARNING',
     labels: labelsOf('fsl-150kb'),
@@ -790,13 +768,13 @@ async function cloudRunLeg(service: CloudRunService): Promise<void> {
   const overflowThere = overflowPath !== undefined && (await storage.bucket(BUCKET).file(overflowPath).exists())[0]
   check('its file and its full copy are there when the answer has come', overflowThere, `looked for ${overflowPath}`)
 
-  await send('an entry with a forged field', `${url}/log`, {
+  await send('an entry with a forged field', `${url}/fsl-client-logs`, {
     message: `[fsl-verify] forged ${run}`,
     severity: 'WARNING',
     labels: labelsOf('fsl-forged'),
     jsonPayload: { severity: 'DEBUG', 'logging.googleapis.com/trace': 'forged', context: { run } },
   })
-  await send('an error with no text', `${url}/log`, {
+  await send('an error with no text', `${url}/fsl-client-logs`, {
     message: '',
     severity: 'ERROR',
     labels: labelsOf('fsl-no-text'),
@@ -860,10 +838,14 @@ async function cloudRunLeg(service: CloudRunService): Promise<void> {
   check('an error with no text is named by its error', noText?.data?.message === 'TypeError',
     `got: ${noText?.data?.message}`)
 
-  const ownLine = await firstEntry(`labels.smokeRunId="${run}" AND labels.functionName="fslSmokeWork"`)
+  const ofWork = `labels.smokeRunId="${run}" AND labels.functionName="fslSmokeWork"`
+  const ownLine = await firstEntry(`${ofWork} AND "own line ${run}"`)
   check('the line of its own carries the labels of its request',
     ownLine?.metadata?.labels?.functionName === 'fslSmokeWork' && ownLine.metadata.labels.hasAttachments === 'true',
     `got: ${JSON.stringify(ownLine?.metadata?.labels)}`)
+
+  await firstEntry(`${ofWork} AND labels.trace="${WORK_TRACE}"`)
+  checkWorkTrace(run, await listEntriesRest(ofWork), check)
 }
 
 // --- A 300 KB entry: shortened, still JSON, the full copy in Storage (#21) ---
@@ -994,105 +976,72 @@ async function repeatSummaryLeg(): Promise<void> {
     Math.abs(plainTime - sentAt) < 5 * 60 * 1000, `got: ${plain?.metadata?.timestamp}, sent stamp: ${stamp}`)
 }
 
-// --- The real client logger, end to end (#77) ---
+// --- The real client loggers, end to end (#77, #128) ---
 
-const PATH_A_ACTIONS = ['apply_discount', 'tap_place_order']
-const PATH_B_ACTIONS = ['edit_quantity', 'tap_place_order']
-const REAL_CLIENT_FULL_COPIES = 6
-const REAL_CLIENT_SUMMARIES = 2
+const GO_SERVICE = 'fsl-cloudrun-go-smoke'
+const CLIENT_RUNS_BASE = ulid()
 
-interface ChildRun {
-  exitCode: number
-  output: string
+/**
+ * Where the real clients send: the Firebase callable, and the Go service as an app does that
+ * has left Firebase functions. Their run ids do not hold `RUN_ID`, so the earlier legs, which
+ * count the entries that do, never count these.
+ */
+async function startRealClients(): Promise<StartedClients> {
+  const destinations: Destination[] = [{ receiver: 'callable', url: functionUrl('fslSmokeClient') }]
+  const goUrl = cloudRunUrl(GO_SERVICE)
+  assert('the Go service for the real clients is deployed', goUrl !== null, 'run `npm run smoke:deploy:go` first')
+  if (goUrl) {
+    const token = execSync('gcloud auth print-identity-token', { encoding: 'utf-8' }).trim()
+    destinations.push({ receiver: 'go', url: `${goUrl}/fsl-client-logs`, token })
+  }
+  return startClients(destinations, {
+    base: CLIENT_RUNS_BASE,
+    appId: env.FSL_SMOKE_APP_ID ?? 'smoke-app',
+    releaseId: RELEASE_ID,
+  })
+}
+
+async function savedContent(logId: string, fileName: string): Promise<string | undefined> {
+  const file = storage.bucket(BUCKET).file(`logAttachments/${logId}/${fileName}`)
+  const [exists] = await file.exists()
+  return exists ? (await file.download())[0].toString() : undefined
 }
 
 /**
- * Runs `smoke/realClient.ts` in its own process, so jsdom's `window` never exists where
- * the Google client libraries run. The callable's URL holds the project id, so it goes in
- * through the environment and is scrubbed from anything the child printed.
+ * The real working-tree clients, web and iOS, send through the callable and to the Go server,
+ * and one list of checks (`checks.ts`) reads what Google stored for all of them: what a client
+ * decided is checked where it ends up. Google's delay is waited for once, for all of them.
  */
-async function runRealClientScript(callableUrl: string, errorMessage: string): Promise<ChildRun> {
-  const childEnv = {
-    ...process.env,
-    FSL_SMOKE_CALLABLE_URL: callableUrl,
-    FSL_SMOKE_APP_ID: env.FSL_SMOKE_APP_ID ?? 'smoke-app',
-    FSL_SMOKE_RELEASE_ID: RELEASE_ID,
-    FSL_SMOKE_RUN_ID: RUN_ID,
-    FSL_SMOKE_ERROR_MESSAGE: errorMessage,
+async function realClientsLeg(clients: StartedClients): Promise<void> {
+  console.log('\n  --- the real clients, end to end ---')
+  if (clients.iosNotRun) {
+    console.log(`  NOT RUN: the iOS client, because ${clients.iosNotRun}`)
+    notRun++
   }
-  const scrub = (text: string) => text.split(callableUrl).join('<callable url>')
-  try {
-    const { stdout, stderr } = await execFileAsync(
-      process.execPath,
-      ['--import', 'tsx', path.join(HERE, 'realClient.ts')],
-      { env: childEnv, encoding: 'utf-8' },
-    )
-    return { exitCode: 0, output: scrub(stdout + stderr) }
-  } catch (err) {
-    const failed = err as { code?: number; stdout?: string; stderr?: string }
-    return { exitCode: typeof failed.code === 'number' ? failed.code : 1, output: scrub(`${failed.stdout ?? ''}${failed.stderr ?? ''}`) }
+  assert('the iOS program built', clients.iosBuildError === undefined, clients.iosBuildError)
+  const finished = await clients.finished
+  for (const { run, exitCode, output } of finished) {
+    const who = `${run.client} to ${run.receiver}`
+    for (const line of output.split('\n').filter(Boolean)) console.log(`  ${who}: ${line}`)
+    assert(`${who}: the program sent every entry and exited 0`, exitCode === 0, `exit code ${exitCode}`)
   }
-}
 
-function actionsSinceLastNav(entry: SmokeEntry): string[] {
-  const crumbs = entry.data?.breadcrumbs ?? []
-  const lastNavIndex = crumbs.map((crumb) => crumb.type).lastIndexOf('nav')
-  return crumbs
-    .slice(lastNavIndex + 1)
-    .filter((crumb) => crumb.type === 'action')
-    .map((crumb) => crumb.name)
-}
-
-/**
- * The real working-tree `/client` logger, run in jsdom by `smoke/realClient.ts`, sends
- * through the deployed `fslSmokeClient`. One user reaches one error on one screen by two
- * paths, four times each, then the tab goes hidden. What the client decided (which copy is
- * a repeat, what a summary carries, which breadcrumbs go with an entry) is asserted where
- * it ends up. Runs last: its entries carry the run id, so the earlier legs' counts would
- * otherwise include them.
- */
-async function realClientLeg(): Promise<void> {
-  console.log('\n  --- the real client, end to end ---')
-  const errorMessage = `[fsl-verify] real client checkout failed ${RUN_ID}`
-  const child = await runRealClientScript(functionUrl('fslSmokeClient'), errorMessage)
-  for (const line of child.output.split('\n').filter(Boolean)) console.log(`  child: ${line}`)
-  assert('the real client process sent every entry and exited 0', child.exitCode === 0, `exit code ${child.exitCode}`)
-
-  const wanted = REAL_CLIENT_FULL_COPIES + REAL_CLIENT_SUMMARIES
-  const filter = `labels.smokeRunId="${RUN_ID}" AND jsonPayload.message:"${errorMessage}"`
+  const filter = `labels.smokeRunId:"${CLIENT_RUNS_BASE}-"`
+  const entriesOf = (entries: SmokeEntry[], runId: string) => entries.filter((e) => e.metadata?.labels?.smokeRunId === runId)
+  const allArrived = (entries: SmokeEntry[]) =>
+    finished.every(({ run }) => entriesOf(entries, run.runId).length >= ENTRIES_OF_A_CLIENT_RUN)
   let entries: SmokeEntry[] = []
   const started = Date.now()
   let delay = 4_000
-  while (Date.now() - started < 240_000 && entries.length < wanted) {
-    entries = await listEntriesRest(filter)
-    if (entries.length < wanted) {
-      await new Promise((r) => setTimeout(r, delay))
-      delay = Math.min(delay * 1.4, 15_000)
-    }
+  while (Date.now() - started < 240_000) {
+    entries = await listEntriesRest(filter, 200)
+    if (allArrived(entries)) break
+    await new Promise((r) => setTimeout(r, delay))
+    delay = Math.min(delay * 1.4, 15_000)
   }
 
-  const keyOf = (entry: SmokeEntry) => entry.metadata?.labels?.repeatKey
-  const fullCopies = entries.filter((e) => keyOf(e) !== undefined)
-  const summaries = entries.filter((e) => e.metadata?.labels?.repeatOf !== undefined)
-  const sameActions = (a: string[], b: string[]) => a.join() === b.join()
-  const copiesOnPath = (actions: string[]) => fullCopies.filter((e) => sameActions(actionsSinceLastNav(e), actions))
-  const distinctKeys = (copies: SmokeEntry[]) => [...new Set(copies.map(keyOf))]
-
-  assert(`${REAL_CLIENT_FULL_COPIES} full copies arrived`, fullCopies.length === REAL_CLIENT_FULL_COPIES, `got ${fullCopies.length}`)
-  assert('they carry 2 distinct repeatKeys', distinctKeys(fullCopies).length === 2, `got ${distinctKeys(fullCopies).length}`)
-  for (const [name, actions] of [['A', PATH_A_ACTIONS], ['B', PATH_B_ACTIONS]] as const) {
-    const copies = copiesOnPath(actions)
-    const keys = distinctKeys(copies)
-    assert(`path ${name}: 3 full copies, one repeatKey, breadcrumbs show ${actions.join(' then ')}`,
-      copies.length === 3 && keys.length === 1,
-      `got ${copies.length} copies under ${keys.length} keys; actions seen: ${JSON.stringify(fullCopies.map(actionsSinceLastNav))}`)
-    const summariesOfPath = summaries.filter((e) => e.metadata?.labels?.repeatOf === keys[0])
-    assert(`path ${name}: one summary points at its repeatKey`, keys.length === 1 && summariesOfPath.length === 1,
-      `got ${summariesOfPath.length}`)
-    assert(`path ${name}: the summary counts 1 repeat`, summariesOfPath[0]?.metadata?.labels?.repeatCount === '1',
-      `got ${summariesOfPath[0]?.metadata?.labels?.repeatCount}`)
-  }
-  assert(`${REAL_CLIENT_SUMMARIES} summaries arrived`, summaries.length === REAL_CLIENT_SUMMARIES, `got ${summaries.length}`)
+  const facts = { appId: env.FSL_SMOKE_APP_ID ?? 'smoke-app', releaseId: RELEASE_ID, savedFile: savedContent }
+  for (const { run } of finished) await checkClientRun(run, entriesOf(entries, run.runId), facts, assert)
 }
 
 // --- What withLogging does with a throw, next to Firebase's own wrapper (#84) ---
@@ -1207,6 +1156,6 @@ main()
   .catch(() => {})
   .finally(() => {
     console.log(`\n${'─'.repeat(40)}`)
-    console.log(`Results: ${passed} passed, ${failed} failed`)
+    console.log(`Results: ${passed} passed, ${failed} failed${notRun ? `, ${notRun} not run` : ''}`)
     process.exit(failed > 0 ? 1 : 0)
   })

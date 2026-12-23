@@ -4,6 +4,19 @@ What no test can show: a release build on a real iPhone, a real crash, a real lo
 the package of this repo, so it tries the code as it is. Run it by hand before a release that changes
 the iOS client. It is in no test command.
 
+## What is automatic now
+
+`npm run smoke`, run in `typescript/`, sends from the real package through a program for the Mac
+(`swift/live/`) to the Firebase function and to the Go server, and reads what Google stored:
+labels, the trail, repeats and their summaries, feedback with a file, an entry sent late with its
+own time, `deviceModel`, `osVersion` and `nativeStack`. `typescript/smoke/README.md` has the
+details.
+
+By hand stays what a Mac and a simulator cannot show: Apple's delivery of crash and freeze
+reports, and a save while the phone is locked (no step below tries that one yet). The steps below
+also try what the program does not: the SwiftUI marks, consent, and an entry that waits while the
+app is closed.
+
 ## Set up, once
 
 1. Copy `Config/Local.example.xcconfig` to `Config/Local.xcconfig` and fill it in. git ignores it.
@@ -29,7 +42,6 @@ Every entry given to the log function is in the list at the bottom, with what be
 |---|---|
 | Press the five logged errors | five entries "sent", each with `error.stack` and `nativeStack` |
 | Open an order, warn there, go back; open help, warn and close | `screen`, `route`, `path`, `view`, and `nav` and `action` steps in the trail |
-| Send feedback with a picture | an entry with the attachment |
 | Turn "Refuse every send" on, send feedback, close the app, open it, turn it off, wait a minute or leave the app | the feedback arrives with `sentLate` and the time it was written |
 | Choose consent pending, log an error, then granted | nothing is sent while pending, then the entry with its trail |
 | Choose consent notGranted, log an error and send feedback | only the feedback, with no trail |

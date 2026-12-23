@@ -1,0 +1,356 @@
+/**
+ * The live test's checks, tried on this machine before anything is deployed.
+ *
+ *   npm run smoke:local
+ *
+ * The real clients send to the Go smoke server and to a stand-in for the callable, `/work` of
+ * both Cloud Run servers is called, Storage is a small server here, and the lines the servers
+ * print are given to the checks in `checks.ts`. Then each thing the checks look for is broken
+ * in turn, and the check that should see it has to fail. Nothing is sent to Google. It needs
+ * Go, and on a Mac with Swift it runs the iOS client too.
+ */
+
+import fs from 'fs'
+import http from 'http'
+import os from 'os'
+import path from 'path'
+import { spawn, execFile, type ChildProcess } from 'child_process'
+import { createHash } from 'crypto'
+import { promisify } from 'util'
+import { fileURLToPath } from 'url'
+import type { AddressInfo } from 'net'
+import { ulid } from 'ulid'
+import {
+  checkClientRun,
+  checkWorkTrace,
+  type Check,
+  type ClientFacts,
+  type ClientRun,
+  type SmokeEntry,
+  type SmokeEntryData,
+} from './checks.js'
+import { startClients } from './clientRuns.js'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const PACKAGE = path.join(HERE, '..')
+const execFileAsync = promisify(execFile)
+
+const APP_ID = 'smoke-app'
+const BUCKET = 'local-bucket'
+const RELEASE_ID = 'smoke-local'
+const IDENTITY_TOKEN = 'local-identity-token'
+
+let passed = 0
+let failed = 0
+const assert: Check = (name, condition, detail) => {
+  if (condition) {
+    console.log(`  ✓ ${name}`)
+    passed++
+  } else {
+    console.error(`  ✗ ${name}${detail ? `: ${detail}` : ''}`)
+    failed++
+  }
+}
+
+async function listen(server: http.Server): Promise<string> {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+}
+
+async function freePort(): Promise<number> {
+  const server = http.createServer()
+  const address = await listen(server)
+  await new Promise((resolve) => server.close(resolve))
+  return Number(new URL(address).port)
+}
+
+async function bodyOf(req: http.IncomingMessage): Promise<Buffer> {
+  const parts: Buffer[] = []
+  for await (const part of req) parts.push(part as Buffer)
+  return Buffer.concat(parts)
+}
+
+function crc32c(content: Buffer): string {
+  let crc = 0xffffffff
+  for (const byte of content) {
+    crc ^= byte
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0x82f63b78 & -(crc & 1))
+  }
+  const sum = Buffer.alloc(4)
+  sum.writeUInt32BE((crc ^ 0xffffffff) >>> 0)
+  return sum.toString('base64')
+}
+
+/** The requests of Storage that fsl's Node and Go receivers make, with what was saved kept in memory. */
+function fakeStorage(saved: Map<string, Buffer>): http.Server {
+  const save = (res: http.ServerResponse, name: string, content: Buffer) => {
+    saved.set(name, content)
+    const metadata = { name, bucket: BUCKET, size: String(content.length), crc32c: crc32c(content), md5Hash: createHash('md5').update(content).digest('base64') }
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(metadata))
+  }
+  return http.createServer((req, res) => {
+    void bodyOf(req).then((body) => {
+      const url = new URL(req.url ?? '/', 'http://storage')
+      const name = url.searchParams.get('name') ?? ''
+      const uploadType = url.searchParams.get('uploadType')
+      if (req.method === 'POST' && uploadType === 'media') return save(res, name, body)
+      if (req.method === 'POST' && uploadType === 'resumable') {
+        const session = `http://${req.headers.host}/session?name=${encodeURIComponent(name)}`
+        return void res.writeHead(200, { Location: session }).end()
+      }
+      if (req.method === 'PUT' && url.pathname === '/session') return save(res, name, body)
+      const object = saved.get(decodeURIComponent(url.pathname.split('/o/')[1] ?? ''))
+      if (req.method === 'GET' && object) return void res.writeHead(200).end(object)
+      res.writeHead(404).end()
+    })
+  })
+}
+
+interface PrintedLine {
+  severity?: string
+  timestamp?: { seconds: number; nanos?: number }
+  time?: string
+  'logging.googleapis.com/labels'?: Record<string, string>
+}
+
+/** A printed line as Cloud Logging would give it back: with no time of its own, it gets the time it arrived. */
+function entryOf(line: string): SmokeEntry | undefined {
+  if (!line.startsWith('{')) return undefined
+  const printed = JSON.parse(line) as PrintedLine & SmokeEntryData
+  const { severity, timestamp, time, 'logging.googleapis.com/labels': labels, ...data } = printed
+  const own = timestamp ? new Date(timestamp.seconds * 1000 + (timestamp.nanos ?? 0) / 1e6).toISOString() : time
+  return { data, metadata: { severity, labels, timestamp: own ?? new Date().toISOString() } }
+}
+
+interface Server {
+  url: string
+  entries: SmokeEntry[]
+  child: ChildProcess
+}
+
+const whatElseTheServersPrinted: string[] = []
+
+/** Starts a server that prints its log lines, and returns once it answers. */
+async function startServer(command: string, args: string[], env: Record<string, string>): Promise<Server> {
+  const port = await freePort()
+  const child = spawn(command, args, {
+    cwd: PACKAGE,
+    env: { ...process.env, ...env, PORT: String(port) },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  const entries: SmokeEntry[] = []
+  for (const stream of [child.stdout, child.stderr]) {
+    let unfinished = ''
+    stream?.on('data', (part: Buffer) => {
+      const lines = (unfinished + part.toString()).split('\n')
+      unfinished = lines.pop() ?? ''
+      for (const line of lines) {
+        const entry = entryOf(line)
+        if (entry) entries.push(entry)
+        else if (line) whatElseTheServersPrinted.push(line)
+      }
+    })
+  }
+  const url = `http://127.0.0.1:${port}`
+  for (let tries = 0; tries < 200; tries++) {
+    if (child.exitCode !== null) break
+    try {
+      await fetch(url, { method: 'OPTIONS' })
+      return { url, entries, child }
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+  }
+  child.kill()
+  throw new Error(`${command} ${args.join(' ')} did not start`)
+}
+
+/** What Cloud Run's IAM check does in front of a private service: no token, no entry. */
+function identityGate(behind: string): http.Server {
+  return http.createServer((req, res) => {
+    void bodyOf(req).then(async (body) => {
+      if (req.headers.authorization !== `Bearer ${IDENTITY_TOKEN}`) return void res.writeHead(401).end()
+      const answer = await fetch(`${behind}${req.url}`, {
+        method: req.method,
+        headers: { 'Content-Type': req.headers['content-type'] ?? 'application/json' },
+        body: req.method === 'POST' ? new Uint8Array(body) : undefined,
+      })
+      res.writeHead(answer.status).end(await answer.text())
+    })
+  })
+}
+
+/** The Node Cloud Run server as it is deployed, with the package built from the working tree. */
+async function prepareNodeService(folder: string): Promise<string> {
+  await execFileAsync('npm', ['run', 'build'], { cwd: PACKAGE })
+  const scope = path.join(folder, 'node_modules/@dasasian')
+  fs.mkdirSync(scope, { recursive: true })
+  fs.symlinkSync(PACKAGE, path.join(scope, 'firebase-structured-logger'))
+  fs.copyFileSync(path.join(HERE, 'cloudrun/server.js'), path.join(folder, 'server.js'))
+  return path.join(folder, 'server.js')
+}
+
+interface Breakage {
+  what: string
+  failingCheck: string
+  break(entries: SmokeEntry[]): SmokeEntry[]
+  facts?: Partial<ClientFacts>
+  onlyFor?: 'ios'
+}
+
+function change(entries: SmokeEntry[], which: (entry: SmokeEntry) => boolean, edit: (entry: SmokeEntry) => void): SmokeEntry[] {
+  const found = entries.findIndex(which)
+  if (found >= 0) edit(entries[found])
+  return entries
+}
+
+function clientBreakages(run: ClientRun): Breakage[] {
+  const labels = (entry: SmokeEntry) => entry.metadata!.labels!
+  const isFullCopy = (entry: SmokeEntry) => labels(entry).repeatKey !== undefined
+  const isSummary = (entry: SmokeEntry) => labels(entry).repeatOf !== undefined
+  const isFeedback = (entry: SmokeEntry) => entry.data?.message === run.feedbackText
+  const isLate = (entry: SmokeEntry) => entry.data?.message === run.lateMessage
+  const later = (entry: SmokeEntry, ms: number) => {
+    entry.metadata!.timestamp = new Date(Date.parse(entry.metadata!.timestamp!) + ms).toISOString()
+  }
+  const without = (entry: SmokeEntry, gone: (crumb: { type: string; name: string }) => boolean) => {
+    entry.data!.breadcrumbs = entry.data!.breadcrumbs!.filter((crumb) => !gone(crumb))
+  }
+  return [
+    { what: 'a wrong screen label', failingCheck: 'every entry names the screen', break: (e) => change(e, isFullCopy, (entry) => void (labels(entry).screen = 'Elsewhere')) },
+    { what: 'a wrong user label', failingCheck: 'every entry has the app', break: (e) => change(e, isFeedback, (entry) => void (labels(entry).userId = 'someone-else')) },
+    { what: 'an action missing from a full copy', failingCheck: 'full copies, one repeatKey', break: (e) => change(e, isFullCopy, (entry) => without(entry, (c) => c.name === 'tap_place_order')) },
+    { what: 'no screen step in the feedback', failingCheck: 'the feedback carries the trail', break: (e) => change(e, isFeedback, (entry) => without(entry, (c) => c.type === 'nav')) },
+    { what: 'the file not saved', failingCheck: 'its file is saved', break: (e) => e, facts: { savedFile: async () => undefined } },
+    { what: 'a summary missing', failingCheck: 'summaries arrived', break: (e) => e.filter((entry, i) => i !== e.findIndex(isSummary)) },
+    { what: 'a summary filed at the wrong time', failingCheck: 'every summary is filed at its lastSeen', break: (e) => change(e, isSummary, (entry) => later(entry, 8_000)) },
+    { what: 'the late entry filed when it arrived', failingCheck: 'filed at the time it was written', break: (e) => change(e, isLate, (entry) => later(entry, 8_000)) },
+    { what: 'the late entry not marked', failingCheck: 'it is marked sentLate', break: (e) => change(e, isLate, (entry) => void delete labels(entry).sentLate) },
+    { what: 'no deviceModel', failingCheck: 'deviceModel and osVersion', onlyFor: 'ios', break: (e) => change(e, isFullCopy, (entry) => void delete labels(entry).deviceModel) },
+    { what: 'no osVersion', failingCheck: 'deviceModel and osVersion', onlyFor: 'ios', break: (e) => change(e, isLate, (entry) => void delete labels(entry).osVersion) },
+    { what: 'no nativeStack', failingCheck: 'has a nativeStack', onlyFor: 'ios', break: (e) => change(e, isFullCopy, (entry) => void delete entry.data!.error!.nativeStack) },
+  ]
+}
+
+async function failuresOf(checking: (check: Check) => void | Promise<void>): Promise<string[]> {
+  const failures: string[] = []
+  await checking((name, condition) => void (condition || failures.push(name)))
+  return failures
+}
+
+async function breakClientChecks(run: ClientRun, entries: SmokeEntry[], facts: ClientFacts): Promise<void> {
+  const unseen: string[] = []
+  const breakages = clientBreakages(run).filter((b) => !b.onlyFor || b.onlyFor === run.client)
+  for (const breakage of breakages) {
+    const broken = breakage.break(structuredClone(entries))
+    const failures = await failuresOf((check) => checkClientRun(run, broken, { ...facts, ...breakage.facts }, check))
+    if (!failures.some((name) => name.includes(breakage.failingCheck))) unseen.push(breakage.what)
+  }
+  assert(`${run.client} to ${run.receiver}: each of ${breakages.length} breakages fails its check`, unseen.length === 0,
+    `not seen: ${unseen.join('; ')}`)
+}
+
+async function breakTraceChecks(language: string, runId: string, entries: SmokeEntry[]): Promise<void> {
+  const traceLine = (e: SmokeEntry) => e.metadata?.labels?.trace !== undefined
+  const breakages: Array<[string, (copy: SmokeEntry[]) => SmokeEntry[]]> = [
+    ['"still waiting" in the message', (e) => change(e, traceLine, (entry) => void (entry.data!.message += ', still waiting'))],
+    ['no step label', (e) => change(e, traceLine, (entry) => void delete entry.metadata!.labels!.step)],
+    ['no timing', (e) => change(e, traceLine, (entry) => void (entry.data!.context = {}))],
+    ['two lines', (e) => [...e, ...e.filter(traceLine)]],
+    ['no line', (e) => e.filter((entry) => !traceLine(entry))],
+  ]
+  const unseen: string[] = []
+  for (const [what, broken] of breakages) {
+    const failures = await failuresOf((check) => checkWorkTrace(runId, broken(structuredClone(entries)), check))
+    if (failures.length === 0) unseen.push(what)
+  }
+  assert(`${language} /work: each of ${breakages.length} breakages fails a check`, unseen.length === 0, `not seen: ${unseen.join('; ')}`)
+}
+
+async function main(folder: string, children: ChildProcess[], listening: http.Server[]): Promise<void> {
+  const saved = new Map<string, Buffer>()
+  const storage = fakeStorage(saved)
+  listening.push(storage)
+  const serverEnv = {
+    STORAGE_EMULATOR_HOST: await listen(storage),
+    GCE_METADATA_HOST: '127.0.0.1:1',
+    FSL_SMOKE_BUCKET: BUCKET,
+    FSL_SMOKE_APP_ID: APP_ID,
+  }
+
+  const goBinary = path.join(folder, 'go-server')
+  await execFileAsync('go', ['build', '-o', goBinary, '.'], { cwd: path.join(PACKAGE, '../go/smoke') })
+  const serve = async (command: string, args: string[]) => {
+    const server = await startServer(command, args, serverEnv)
+    children.push(server.child)
+    return server
+  }
+  const callable = await serve(process.execPath, ['--import', 'tsx', path.join(HERE, 'callableStandIn.ts')])
+  const go = await serve(goBinary, [])
+  const node = await serve(process.execPath, [await prepareNodeService(folder)])
+  const gate = identityGate(go.url)
+  listening.push(gate)
+  const gateUrl = await listen(gate)
+
+  console.log('\n  --- /work: one trace with a slow step ---')
+  const works = [
+    { language: 'Node', server: node, url: node.url },
+    { language: 'Go', server: go, url: gateUrl },
+  ]
+  for (const { language, server, url } of works) {
+    const runId = `${ulid()}-${language.toLowerCase()}`
+    const res = await fetch(`${url}/work?run=${runId}`, { method: 'POST', headers: { Authorization: `Bearer ${IDENTITY_TOKEN}` } })
+    assert(`${language}: /work is answered 204`, res.status === 204, `got ${res.status}`)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const lines = server.entries.filter((e) => e.metadata?.labels?.smokeRunId === runId)
+    checkWorkTrace(runId, lines, (name, condition, detail) => assert(`${language}: ${name}`, condition, detail))
+    await breakTraceChecks(language, runId, lines)
+  }
+
+  console.log('\n  --- the real clients ---')
+  const clients = await startClients(
+    [
+      { receiver: 'callable', url: callable.url },
+      { receiver: 'go', url: `${gateUrl}/fsl-client-logs`, token: IDENTITY_TOKEN },
+    ],
+    { base: ulid(), appId: APP_ID, releaseId: RELEASE_ID },
+  )
+  if (clients.iosNotRun) console.log(`  NOT RUN: the iOS client, because ${clients.iosNotRun}`)
+  assert('the iOS program built', clients.iosBuildError === undefined, clients.iosBuildError)
+  const finished = await clients.finished
+  await new Promise((resolve) => setTimeout(resolve, 500))
+
+  const facts: ClientFacts = {
+    appId: APP_ID,
+    releaseId: RELEASE_ID,
+    savedFile: async (logId, fileName) => saved.get(`logAttachments/${logId}/${fileName}`)?.toString(),
+  }
+  for (const { run, exitCode, output } of finished) {
+    const who = `${run.client} to ${run.receiver}`
+    for (const line of output.split('\n').filter(Boolean)) console.log(`  ${who}: ${line}`)
+    assert(`${who}: the program sent every entry and exited 0`, exitCode === 0, `exit code ${exitCode}`)
+    const server = run.receiver === 'go' ? go : callable
+    const entries = server.entries.filter((e) => e.metadata?.labels?.smokeRunId === run.runId)
+    await checkClientRun(run, entries, facts, assert)
+    await breakClientChecks(run, entries, facts)
+  }
+}
+
+const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'fsl-smoke-local-'))
+const children: ChildProcess[] = []
+const listening: http.Server[] = []
+const started = Date.now()
+
+main(folder, children, listening)
+  .catch((err) => {
+    console.error('\nFatal:', err instanceof Error ? err.message : err)
+    failed++
+  })
+  .finally(() => {
+    for (const child of children) child.kill()
+    for (const server of listening) server.close()
+    fs.rmSync(folder, { recursive: true, force: true })
+    if (failed > 0) for (const line of whatElseTheServersPrinted) console.log(`  server: ${line}`)
+    console.log(`\nResults: ${passed} passed, ${failed} failed, in ${Math.round((Date.now() - started) / 1000)}s`)
+    process.exit(failed > 0 ? 1 : 0)
+  })

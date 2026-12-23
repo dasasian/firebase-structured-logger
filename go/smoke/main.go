@@ -1,6 +1,6 @@
 // Command smoke is the Go half of the Cloud Run leg of `npm run smoke`, built from the working
-// tree. It serves what typescript/smoke/cloudrun/server.js serves: /log receives the apps'
-// entries, /work writes a line of its own with a file.
+// tree. It serves what typescript/smoke/cloudrun/server.js serves: /fsl-client-logs receives the
+// apps' entries, /work writes a line of its own with a file and runs one trace with a slow step.
 //
 // The service is private, so Cloud Run's IAM check is the gate and the receiver itself is
 // Unauthenticated.
@@ -22,7 +22,12 @@ func work(w http.ResponseWriter, r *http.Request) {
 	call := fsl.Call{FunctionName: "fslSmokeWork", Labels: fsl.Labels{"smokeRunId": runID}}
 	fsl.WithLogging(fsl.WithTraceHeaders(r.Context(), r.Header), call, func(ctx context.Context) error {
 		fsl.LogWarn(ctx, "[fsl-verify] own line "+runID, fsl.Attachments{"own-" + runID + ".txt": []byte("own " + runID)})
-		return nil
+		return fsl.WithTrace(ctx, "fsl_smoke_work", func(trace *fsl.Trace) error {
+			return trace.Step("slow_step", func() error {
+				time.Sleep(100 * time.Millisecond)
+				return nil
+			})
+		})
 	})
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -32,10 +37,13 @@ func main() {
 		AppID:       cmp.Or(os.Getenv("FSL_SMOKE_APP_ID"), "smoke-app"),
 		MinSeverity: fsl.SeverityDebug,
 		Bucket:      os.Getenv("FSL_SMOKE_BUCKET"),
+		Traces: map[string]fsl.TraceLimits{
+			"fsl_smoke_work": {Steps: map[string]time.Duration{"slow_step": 50 * time.Millisecond}},
+		},
 	})
 
 	routes := http.NewServeMux()
-	routes.Handle("/log", fsl.NewHTTPLogHandler(fsl.Unauthenticated, fsl.HTTPLogConfig{}))
+	routes.Handle("/fsl-client-logs", fsl.NewHTTPLogHandler(fsl.Unauthenticated, fsl.HTTPLogConfig{}))
 	routes.HandleFunc("/work", work)
 	server := &http.Server{
 		Addr:        ":" + cmp.Or(os.Getenv("PORT"), "8080"),
