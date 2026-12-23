@@ -21,7 +21,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { assert, reportResults } from './testHelpers.js'
 
-const PEERS = ['firebase', 'firebase-functions', 'firebase-admin']
+const PEERS = ['firebase', 'firebase-functions', 'firebase-admin', 'vite']
 const SOURCE_DIRS = ['client', 'functions', 'shared', 'tools']
 
 // A value import (not `import type`) from a peer or any of its subpaths.

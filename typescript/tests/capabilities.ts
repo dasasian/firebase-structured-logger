@@ -24,6 +24,7 @@ import * as views from '../src/client/views.js'
 import * as actions from '../src/client/actions.js'
 import * as functions from '../src/functions/index.js'
 import * as testing from '../src/testing.js'
+import * as vite from '../src/vite.js'
 
 const ROOT = process.cwd()
 const PACKAGE_NAME = '@dasasian/firebase-structured-logger'
@@ -39,6 +40,7 @@ const ENTRY_POINTS: Record<string, Record<string, unknown>> = {
   'client/actions': actions,
   functions,
   testing,
+  vite,
 }
 
 interface Section {

@@ -106,6 +106,27 @@ process.stdout.write('ok\\n')
 `,
 }
 
+// /vite: Vite is an optional peer, so the subpath has to load without it, and with it
+// installed both kinds of config file have to type-check and build.
+const VITE_LOAD_PROBES: Record<string, string> = {
+  'vite-probe.cjs': `
+const { fsl } = require('@dasasian/firebase-structured-logger/vite')
+if (fsl().name !== 'fsl') throw new Error('fsl missing')
+process.stdout.write('ok\\n')
+`,
+  'vite-probe.mjs': `
+import { fsl } from '@dasasian/firebase-structured-logger/vite'
+if (fsl().name !== 'fsl') throw new Error('fsl missing')
+process.stdout.write('ok\\n')
+`,
+}
+
+const VITE_CONFIG = `
+import { defineConfig } from 'vite'
+import { fsl } from '@dasasian/firebase-structured-logger/vite'
+export default defineConfig({ plugins: [fsl({ bucket: 'install-smoke-bucket', prefix: 'maps' })] })
+`
+
 /** Every installed copy of @google-cloud/storage under `dir`, by version. */
 function storageCopies(dir: string): string[] {
   return findPackageCopies(dir, '@google-cloud/storage').map((c) => c.version)
@@ -208,6 +229,37 @@ function run() {
       const out = spawnSync('node', [file], { cwd: work, encoding: 'utf-8' })
       assert('it exits cleanly', out.status === 0, out.stderr.slice(0, 500))
       assert('it ran to completion', out.stdout.includes('ok'), out.stdout + out.stderr.slice(0, 500))
+    }
+
+    for (const [file, source] of Object.entries(VITE_LOAD_PROBES)) {
+      console.log(`\nTest: ${file} loads /vite with no Vite installed`)
+      fs.writeFileSync(path.join(work, file), source)
+      assert('vite is not installed', !fs.existsSync(path.join(work, 'node_modules', 'vite')))
+      const out = spawnSync('node', [file], { cwd: work, encoding: 'utf-8' })
+      assert('it loads', out.status === 0 && out.stdout.includes('ok'), out.stderr.slice(0, 500))
+    }
+
+    npm(['install', '--no-audit', '--no-fund', 'vite@8', 'typescript@6', '@types/node@22'], work)
+    fs.writeFileSync(path.join(work, 'index.html'), '<!doctype html><script type="module" src="/main.js"></script>')
+    fs.writeFileSync(path.join(work, 'main.js'), 'console.log(import.meta.env.VITE_RELEASE_ID)')
+    for (const config of ['vite.config.ts', 'vite.config.mts']) {
+      console.log(`\nTest: ${config} imports /vite, type-checks and builds`)
+      fs.writeFileSync(path.join(work, config), VITE_CONFIG)
+      for (const resolution of [['nodenext', 'nodenext'], ['bundler', 'preserve']]) {
+        const checked = spawnSync(
+          path.join('node_modules', '.bin', 'tsc'),
+          ['--noEmit', '--strict', '--skipLibCheck', '--types', 'node', '--target', 'es2022', '--moduleResolution', resolution[0], '--module', resolution[1], config],
+          { cwd: work, encoding: 'utf-8' },
+        )
+        assert(`its types hold with moduleResolution ${resolution[0]}`, checked.status === 0, checked.stdout.slice(0, 600))
+      }
+      const built = spawnSync(path.join('node_modules', '.bin', 'vite'), ['build', '--config', config], {
+        cwd: work,
+        encoding: 'utf-8',
+        env: { ...process.env, FSL_UPLOAD_MAPS: 'off', VITE_RELEASE_ID: 'r1' },
+      })
+      const output = built.stdout + built.stderr
+      assert('vite build succeeds, with the plugin running', built.status === 0 && output.includes('FSL_UPLOAD_MAPS=off'), output.slice(0, 600))
     }
 
     // Both Storage majors, really used. The package accepts `^7.19.0 || ^8.1.0` so

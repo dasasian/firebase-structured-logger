@@ -71,6 +71,7 @@ const SUITES: Suite[] = [
   { name: 'doctor' },
   { name: 'doctorProcess' },
   { name: 'uploadSourcemapsBackend' },
+  { name: 'vitePlugin' },
   { name: 'labelKeys' },
   { name: 'logsQuery' },
   { name: 'logsSchema' },
@@ -96,6 +97,7 @@ const SUITES: Suite[] = [
 const NOT_SUITES = [
   'browserStubs',
   'deprecatedList',
+  'fakeBucket',
   'fakeStorage',
   'labelsTypeLimit',
   'localLogFileApp',
@@ -105,6 +107,7 @@ const NOT_SUITES = [
   'run',
   'testHelpers',
   'typeScriptProcess',
+  'viteBuildProcess',
   'withLoggingTriggers',
 ]
 

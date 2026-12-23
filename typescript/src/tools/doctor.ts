@@ -499,7 +499,7 @@ function checkEmbeddedMapsWithoutRelease(backendDir: string | null, findings: Do
     id: 'embedded-maps-without-release',
     level: 'warning',
     message: `${dir} has embedded maps but no ${RELEASE_MARKER} marker — an older release's stack can resolve against the wrong map.`,
-    fix: 'Re-run fsl upload-sourcemaps --embed-sourcemaps, which writes the marker.',
+    fix: `Re-run fsl upload-sourcemaps --embed-sourcemaps, which writes the marker. With the fsl() Vite plugin, which embeds no maps, delete ${dir}.`,
   })
 }
 
