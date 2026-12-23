@@ -469,3 +469,17 @@ func TestAShortenedLineOfTheServersOwnSavesTheFullCopy(t *testing.T) {
 		t.Errorf("%q", written.notices)
 	}
 }
+
+func TestAMapIsStillReadForARequestThatIsGone(t *testing.T) {
+	setUp(t, Config{Bucket: "b"})
+	fake := startBucket(t, &bucketFake{})
+	fake.objects["sourcemaps/r1/app.js.map"] = `{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}`
+	inFolderWithMaps(t, nil)
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	var got string
+	capture(t, func() { got = readableStack(gone, "r1", "at f (https://x/app.js:1:1)") })
+	if !strings.Contains(got, "a.ts") {
+		t.Errorf("a cancelled request lost the map: %q", got)
+	}
+}
