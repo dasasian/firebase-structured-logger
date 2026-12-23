@@ -1,5 +1,5 @@
 {
-  "promise": "An entry is refused only when it has no text as its message or an unknown severity, or is no entry at all.",
+  "promise": "An entry is refused only when its message is missing or no string, its severity is missing or unknown, or it is no entry at all.",
   "setup": {
     "appId": "example-app"
   },
@@ -8,14 +8,6 @@
       "do": "receive",
       "answer": 400,
       "entry": {
-        "severity": "WARNING"
-      }
-    },
-    {
-      "do": "receive",
-      "answer": 400,
-      "entry": {
-        "message": "",
         "severity": "WARNING"
       }
     },

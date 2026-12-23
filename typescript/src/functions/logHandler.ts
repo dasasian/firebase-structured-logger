@@ -179,8 +179,10 @@ async function symbolicateError(
  * Create an onCall handler that receives LogPayload from the client,
  * symbolicates stack traces, and writes structured entries to Cloud Logging.
  *
- * Only an entry with no text as its `message`, or an unknown `severity`, is refused. A
- * damaged part is left out and the rest is written. A field of `jsonPayload` that fsl or
+ * Only an entry whose `message` is missing or is no string, or whose `severity` is missing or
+ * unknown, is refused. An empty message, or one of only spaces, is written as the name of the
+ * entry's error, else its `errorType` label, else `(no message)`. A damaged part is left out
+ * and the rest is written. A field of `jsonPayload` that fsl or
  * Cloud Logging gives a meaning, such as `severity`, `stack_trace` or any
  * `logging.googleapis.com/*`, never reaches the line. The label `ignoredFields` names what was
  * left out, and `jsonPayload.ignoredFields` keeps the values.

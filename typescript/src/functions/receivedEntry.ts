@@ -1,4 +1,5 @@
 import { cleanLabels } from './logger'
+import { messageOrNameWhenBlank } from '../shared/error'
 import { SEVERITIES } from '../shared/severity'
 import type { LogPayload, LogSeverity } from '../shared/types'
 
@@ -135,7 +136,7 @@ function readTimestamp(timestamp: unknown, leaveOut: LeaveOut): string | undefin
 export function readReceivedEntry(data: unknown): ReceivedEntry | { refused: string } {
   if (!isObject(data)) return { refused: 'Missing message or severity' }
   const { message, severity } = data
-  if (typeof message !== 'string' || !message || !severity) return { refused: 'Missing message or severity' }
+  if (typeof message !== 'string' || !severity) return { refused: 'Missing message or severity' }
   if (!SEVERITIES.includes(severity as LogSeverity)) {
     return { refused: `Invalid severity: ${typeof severity === 'string' ? severity : 'not a text'}` }
   }
@@ -151,8 +152,10 @@ export function readReceivedEntry(data: unknown): ReceivedEntry | { refused: str
 
   if (leftOut.size > 0) labels[LABEL_THAT_NAMES_WHAT_WAS_LEFT_OUT] = [...leftOut.keys()].sort().join(',')
 
+  const errorName = (jsonPayload.error as { name?: unknown } | null | undefined)?.name
+
   return {
-    message,
+    message: messageOrNameWhenBlank(message, errorName, labels.errorType),
     severity: severity as LogSeverity,
     labels: labels as unknown as LogPayload['labels'],
     jsonPayload: leftOut.size > 0 ? { ...jsonPayload, ignoredFields: Object.fromEntries(leftOut) } : jsonPayload,

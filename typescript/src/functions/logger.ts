@@ -5,7 +5,7 @@ import { ulid } from "ulid";
 import type { write as FirebaseWrite } from "firebase-functions/logger";
 import type { LogSeverity, LogPayload, BreadcrumbEntry } from "../shared/types";
 import { SEVERITY_ORDER, SEVERITIES, isLogSeverity, isFeedback } from "../shared/severity";
-import { toError, toErrorPayload } from "../shared/error";
+import { toError, toErrorPayload, messageOrNameWhenBlank } from "../shared/error";
 import { BASE_LABEL_KEYS } from "../shared/types";
 import { getAttachmentBucket, getAttachmentPrefix, answersBeforeSaved } from "./sourceMapCache";
 import { attachmentPath } from "../shared/paths.js";
@@ -753,7 +753,7 @@ export function createLogWriter(
       rememberErrorWasLogged(raw);
       const error = toError(raw);
       writeLog({
-        message: error.message,
+        message: messageOrNameWhenBlank(error.message, error.name, labels?.errorType),
         severity: "ERROR",
         labels: merge({ errorType: error.name, ...labels }),
         jsonPayload: { context, error: toErrorPayload(error) },

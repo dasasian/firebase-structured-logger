@@ -118,20 +118,22 @@ func InitLogger(config Config) {
 // LogError writes an ERROR for err, with a stack that starts at the line that called it.
 // The label "errorType" is the type of err unless the call gives one. Inside [WithLogging],
 // err and what it wraps are not written again when the handler returns them. A nil err is a
-// line with the message "<nil>".
+// line with the message "<nil>". An error whose text is empty or only spaces has the type of
+// the error as the line's message.
 func LogError(ctx context.Context, err error, extras ...Extra) {
 	defer neverBringTheServerDown()
 	request := scopeOf(ctx)
 	if request != nil && err != nil {
 		request.logged.remember(err)
 	}
-	message := textOfError(err)
+	text, kind := textOfError(err), errorType(err)
+	message := messageOrNameWhenBlank(text, kind)
 	write(ctx, record{
 		severity:  SeverityError,
 		message:   message,
-		errorType: errorType(err),
+		errorType: kind,
 		extras:    joined(extras),
-		err:       payloadOf(err, message),
+		err:       payloadOf(err, text),
 		stack:     captureStack(message, false),
 	})
 }

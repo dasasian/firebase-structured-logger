@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"unicode"
 )
 
 type errorPayload struct {
@@ -16,6 +17,7 @@ type errorPayload struct {
 const (
 	nilErrorText   = "<nil>"
 	plainErrorType = "error"
+	noMessageText  = "(no message)"
 )
 
 var typesWithoutATypeOfTheirOwn = map[string]bool{
@@ -35,6 +37,20 @@ func textOfError(err error) (text string) {
 		}
 	}()
 	return err.Error()
+}
+
+func messageOrNameWhenBlank(message string, names ...string) string {
+	for _, text := range append([]string{message}, names...) {
+		if strings.TrimFunc(text, isSpaceInJavaScript) != "" {
+			return text
+		}
+	}
+	return noMessageText
+}
+
+func isSpaceInJavaScript(r rune) bool {
+	const byteOrderMark, nextLine = '\uFEFF', '\u0085'
+	return r == byteOrderMark || r != nextLine && unicode.IsSpace(r)
 }
 
 func errorType(err error) string {

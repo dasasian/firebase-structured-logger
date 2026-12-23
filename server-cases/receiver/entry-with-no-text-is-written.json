@@ -1,0 +1,94 @@
+{
+  "promise": "An entry with an empty message is written with the name of its error, else its errorType label, else (no message).",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "receive",
+      "answer": 204,
+      "entry": {
+        "message": "",
+        "severity": "WARNING",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1",
+          "errorType": "OtherName"
+        },
+        "jsonPayload": {
+          "error": {
+            "message": "",
+            "name": "TypeError"
+          }
+        }
+      }
+    },
+    {
+      "do": "receive",
+      "answer": 204,
+      "entry": {
+        "message": " \t\n\u00a0\ufeff",
+        "severity": "WARNING",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1",
+          "errorType": "CheckoutError"
+        },
+        "jsonPayload": {
+          "error": {
+            "message": "",
+            "name": " "
+          }
+        }
+      }
+    },
+    {
+      "do": "receive",
+      "answer": 204,
+      "entry": {
+        "message": "",
+        "severity": "NOTICE",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1",
+          "feedback": "true"
+        }
+      }
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "TypeError",
+      "labels": {
+        "appId": "web",
+        "releaseId": "r1",
+        "errorType": "OtherName"
+      },
+      "error": {
+        "message": ""
+      }
+    },
+    {
+      "severity": "WARNING",
+      "message": "CheckoutError",
+      "labels": {
+        "appId": "web",
+        "releaseId": "r1",
+        "errorType": "CheckoutError"
+      },
+      "error": {
+        "message": ""
+      }
+    },
+    {
+      "severity": "NOTICE",
+      "message": "(no message)",
+      "labels": {
+        "appId": "web",
+        "releaseId": "r1",
+        "feedback": "true"
+      }
+    }
+  ]
+}

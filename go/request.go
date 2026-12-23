@@ -139,8 +139,9 @@ func (s *scope) logReturned(ctx context.Context, refusalOf func(error) (string, 
 		line.extras.context = Context{"code": "cancelled", "status": statusClientClosedRequest}
 	default:
 		line.severity = SeverityError
+		line.message = messageOrNameWhenBlank(message, line.errorType)
 		line.err = payloadOf(err, message)
-		line.stack = captureStack(message, false)
+		line.stack = captureStack(line.message, false)
 	}
 	write(ctx, line)
 }
@@ -172,13 +173,15 @@ func (s *scope) logPanic(ctx context.Context, value any) {
 func (s *scope) writePanic(ctx context.Context, value any) {
 	line := record{severity: SeverityError}
 	if err, isError := value.(error); isError {
-		line.message = textOfError(err)
+		text := textOfError(err)
 		line.errorType = errorType(err)
-		line.err = payloadOf(err, line.message)
+		line.message = messageOrNameWhenBlank(text, line.errorType)
+		line.err = payloadOf(err, text)
 		s.logged.remember(err)
 	} else {
-		line.message = fmt.Sprint(value)
-		line.err = &errorPayload{Message: line.message}
+		text := fmt.Sprint(value)
+		line.message = messageOrNameWhenBlank(text)
+		line.err = &errorPayload{Message: text}
 	}
 	line.stack = captureStack(line.message, true)
 	write(ctx, line)

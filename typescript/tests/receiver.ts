@@ -17,6 +17,7 @@ if (process.env.FUNCTIONS_EMULATOR === 'true') {
 delete process.env.K_SERVICE
 delete process.env.NODE_ENV
 
+import './browserStubs.js'
 import fs from 'fs'
 import http from 'http'
 import net, { type AddressInfo } from 'net'
@@ -282,11 +283,33 @@ async function main(): Promise<void> {
   await callable({ data: { ...ENTRY, jsonPayload: { severity: 'EMERGENCY' } } as never })
   assert('a reserved name is left out', lines[0]?.severity === 'WARNING' && lines[0]['logging.googleapis.com/labels'].ignoredFields === 'severity')
 
+  console.log('\nTest: an error with no text, from the client logger to the line')
+  const { initLogger: initClientLogger, getClientLogger } = await import('../src/client/logger.js')
+  lines.length = 0
+  await withServer(open, async (port) => {
+    const answers: number[] = []
+    initClientLogger({ appId: 'web', releaseId: 'r1', logFunction: async (payload) => answers.push((await post(port, JSON.stringify(payload))).status) })
+    getClientLogger().error(new TypeError())
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    assert('logger.error(new TypeError()) is answered 204', answers.join() === '204', answers.join())
+  })
+  assert('and is on a line as TypeError', lines.length === 1 && lines[0].message === 'TypeError' && lines[0].severity === 'ERROR', JSON.stringify(lines).slice(0, 300))
+
+  console.log('\nTest: the backend’s own error with no text')
+  const { createLogWriter } = await import('../src/functions/logger.js')
+  lines.length = 0
+  createLogWriter({}).error(new TypeError())
+  createLogWriter({}).error('  ')
+  createLogWriter({}).error(Object.assign(new Error(), { name: '' }), { errorType: 'CheckoutError' })
+  createLogWriter({}).error(Object.assign(new Error(), { name: '' }))
+  assert('is named on its line', lines.map((line) => line.message).join() === 'TypeError,Error,CheckoutError,(no message)', lines.map((line) => line.message).join())
+
   console.log('\nTest: a reserved name is left out, and no warning is written for it')
   assert('no [fsl] notice about entries', notices.filter((notice) => /ignored|left out/i.test(notice)).length === 0, notices.join(''))
 
   fs.rmSync(LOG_DIR, { recursive: true, force: true })
   reportResults()
+  process.exit(0)
 }
 
 main().catch((err) => {
