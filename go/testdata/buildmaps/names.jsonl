@@ -1,0 +1,43 @@
+{"shown": "Checkout.applyDiscount(_:)", "bare": "applyDiscount"}
+{"shown": "static Checkout.make()", "bare": "make"}
+{"shown": "Checkout.init()", "bare": "init"}
+{"shown": "Checkout.__allocating_init()", "bare": "init"}
+{"shown": "Checkout.__deallocating_deinit", "bare": "deinit"}
+{"shown": "Checkout.subscript.getter", "bare": "subscript"}
+{"shown": "Checkout.total.didset", "bare": "total"}
+{"shown": "CheckoutView.$n.getter", "bare": "n"}
+{"shown": "Checkout.generic<A>(_:)", "bare": "generic"}
+{"shown": "Array<A>.sumUp()", "bare": "sumUp"}
+{"shown": "closure #1 in CheckoutView.body.getter", "bare": "body"}
+{"shown": "closure #1 in closure #2 in closure #1 in CheckoutView.body.getter", "bare": "body"}
+{"shown": "implicit closure #1 in static Checkout.make()", "bare": "make"}
+{"shown": "implicit closure #1 in default argument 1 of precondition(_:_:file:line:)", "bare": "precondition"}
+{"shown": "partial apply for closure #2 in CheckoutView.body.getter", "bare": "body"}
+{"shown": "specialized closure #1 in ForEach.init(_:id:content:)", "bare": "init"}
+{"shown": "(1) await resume partial function for closure #1 in Checkout.load()", "bare": "load"}
+{"shown": "(2) suspend resume partial function for Checkout.load()", "bare": "load"}
+{"shown": "$defer #1 <A><A1>() in Checkout.generic<A>(_:)", "bare": "generic"}
+{"shown": "helper #1 <A>(_:) in Checkout.local()", "bare": "helper"}
+{"shown": "go() in Inner #1 in outer()", "bare": "go"}
+{"shown": "closure #1 in go() in Inner #1 in outer()", "bare": "go"}
+{"shown": "p.getter in Inner #1 in outer()", "bare": "p"}
+{"shown": "variable initialization expression of Checkout.total", "bare": "total"}
+{"shown": "closure #1 in variable initialization expression of static Hidden.table", "bare": "table"}
+{"shown": "one-time initialization function for table", "bare": "table"}
+{"shown": "closure #1 (Int) -> () in Checkout.load()", "bare": "load"}
+{"shown": "@objc CheckoutViewController.tapped(_:)", "bare": "tapped"}
+{"shown": "protocol witness for View.body.getter in conformance CheckoutView", "bare": "body"}
+{"shown": "-[CheckoutViewController tapped:]", "bare": "tapped"}
+{"shown": "__29-[CheckoutViewController viewDidLoad]_block_invoke", "bare": "viewDidLoad"}
+{"shown": "__startCheckout_block_invoke_2", "bare": "startCheckout"}
+{"shown": "startCheckout", "bare": "startCheckout"}
+{"shown": "__swift_closure_destructor.13", "bare": "__swift_closure_destructor"}
+{"shown": "Zahlung.prüfen()", "bare": "prüfen"}
+{"shown": "static App.$main()", "bare": "main"}
+{"shown": "static Checkout.== infix(_:_:)", "bare": ""}
+{"shown": "static Checkout.< infix(_:_:)", "bare": ""}
+{"shown": "thunk for @escaping @callee_guaranteed () -> ()", "bare": ""}
+{"shown": "outlined destroy of String", "bare": ""}
+{"shown": "$s5MyApp8CheckoutCMa", "bare": ""}
+{"shown": "_$s5MyApp8CheckoutCMa", "bare": ""}
+{"shown": "", "bare": ""}
