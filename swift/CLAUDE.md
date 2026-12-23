@@ -195,6 +195,19 @@ last 5 are kept, and the report finds its own by the process id.
 An app's own log lines are not in the record. They are free text and can hold a name or an email,
 where a step's name is fixed in the code; an app adds detail with `bc.state`.
 
+**An app that keeps a log of its own can send it with the crash.** `enableCrashReports` takes `attachments`, a
+function that gets the report as it will be sent and returns files by name, as every other call takes them.
+fsl collects no log lines: what is in the file, and whether it may be sent, is the app's choice. The
+report can come a day and several launches later, so the app finds the right file by a label. It starts a file
+at each launch and says its name with `setLabels(["logFile": "monday.txt"])`; the report has the labels
+of the run that crashed, so `report.labels["logFile"]` is that run's file.
+
+The function is asked once for each report, a freeze's too, off the main thread, and never when consent is
+`.notGranted`. The report is saved before the function runs and gets its files after, so a function that fails or
+crashes costs the files and not the report, and is not asked again at the next launch. The files follow the
+limit and the rules of every attachment. It is no function of its own, such as `onCrash`: that is one more
+name to learn, and an app that has no log writes `enableCrashReports()` as before.
+
 Reports are read with one of Apple's two interfaces and never both, or a crash arrives twice:
 `MetricManager` from iOS 27, and `MXMetricManager` before it.
 
@@ -559,7 +572,8 @@ FSL.error(_ message: String, _ error: (any Error)? = nil, labels: Labels = [:],
 FSL.warning(_ message: String, labels:, context:, attachments:)     // info and debug are the same
 FSL.sendFeedback(_ text: String, labels:, attachments:)
 FSL.sendTestLog()
-FSL.enableCrashReports(hangSeverity: LogSeverity = .warning)
+FSL.enableCrashReports(hangSeverity: LogSeverity = .warning,
+                       attachments: (@Sendable (LogPayload) -> [String: Data])? = nil)
 
 FSL.bc.action(_: StaticString)
 FSL.bc.state(_: StaticString)
