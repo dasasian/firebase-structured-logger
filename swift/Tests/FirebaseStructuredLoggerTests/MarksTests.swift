@@ -243,6 +243,105 @@ final class ScreenTests: FSLTestCase {
         XCTAssertNil(again.labels["view"])
     }
 
+    private func cover(_ id: UUID, _ name: String = "Locked", enclosing: [UUID] = []) {
+        client.screenAppeared(id, name, route: nil, ids: [], enclosing: enclosing, coversTheOthers: true)
+    }
+
+    private func appear(_ id: UUID, _ name: String, enclosing: [UUID] = []) {
+        client.screenAppeared(id, name, route: nil, ids: [], enclosing: enclosing)
+    }
+
+    func testAListThatAppearsUnderAScreenThatCoversTheOthersChangesNothingUntilItGoes() async {
+        configure()
+        let locked = UUID()
+        cover(locked)
+        _ = await report()
+        appear(UUID(), "Orders")
+        let under = await report("under")
+        client.screenDisappeared(locked)
+        let after = await report("after")
+        XCTAssertEqual(under.labels["screen"], "Locked")
+        XCTAssertEqual(steps(under), ["Locked"])
+        XCTAssertEqual(after.labels["screen"], "Orders")
+        XCTAssertEqual(steps(after), ["Locked", "Orders"])
+    }
+
+    func testAScreenNamedByCallUnderACoverIsAStepOnceTheCoverGoes() async {
+        configure()
+        FSL.navigatedTo("Home")
+        let locked = UUID()
+        cover(locked)
+        _ = await report()
+        FSL.navigatedTo("Order", route: "/orders/:id", ids: ["7"])
+        let under = await report("under")
+        client.screenDisappeared(locked)
+        let after = await report("after")
+        XCTAssertEqual(under.labels["screen"], "Locked")
+        XCTAssertNil(under.labels["path"])
+        XCTAssertEqual(steps(under), ["Home", "Locked"])
+        XCTAssertEqual(after.labels["path"], "/orders/7")
+        XCTAssertEqual(steps(after), ["Home", "Locked", "Order"])
+    }
+
+    func testAScreenInsideACoverCountsWithItWhicheverAppearsFirst() async {
+        configure()
+        let locked = UUID()
+        appear(UUID(), "PinPad", enclosing: [locked])
+        cover(locked)
+        appear(UUID(), "Orders")
+        let first = await report()
+        appear(UUID(), "Help", enclosing: [locked])
+        let second = await report("second")
+        XCTAssertEqual(first.labels["screen"], "PinPad")
+        XCTAssertEqual(second.labels["screen"], "Help")
+    }
+
+    func testOfTwoCoversTheOneShownLastWins() async {
+        configure()
+        let locked = UUID(), update = UUID(), pinPad = UUID()
+        appear(UUID(), "Orders")
+        cover(locked)
+        cover(update, "Update")
+        appear(pinPad, "PinPad", enclosing: [locked])
+        let both = await report()
+        client.screenDisappeared(update)
+        let one = await report("one")
+        client.screenDisappeared(pinPad)
+        client.screenDisappeared(locked)
+        let none = await report("none")
+        XCTAssertEqual(both.labels["screen"], "Update")
+        XCTAssertEqual(one.labels["screen"], "PinPad")
+        XCTAssertEqual(none.labels["screen"], "Orders")
+    }
+
+    func testACoverInAHiddenWindowCoversNothing() async {
+        configure()
+        let window = Window(), locked = UUID()
+        appear(UUID(), "Orders")
+        cover(locked)
+        client.markIsInWindow(locked, ObjectIdentifier(window), isHidden: false)
+        _ = await report()
+        client.windowChanged(ObjectIdentifier(window), isHidden: true)
+        let hidden = await report("hidden")
+        client.windowChanged(ObjectIdentifier(window), isHidden: false)
+        let shown = await report("shown")
+        XCTAssertEqual(hidden.labels["screen"], "Orders")
+        XCTAssertEqual(shown.labels["screen"], "Locked")
+        XCTAssertEqual(steps(shown), ["Locked", "Orders", "Locked"])
+    }
+
+    func testAMarkThatStopsCoveringLetsTheScreenShownLastBeInFront() async {
+        configure()
+        let locked = UUID()
+        cover(locked)
+        appear(UUID(), "Orders")
+        _ = await report()
+        client.screenChanged(locked, "Locked", route: nil, ids: [], coversTheOthers: false)
+        let after = await report("after")
+        XCTAssertEqual(after.labels["screen"], "Orders")
+        XCTAssertEqual(steps(after), ["Locked", "Orders"])
+    }
+
     func testViewsAreJoinedOutsideInThenInTheOrderTheyAppeared() async {
         configure()
         let card = UUID(), payment = UUID(), coupon = UUID()

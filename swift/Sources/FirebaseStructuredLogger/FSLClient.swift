@@ -225,19 +225,24 @@ package final class FSLClient: Sendable {
         changing { state in
             settleScreen(in: &state)
             let named = NamedScreen(screen, route: route, ids: ids)
-            state.places.nameByCallAsAlreadyStepped(named)
-            addStep(to: named, at: now(), in: &state)
+            if state.places.nameByCallAsAlreadyStepped(named) { addStep(to: named, at: now(), in: &state) }
         }
     }
 
-    package func screenAppeared(_ id: UUID, _ screen: String, route: String?, ids: [String], enclosing: [UUID], isOnlyPeeking: Bool = false) {
+    package func screenAppeared(
+        _ id: UUID, _ screen: String, route: String?, ids: [String], enclosing: [UUID], isOnlyPeeking: Bool = false,
+        coversTheOthers: Bool = false
+    ) {
         changePlaces {
-            $0.showScreen(id, NamedScreen(screen, route: route, ids: ids), enclosing: enclosing, isOnlyPeeking: isOnlyPeeking, at: $1)
+            $0.showScreen(
+                id, NamedScreen(screen, route: route, ids: ids), enclosing: enclosing, isOnlyPeeking: isOnlyPeeking,
+                coversTheOthers: coversTheOthers, at: $1
+            )
         }
     }
 
-    package func screenChanged(_ id: UUID, _ screen: String, route: String?, ids: [String]) {
-        changePlaces { $0.changeScreen(id, to: NamedScreen(screen, route: route, ids: ids), at: $1) }
+    package func screenChanged(_ id: UUID, _ screen: String, route: String?, ids: [String], coversTheOthers: Bool = false) {
+        changePlaces { $0.changeScreen(id, to: NamedScreen(screen, route: route, ids: ids), coversTheOthers: coversTheOthers, at: $1) }
     }
 
     package func screenDisappeared(_ id: UUID) {

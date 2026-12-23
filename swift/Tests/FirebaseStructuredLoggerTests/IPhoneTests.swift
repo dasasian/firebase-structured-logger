@@ -56,6 +56,49 @@ final class IPhoneTests: FSLTestCase {
         }
     }
 
+    @Observable final class LockedApp {
+        var isLocked = true
+        var hasTheListLoaded = false
+        var hasTheListAppeared = false
+    }
+
+    private struct LockScreenOverAList: View {
+        @Bindable var app: LockedApp
+
+        var body: some View {
+            ZStack {
+                VStack {
+                    if app.hasTheListLoaded {
+                        Text("orders").fslScreen("Orders").onAppear { app.hasTheListAppeared = true }
+                    }
+                }
+                if app.isLocked {
+                    Text("locked").fslScreen("Locked", inFront: true)
+                }
+            }
+        }
+    }
+
+    func testAListThatLoadsUnderALockScreenDoesNotNameTheEntry() async {
+        configure()
+        let app = LockedApp()
+        let shown = window(showing: LockScreenOverAList(app: app))
+        shown.makeKeyAndVisible()
+        defer { shown.isHidden = true }
+        await waitUntil { screenAndView() == ["Locked", nil] }
+
+        app.hasTheListLoaded = true
+        await waitUntil { app.hasTheListAppeared }
+        let stepsWhileLocked = await navSteps()
+        XCTAssertEqual(screenAndView(), ["Locked", nil])
+        XCTAssertEqual(stepsWhileLocked, ["Locked"])
+
+        app.isLocked = false
+        await waitUntil { screenAndView() == ["Orders", nil] }
+        let steps = await navSteps()
+        XCTAssertEqual(steps, ["Locked", "Orders"])
+    }
+
     private struct Orders: View {
         @Bindable var shown: Shown
 

@@ -9,8 +9,15 @@ extension View {
     /// marked inside another, or else the one shown last. Mark a sheet's content where it is
     /// presented. A screen in a hidden `UIWindow` does not count until the window is shown again.
     /// `path` is `route` with each `:key` replaced, in order, by the next of `ids`.
-    public func fslScreen(_ name: StaticString, route: StaticString? = nil, ids: [String] = []) -> some View {
-        modifier(ScreenMark(screen: ScreenMark.Screen(name: name.description, route: route?.description, ids: ids)))
+    ///
+    /// `inFront` is for a screen that the app draws over all the others, such as a lock screen. While
+    /// it is on show nothing that appears beneath it, and no `navigatedTo`, changes the screen. A
+    /// screen marked inside it counts with it, also one in a sheet presented from inside the marked
+    /// view. Of two, the one shown last wins.
+    public func fslScreen(_ name: StaticString, route: StaticString? = nil, ids: [String] = [], inFront: Bool = false) -> some View {
+        modifier(ScreenMark(screen: ScreenMark.Screen(
+            name: name.description, route: route?.description, ids: ids, coversTheOthers: inFront
+        )))
     }
 
     /// Adds `name` to the label `view` while this view is on show: a part of a screen, such as a
@@ -93,6 +100,7 @@ private struct ScreenMark: ViewModifier {
         let name: String
         let route: String?
         let ids: [String]
+        let coversTheOthers: Bool
     }
 
     let screen: Screen
@@ -124,11 +132,13 @@ private struct ScreenMark: ViewModifier {
                 mark.isKnownToTheClient = true
                 FSLClient.shared.screenAppeared(
                     mark.id, screen.name, route: screen.route, ids: screen.ids, enclosing: enclosing,
-                    isOnlyPeeking: Self.isAFingerMovingOneScreenOffAnother
+                    isOnlyPeeking: Self.isAFingerMovingOneScreenOffAnother, coversTheOthers: screen.coversTheOthers
                 )
             }
             .onChange(of: screen) { _, changed in
-                FSLClient.shared.screenChanged(mark.id, changed.name, route: changed.route, ids: changed.ids)
+                FSLClient.shared.screenChanged(
+                    mark.id, changed.name, route: changed.route, ids: changed.ids, coversTheOthers: changed.coversTheOthers
+                )
             }
             .onDisappear { FSLClient.shared.screenDisappeared(mark.id) }
     }

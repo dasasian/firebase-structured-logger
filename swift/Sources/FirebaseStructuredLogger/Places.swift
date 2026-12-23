@@ -29,6 +29,7 @@ struct Places {
         let enclosing: [UUID]
         var order: Int
         var isOnlyPeeking = false
+        var coversTheOthers = false
     }
 
     private struct WindowOfAMark {
@@ -44,11 +45,24 @@ struct Places {
     private var screenOfTheLastStep: NamedScreen?
     private var screenChangedAt: Date?
 
+    private var screensOnShow: [UUID: Mark<NamedScreen>] {
+        screens.filter { !$0.value.isOnlyPeeking && !isInAHiddenWindow($0.key) }
+    }
+
+    private var isCovered: Bool {
+        screensOnShow.values.contains { $0.coversTheOthers }
+    }
+
     var screenInFront: NamedScreen? {
-        let onShow = screens.filter { !$0.value.isOnlyPeeking && !isInAHiddenWindow($0.key) }
-        let screensWithAnotherInside = Set(onShow.values.flatMap(\.enclosing))
-        let innermost = onShow.filter { !screensWithAnotherInside.contains($0.key) }.values.map { (screen: $0.value, order: $0.order) }
-        return (innermost + [namedByCall].compactMap { $0 }).max { $0.order < $1.order }?.screen
+        var candidates = screensOnShow
+        var named = namedByCall
+        if let cover = candidates.filter(\.value.coversTheOthers).max(by: { $0.value.order < $1.value.order })?.key {
+            candidates = candidates.filter { $0.key == cover || $0.value.enclosing.contains(cover) }
+            named = nil
+        }
+        let screensWithAnotherInside = Set(candidates.values.flatMap(\.enclosing))
+        let innermost = candidates.filter { !screensWithAnotherInside.contains($0.key) }.values.map { (screen: $0.value, order: $0.order) }
+        return (innermost + [named].compactMap { $0 }).max { $0.order < $1.order }?.screen
     }
 
     var labels: FSL.Labels {
@@ -70,14 +84,19 @@ struct Places {
         return outsideInThenAsShown.isEmpty ? nil : outsideInThenAsShown.map(\.name).joined(separator: " › ")
     }
 
-    mutating func showScreen(_ id: UUID, _ screen: NamedScreen, enclosing: [UUID], isOnlyPeeking: Bool, at time: Date) {
+    mutating func showScreen(
+        _ id: UUID, _ screen: NamedScreen, enclosing: [UUID], isOnlyPeeking: Bool, coversTheOthers: Bool, at time: Date
+    ) {
         appearances += 1
-        screens[id] = Mark(value: screen, enclosing: enclosing, order: appearances, isOnlyPeeking: isOnlyPeeking)
+        screens[id] = Mark(
+            value: screen, enclosing: enclosing, order: appearances, isOnlyPeeking: isOnlyPeeking, coversTheOthers: coversTheOthers
+        )
         screenChangedAt = time
     }
 
-    mutating func changeScreen(_ id: UUID, to screen: NamedScreen, at time: Date) {
+    mutating func changeScreen(_ id: UUID, to screen: NamedScreen, coversTheOthers: Bool, at time: Date) {
         screens[id]?.value = screen
+        screens[id]?.coversTheOthers = coversTheOthers
         screenChangedAt = time
     }
 
@@ -140,10 +159,13 @@ struct Places {
         }
     }
 
-    mutating func nameByCallAsAlreadyStepped(_ screen: NamedScreen) {
+    /// Returns whether the named screen is in front, so that it is a step now. Under a screen that
+    /// covers the others it is one only once that screen has gone.
+    mutating func nameByCallAsAlreadyStepped(_ screen: NamedScreen) -> Bool {
         appearances += 1
         namedByCall = (screen, appearances)
         screenOfTheLastStep = screenInFront
+        return !isCovered
     }
 
     mutating func forgetEveryScreenAndView() {
