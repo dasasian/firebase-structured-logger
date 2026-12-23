@@ -315,6 +315,19 @@ and one `nav` step. The one in front names the entry. `.fslView(_:)` is a label 
 label when it disappears. SwiftUI does not say that a sheet covers a view, so a view under a sheet
 stays in it.
 
+**A mark in a hidden window does not count.** An app can show a message in a `UIWindow` of its own and
+then set `isHidden`, and SwiftUI calls `onDisappear` for nothing there. So each mark holds a view of no
+size, which tells it the window it is in, and fsl listens for UIKit's two notifications, a window
+hidden and a window visible. The screen beneath is then in front, with its `nav` step, as when a sheet
+closes. A window that is shown again counts as shown at that moment: its screen is in front, also of
+one that appeared meanwhile. An app in the background hides no window, so its marks stay.
+
+- The view has no size, so `ImageRenderer` draws nothing for it. With a size it draws a warning sign.
+- The window is not asked when an entry is written: that can be on any thread, and only the main thread
+  may ask.
+- A window that is let go needs no rule of its own: SwiftUI then calls `onDisappear`. A mark also ends
+  when its `@State` storage is released.
+
 **A button's action is named inside the button:** `Button("Pay", fslAction: "tap_pay") { pay() }`.
 fsl adds the `action` step and then runs the app's action, so an error that action throws has the
 step in its trail. Each form of SwiftUI's `Button` has the same form with `fslAction`: a title that
@@ -392,7 +405,10 @@ web page. `deviceModel` (`iPhone18,1`) and `osVersion` are fields of
 
 `FirebaseStructuredLoggerTesting` is a second product, for an app's tests. `captureEntries()`
 gives the entries that were really sent, `settled()` waits for the sends, and `resetSession()` empties
-the trail, the counts and the waiting entries, as on the web. What the shared cases need beyond that
+the trail, the counts and the waiting entries, as on the web. It also forgets every screen and view, so
+that one test's views do not reach the next: a marked view that is still on show is known again only
+when it appears again. Asking each mark on show to name itself once more was left out, because it
+would bring back the views that the reset is there to drop. What the shared cases need beyond that
 (the clock, the connection, the background, a restart) has `package` access. It is not in the main product, so an app does not ship it.
 
 The package's own tests need no phone and no cloud, and the shared cases run among them.

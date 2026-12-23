@@ -162,6 +162,87 @@ final class ScreenTests: FSLTestCase {
         XCTAssertNil(reset.labels["screen"])
     }
 
+    private final class Window {}
+
+    func testAScreenShownAgainWithItsWindowIsInFrontOfOneThatAppearedMeanwhile() async {
+        configure()
+        let window = Window(), message = UUID(), toast = UUID()
+        client.screenAppeared(message, "Message", route: nil, ids: [], enclosing: [])
+        client.viewAppeared(toast, "toast", enclosing: [])
+        client.markIsInWindow(message, ObjectIdentifier(window), isHidden: false)
+        client.markIsInWindow(toast, ObjectIdentifier(window), isHidden: false)
+        _ = await report()
+        client.windowChanged(ObjectIdentifier(window), isHidden: true)
+        client.screenAppeared(UUID(), "Cart", route: nil, ids: [], enclosing: [])
+        client.viewAppeared(UUID(), "total", enclosing: [])
+        let hidden = await report("hidden")
+        client.windowChanged(ObjectIdentifier(window), isHidden: false)
+        let shown = await report("shown")
+        XCTAssertEqual(hidden.labels["screen"], "Cart")
+        XCTAssertEqual(hidden.labels["view"], "total")
+        XCTAssertEqual(shown.labels["screen"], "Message")
+        XCTAssertEqual(shown.labels["view"], "total › toast")
+        XCTAssertEqual(steps(shown), ["Message", "Cart", "Message"])
+    }
+
+    func testAWindowHiddenAndShownInOneUpdateLeavesNoStep() async {
+        configure()
+        let window = Window(), home = UUID(), message = UUID()
+        client.screenAppeared(home, "Home", route: nil, ids: [], enclosing: [])
+        client.screenAppeared(message, "Message", route: nil, ids: [], enclosing: [])
+        client.markIsInWindow(message, ObjectIdentifier(window), isHidden: false)
+        _ = await report()
+        let client = client
+        let key = ObjectIdentifier(window)
+        await MainActor.run {
+            client.windowChanged(key, isHidden: true)
+            client.windowChanged(key, isHidden: false)
+        }
+        let entry = await report("after")
+        XCTAssertEqual(steps(entry), ["Message"])
+    }
+
+    func testAMarkThatMovesOutOfAHiddenWindowCountsAgain() async {
+        configure()
+        let hidden = Window(), visible = Window(), card = UUID()
+        client.viewAppeared(card, "card", enclosing: [])
+        client.markIsInWindow(card, ObjectIdentifier(hidden), isHidden: true)
+        let before = await report()
+        client.markIsInWindow(card, ObjectIdentifier(visible), isHidden: false)
+        let after = await report("after")
+        XCTAssertNil(before.labels["view"])
+        XCTAssertEqual(after.labels["view"], "card")
+    }
+
+    func testAMarkWhoseStorageIsReleasedEnds() async {
+        configure()
+        let home = UUID(), help = UUID(), card = UUID()
+        client.screenAppeared(home, "Home", route: nil, ids: [], enclosing: [])
+        client.screenAppeared(help, "Help", route: nil, ids: [], enclosing: [])
+        client.viewAppeared(card, "card", enclosing: [])
+        _ = await report()
+        client.markStorageReleased(help)
+        client.markStorageReleased(card)
+        let entry = await report("after")
+        XCTAssertEqual(entry.labels["screen"], "Home")
+        XCTAssertNil(entry.labels["view"])
+        XCTAssertEqual(steps(entry), ["Help", "Home"])
+    }
+
+    func testForgettingTheSessionForgetsMarkedScreensAndViewsButNotWhichWindowIsHidden() async {
+        configure()
+        let window = Window(), card = UUID()
+        client.screenAppeared(UUID(), "Home", route: nil, ids: [], enclosing: [])
+        client.viewAppeared(card, "card", enclosing: [])
+        client.markIsInWindow(card, ObjectIdentifier(window), isHidden: true)
+        client.resetSession()
+        let reset = await report()
+        client.viewAppeared(card, "card", enclosing: [])
+        let again = await report("again")
+        XCTAssertNil(reset.labels["screen"])
+        XCTAssertNil(again.labels["view"])
+    }
+
     func testViewsAreJoinedOutsideInThenInTheOrderTheyAppeared() async {
         configure()
         let card = UUID(), payment = UUID(), coupon = UUID()

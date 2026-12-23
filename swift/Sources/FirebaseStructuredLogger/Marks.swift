@@ -1,17 +1,21 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 extension View {
     /// Names what this view shows as a screen while it is on show: the labels `screen`, `route` and
     /// `path`, and one `nav` step when it comes in front. The screen in front names the entries: one
     /// marked inside another, or else the one shown last. Mark a sheet's content where it is
-    /// presented.
+    /// presented. A screen in a hidden `UIWindow` does not count until the window is shown again.
     /// `path` is `route` with each `:key` replaced, in order, by the next of `ids`.
     public func fslScreen(_ name: StaticString, route: StaticString? = nil, ids: [String] = []) -> some View {
         modifier(ScreenMark(screen: ScreenMark.Screen(name: name.description, route: route?.description, ids: ids)))
     }
 
     /// Adds `name` to the label `view` while this view is on show: a part of a screen, such as a
-    /// card or a panel. It adds no step. A view under a sheet is still on show.
+    /// card or a panel. It adds no step. A view under a sheet is still on show; one in a hidden
+    /// `UIWindow` is not.
     public func fslView(_ name: StaticString) -> some View {
         modifier(ViewMark(name: name.description))
     }
@@ -20,6 +24,68 @@ extension View {
 private extension EnvironmentValues {
     @Entry var fslEnclosingScreens: [UUID] = []
     @Entry var fslEnclosingViews: [UUID] = []
+}
+
+private final class MarkStorage {
+    let id = UUID()
+    var isKnownToTheClient = false
+
+    deinit {
+        if isKnownToTheClient { FSLClient.shared.markStorageReleased(id) }
+    }
+}
+
+#if canImport(UIKit)
+private final class WindowReportingView: UIView {
+    private static let followsTheHidingOfEveryWindow: Void = {
+        for (name, isHidden) in [(UIWindow.didBecomeHiddenNotification, true), (UIWindow.didBecomeVisibleNotification, false)] {
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { notification in
+                guard let window = notification.object as? UIWindow else { return }
+                FSLClient.shared.windowChanged(ObjectIdentifier(window), isHidden: isHidden)
+            }
+        }
+    }()
+
+    private let mark: MarkStorage
+
+    init(_ mark: MarkStorage) {
+        self.mark = mark
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("A mark is made in code")
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard let window else { return }
+        Self.followsTheHidingOfEveryWindow
+        mark.isKnownToTheClient = true
+        FSLClient.shared.markIsInWindow(mark.id, ObjectIdentifier(window), isHidden: window.isHidden)
+    }
+}
+
+private struct WindowReport: UIViewRepresentable {
+    let mark: MarkStorage
+
+    func makeUIView(context: Context) -> WindowReportingView {
+        WindowReportingView(mark)
+    }
+
+    func updateUIView(_ view: WindowReportingView, context: Context) {}
+}
+#endif
+
+private extension View {
+    func reportingTheWindow(of mark: MarkStorage) -> some View {
+        #if canImport(UIKit)
+        background(WindowReport(mark: mark).frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true))
+        #else
+        self
+        #endif
+    }
 }
 
 private struct ScreenMark: ViewModifier {
@@ -31,7 +97,7 @@ private struct ScreenMark: ViewModifier {
 
     let screen: Screen
     @Environment(\.fslEnclosingScreens) private var enclosing
-    @State private var id = UUID()
+    @State private var mark = MarkStorage()
 
     private static var isAFingerMovingOneScreenOffAnother: Bool {
         #if canImport(UIKit)
@@ -52,30 +118,36 @@ private struct ScreenMark: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.fslEnclosingScreens, enclosing + [id])
+            .environment(\.fslEnclosingScreens, enclosing + [mark.id])
+            .reportingTheWindow(of: mark)
             .onAppear {
+                mark.isKnownToTheClient = true
                 FSLClient.shared.screenAppeared(
-                    id, screen.name, route: screen.route, ids: screen.ids, enclosing: enclosing,
+                    mark.id, screen.name, route: screen.route, ids: screen.ids, enclosing: enclosing,
                     isOnlyPeeking: Self.isAFingerMovingOneScreenOffAnother
                 )
             }
             .onChange(of: screen) { _, changed in
-                FSLClient.shared.screenChanged(id, changed.name, route: changed.route, ids: changed.ids)
+                FSLClient.shared.screenChanged(mark.id, changed.name, route: changed.route, ids: changed.ids)
             }
-            .onDisappear { FSLClient.shared.screenDisappeared(id) }
+            .onDisappear { FSLClient.shared.screenDisappeared(mark.id) }
     }
 }
 
 private struct ViewMark: ViewModifier {
     let name: String
     @Environment(\.fslEnclosingViews) private var enclosing
-    @State private var id = UUID()
+    @State private var mark = MarkStorage()
 
     func body(content: Content) -> some View {
         content
-            .environment(\.fslEnclosingViews, enclosing + [id])
-            .onAppear { FSLClient.shared.viewAppeared(id, name, enclosing: enclosing) }
-            .onDisappear { FSLClient.shared.viewDisappeared(id) }
+            .environment(\.fslEnclosingViews, enclosing + [mark.id])
+            .reportingTheWindow(of: mark)
+            .onAppear {
+                mark.isKnownToTheClient = true
+                FSLClient.shared.viewAppeared(mark.id, name, enclosing: enclosing)
+            }
+            .onDisappear { FSLClient.shared.viewDisappeared(mark.id) }
     }
 }
 

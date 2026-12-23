@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 @testable import FirebaseStructuredLogger
+import FirebaseStructuredLoggerTesting
 import SwiftUI
 import UIKit
 import XCTest
@@ -10,6 +11,49 @@ final class IPhoneTests: FSLTestCase {
     @Observable final class Shown {
         var sheet = false
         var item = 1
+        var isMessageAdded = false
+        var hasTheMessageAppeared = false
+    }
+
+    private struct Message: View {
+        var body: some View {
+            Text("saved").fslView("toast").fslScreen("Message")
+        }
+    }
+
+    private struct MessageAddedLater: View {
+        @Bindable var shown: Shown
+
+        var body: some View {
+            VStack {
+                if shown.isMessageAdded {
+                    Message().onAppear { shown.hasTheMessageAppeared = true }
+                }
+            }
+        }
+    }
+
+    private func window(showing content: some View) -> UIWindow {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        window.rootViewController = UIHostingController(rootView: content)
+        return window
+    }
+
+    private func screenAndView() -> [String?] {
+        let labels = FSL.currentPlaceLabels()
+        return [labels["screen"] ?? nil, labels["view"] ?? nil]
+    }
+
+    private func navSteps() async -> [String] {
+        await aTurnOfTheMainThread()
+        FSL.warning("steps")
+        return await sent().last!.breadcrumbs?.filter { $0.type == .nav }.map(\.name) ?? []
+    }
+
+    private func aTurnOfTheMainThread() async {
+        await withCheckedContinuation { continuation in
+            RunLoop.main.perform { continuation.resume() }
+        }
     }
 
     private struct Orders: View {
@@ -76,6 +120,70 @@ final class IPhoneTests: FSLTestCase {
         await waitUntil { (FSL.currentPlaceLabels()["view"] ?? nil)?.contains("badge") == true }
         XCTAssertEqual(FSL.currentPlaceLabels()["screen"], "Home")
         XCTAssertEqual(FSL.currentPlaceLabels()["view"], "card › badge")
+    }
+
+    func testAHiddenWindowsMarksDoNotCountUntilItIsShownAgain() async {
+        configure()
+        let beneath = window(showing: Text("orders").fslView("list").fslScreen("Orders"))
+        beneath.isHidden = false
+        defer { beneath.isHidden = true }
+        await waitUntil { screenAndView() == ["Orders", "list"] }
+        var message: UIWindow? = window(showing: Message())
+        weak let released = message
+
+        message?.isHidden = false
+        await waitUntil { screenAndView() == ["Message", "list › toast"] }
+        _ = await navSteps()
+        message?.isHidden = true
+        await waitUntil { screenAndView() == ["Orders", "list"] }
+        _ = await navSteps()
+        message?.isHidden = false
+        await waitUntil { screenAndView() == ["Message", "list › toast"] }
+        _ = await navSteps()
+        message?.isHidden = true
+        message = nil
+        await waitUntil { released == nil && screenAndView() == ["Orders", "list"] }
+
+        let steps = await navSteps()
+        XCTAssertEqual(steps, ["Orders", "Message", "Orders", "Message", "Orders"])
+    }
+
+    func testAMarkThatAppearsInAHiddenWindowCountsOnceItIsShown() async {
+        configure()
+        let shown = Shown()
+        let message = window(showing: MessageAddedLater(shown: shown))
+        message.isHidden = false
+        message.isHidden = true
+        defer { message.isHidden = true }
+
+        shown.isMessageAdded = true
+        await waitUntil { shown.hasTheMessageAppeared }
+        await aTurnOfTheMainThread()
+        XCTAssertEqual(screenAndView(), [nil, nil])
+        let stepsWhileHidden = await navSteps()
+        XCTAssertEqual(stepsWhileHidden, [])
+        message.isHidden = false
+        await waitUntil { screenAndView() == ["Message", "toast"] }
+    }
+
+    func testAMarkDrawsNothing() throws {
+        func drawn(_ view: some View) throws -> Data {
+            try XCTUnwrap(ImageRenderer(content: view).uiImage?.pngData())
+        }
+        let plain = Color.green.frame(width: 20, height: 20)
+        XCTAssertEqual(try drawn(plain.fslView("card").fslScreen("Home")), try drawn(plain))
+    }
+
+    func testResetSessionForgetsTheMarksStillOnShow() async {
+        configure()
+        let message = window(showing: Message())
+        message.isHidden = false
+        defer { message.isHidden = true }
+        await waitUntil { screenAndView() == ["Message", "toast"] }
+
+        resetSession()
+
+        XCTAssertEqual(screenAndView(), [nil, nil])
     }
 
     func testTheSystemsOwnNotificationsBecomeSteps() async {

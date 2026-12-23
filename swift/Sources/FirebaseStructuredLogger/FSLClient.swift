@@ -239,6 +239,18 @@ package final class FSLClient: Sendable {
         changePlaces { places, _ in places.hideView(id) }
     }
 
+    func markIsInWindow(_ id: UUID, _ window: ObjectIdentifier, isHidden: Bool) {
+        changePlaces { $0.placeMark(id, in: window, isHidden: isHidden, at: $1) }
+    }
+
+    func windowChanged(_ window: ObjectIdentifier, isHidden: Bool) {
+        changePlaces { $0.changeWindow(window, isHidden: isHidden, at: $1) }
+    }
+
+    func markStorageReleased(_ id: UUID) {
+        changePlaces { $0.endMark(id, at: $1) }
+    }
+
     func currentPlaceLabels() -> FSL.Labels {
         state.withLockUnchecked { $0.places.labels }
     }
@@ -455,7 +467,7 @@ package final class FSLClient: Sendable {
     package func resetSession() {
         changing { state in
             state.trail.clear()
-            state.places.forgetTheNamedScreen()
+            state.places.forgetEveryScreenAndView()
             state.limiter = state.limiter.map { RateLimiter(config: $0.config, now: now()) }
             state.waiting.clear()
             state.isOnline = nil
