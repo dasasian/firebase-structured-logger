@@ -43,8 +43,11 @@ final class ScreenTests: FSLTestCase {
         client.screenAppeared(main, "Main", route: nil, ids: [], enclosing: [])
         client.screenAppeared(home, "Home", route: nil, ids: [], enclosing: [main])
         _ = await report()
-        client.screenDisappeared(home)
-        client.screenAppeared(UUID(), "Cart", route: nil, ids: [], enclosing: [main])
+        let client = client
+        await MainActor.run {
+            client.screenDisappeared(home)
+            client.screenAppeared(UUID(), "Cart", route: nil, ids: [], enclosing: [main])
+        }
         let entry = await report("after")
         XCTAssertEqual(steps(entry), ["Home", "Cart"])
     }
