@@ -10,7 +10,7 @@ root `CLAUDE.md`, "One product in several languages". This file holds what is di
 | `InitLogger`, `LogError`, `LogWarn`, `LogInfo`, `LogDebug` | the client log receiver |
 | `WithLogging`, `WithRequestTrace` | readable browser stacks, from source maps |
 | the severity floor, the size limit, the trace, Error Reporting | attachments and the saved copy of a shortened line |
-| the local log file | traces with limits (`trace`, `startTrace`) |
+| the local log file, traces with limits | |
 
 There is no release tag until both halves are there, because one version number says that every
 language does the same. Until then an app names a commit.
@@ -158,6 +158,32 @@ call replaces the settings. The project is looked up in `GCLOUD_PROJECT`, then
 `GOOGLE_CLOUD_PROJECT`, then, only on Cloud Run and for a second at most, on the metadata server,
 without holding up the start.
 
+## Slow work
+
+As on Node, a trace says which step of a slow request was slow, and a run within its limits writes
+nothing. The rules are in the root `CLAUDE.md`, "Traces report misbehaviour, nothing else".
+
+```go
+err := fsl.WithTrace(ctx, "place_order", func(trace *fsl.Trace) error {
+    return trace.Step("charge_card", func() error { return charge(ctx) })
+})
+```
+
+With a limit of 1 second on `charge_card`, a charge of 3 seconds is one `WARNING`, Node's line with
+Node's message, labels and `timing`, and the labels of the request in `ctx`.
+
+It is judged when a step ends and when the trace ends, by no timer, and one run writes one line at
+most. The error or the panic of a step goes on unchanged, and its time is judged all the same.
+`WithTrace` ends the trace however its function ends. A run started with `StartTrace` is ended by the
+app, with `defer trace.End()`. A step after the end runs and is not timed.
+
+Steps can run in goroutines beside each other, so a `Trace` is safe for that.
+
+`WithTrace` and not `Trace`, Node's name: in Go a type and a function cannot share one, and the type is
+what an app passes on. The limits are `Traces` in `Config`, because a Go server has one call that sets
+it up. They are durations and not numbers of milliseconds; the line has milliseconds, as on Node. A
+limit of zero is no limit.
+
 ## Receiving what the apps send
 
 `NewHTTPLogHandler` is Node's `createHttpLogHandler`: an `http.Handler` that takes one entry as JSON,
@@ -236,9 +262,11 @@ type Config struct {
     Bucket      string
     Attachments AttachmentConfig
     SourceMaps  SourceMapConfig
+    Traces      map[string]TraceLimits
 }
 type AttachmentConfig struct { Bucket, Prefix string; AnswerBeforeSaved bool }
 type SourceMapConfig struct { Bucket, Prefix string }
+type TraceLimits struct { WarnAfter time.Duration; Steps map[string]time.Duration }
 type Severity string   // SeverityError, SeverityWarning, SeverityInfo, SeverityDebug
 type Labels map[string]string
 type Context map[string]any
@@ -256,6 +284,10 @@ func LogWarn(ctx context.Context, message string, extras ...Extra)
 func LogInfo(ctx context.Context, message string, extras ...Extra)
 func LogDebug(ctx context.Context, message string, extras ...Extra)
 func WithLogging(ctx context.Context, call Call, handler func(context.Context) error) error
+func WithTrace(ctx context.Context, name string, work func(*Trace) error) error
+func StartTrace(ctx context.Context, name string) *Trace
+func (*Trace) Step(name string, work func() error) error
+func (*Trace) End()
 func WithRequestTrace(next http.Handler) http.Handler
 func WithTraceHeaders(ctx context.Context, headers http.Header) context.Context
 
