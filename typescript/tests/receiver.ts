@@ -147,9 +147,9 @@ async function main(): Promise<void> {
   console.log('\nTest: a body somebody else has read, and not put on req.body')
   lines.length = 0
   const consumed = await withServer(behind(asFirebaseOnRequest(() => undefined)), (port) => post(port, json))
-  assert('400 at once, saying so', consumed.status === 400 && consumed.body.includes('read before this handler'), `${consumed.status} ${consumed.body}`)
+  assert('500 at once, saying so, so that the entry waits', consumed.status === 500 && consumed.body.includes('read before this handler'), `${consumed.status} ${consumed.body}`)
   const consumedEmpty = await withServer(behind(asFirebaseOnRequest(() => undefined)), (port) => post(port, ''))
-  assert('an empty body too', consumedEmpty.status === 400, `${consumedEmpty.status} ${consumedEmpty.body}`)
+  assert('an empty body too', consumedEmpty.status === 500, `${consumedEmpty.status} ${consumedEmpty.body}`)
   assert('nothing written', lines.length === 0)
 
   console.log('\nTest: authorize is asked before the body is read')
@@ -179,7 +179,7 @@ async function main(): Promise<void> {
   })
   await writes('an authorize that reads the stream and leaves it on req.body', consumes(true), json)
   const eaten = await withServer(consumes(false), (port) => post(port, json))
-  assert('one that reads the stream and keeps it: 400, no hang', eaten.status === 400 && eaten.body.includes('read before this handler'), `${eaten.status} ${eaten.body}`)
+  assert('one that reads the stream and keeps it: 500, no hang', eaten.status === 500 && eaten.body.includes('read before this handler'), `${eaten.status} ${eaten.body}`)
 
   await writes('an authorize that paused the stream', createHttpLogHandler({ authorize: (req) => { (req as http.IncomingMessage).pause(); return true } }), json)
 
@@ -214,6 +214,16 @@ async function main(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 100))
     assert('a Content-Length longer than the body, then gone: nothing written', settled.join() === 'done' && lines.length === 0, `${settled} ${lines.length}`)
   })
+  let statusOfABrokenBody = 0
+  await withServer(
+    (req, res) => void open(req, res).then(() => (statusOfABrokenBody = res.statusCode)),
+    async (port) => {
+      await sendRaw(port, head(json.length) + json.slice(0, 20), { dropAfter: 50 })
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    },
+  )
+  assert('a body that breaks off is 408, which is no refusal', statusOfABrokenBody === 408, String(statusOfABrokenBody))
+
   const short = await withServer(open, (port) => sendRaw(port, head(20) + json))
   assert('a Content-Length shorter than the body: 400, the text is cut', short.startsWith('HTTP/1.1 400'), short.split('\r\n')[0])
 

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -153,6 +154,18 @@ func TestAConnectionThatDropsAndAWrongLength(t *testing.T) {
 	}
 }
 
+func TestABodyThatBreaksOffIsNoRefusal(t *testing.T) {
+	setUp(t, Config{})
+	broken := io.MultiReader(strings.NewReader(anEntry[:20]), iotest.ErrReader(io.ErrUnexpectedEOF))
+	answer := httptest.NewRecorder()
+	written := capture(t, func() {
+		openHandler().ServeHTTP(answer, httptest.NewRequest(http.MethodPost, "/fsl-client-logs", broken))
+	})
+	if answer.Code != 408 || len(written.raw) != 0 {
+		t.Errorf("status %d, %d lines", answer.Code, len(written.raw))
+	}
+}
+
 func TestASlowBody(t *testing.T) {
 	setUp(t, Config{})
 	slowly := func() io.Reader {
@@ -202,7 +215,7 @@ func TestABodyThatAMiddlewareHasRead(t *testing.T) {
 	written := capture(t, func() {
 		kept := reads(false)
 		status, answer := post(t, kept.Client(), kept.URL, strings.NewReader(anEntry))
-		if status != 400 || !strings.Contains(answer, "read before this handler") {
+		if status != 500 || !strings.Contains(answer, "read before this handler") {
 			t.Errorf("read and kept: %d %s", status, answer)
 		}
 		back := reads(true)

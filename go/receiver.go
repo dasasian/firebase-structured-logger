@@ -55,7 +55,8 @@ func Unauthenticated(*http.Request) bool { return true }
 // [AttachmentConfig].AnswerBeforeSaved. A save that fails is a warning and the answer is
 // still 204. An entry is refused (400) only when its message is missing or no string, its
 // severity is missing or unknown, or the body is no JSON object; a body over the limit is
-// 413. The entry's line has its own labels and none of a [WithLogging] around the handler.
+// 413. A body that did not arrive whole is 408, and one that was read before the handler 500,
+// because a client drops an entry that is answered 400. The entry's line has its own labels and none of a [WithLogging] around the handler.
 // Limit slow senders with the ReadTimeout of the [http.Server].
 func NewHTTPLogHandler(authorize func(*http.Request) bool, config HTTPLogConfig) http.Handler {
 	if config.AllowOrigin == "" {
@@ -158,10 +159,10 @@ func (h *logHandler) receive(w http.ResponseWriter, r *http.Request) {
 		h.refuseTooLarge(w, r)
 		return
 	case err != nil:
-		sendError(w, http.StatusBadRequest, "The request body did not arrive whole")
+		sendError(w, http.StatusRequestTimeout, "The request body did not arrive whole")
 		return
 	case len(body) == 0 && r.ContentLength > 0:
-		sendError(w, http.StatusBadRequest, "No request body: it was read before this handler. Mount the handler before whatever reads it")
+		sendError(w, http.StatusInternalServerError, "No request body: it was read before this handler. Mount the handler before whatever reads it")
 		return
 	}
 	sent, err := parseJSON(body)

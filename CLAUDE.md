@@ -302,6 +302,9 @@ deploy or a corrected address can cure them, and the entry goes on waiting. A re
 the server answered, and the entry is gone. `EntryRefused` is known by its name and not by `instanceof`,
 because a bundle can hold two copies of the package.
 
+So a receiver answers 400 only when the entry itself is at fault. A body that did not arrive whole is 408, and
+one that something mounted before the handler has read is 500: a second try or a deploy cures those.
+
 **One that is too large goes once more without its files.** The files are what makes an entry large, and a
 person's words must not be lost with them. The answer is 413, or `EntryRefused` with `tooLarge`. The files are
 then named in `attachmentsFailed`, and only a second refusal drops the entry. A callable's 413 is

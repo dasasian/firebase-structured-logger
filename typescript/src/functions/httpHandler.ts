@@ -105,7 +105,7 @@ function answerPreflight(req: HttpLogRequest, res: HttpLogResponse): void {
   return send(res, 204)
 }
 
-type BodyRead = { entry: unknown } | { status: 400 | 413; error: string }
+type BodyRead = { entry: unknown } | { status: 400 | 408 | 413 | 500; error: string }
 
 const TOO_LARGE: BodyRead = { status: 413, error: 'The request body is over 10 MB' }
 
@@ -139,7 +139,7 @@ function readUpToTheLimit(request: Readable): Promise<BodyRead> {
     finished(request, { writable: false }, (failure) => {
       resolve(
         failure
-          ? { status: 400, error: 'The request body did not arrive whole' }
+          ? { status: 408, error: 'The request body did not arrive whole' }
           : parseJson(Buffer.concat(chunks).toString('utf-8')),
       )
     })
@@ -172,7 +172,7 @@ async function readBody(req: HttpLogRequest): Promise<BodyRead> {
   if (req.body instanceof Uint8Array) return parseJson(Buffer.from(req.body).toString('utf-8'))
   if (req.body !== undefined) return { entry: req.body }
   return {
-    status: 400,
+    status: 500,
     error:
       'No request body: it was read before this handler and not put on req.body. ' +
       'Mount the handler before whatever reads it, or leave the parsed body there, as express.json() does',
@@ -192,7 +192,8 @@ async function handleUnderRequestTrace(
 
 /**
  * Build a request handler that receives `LogPayload` over HTTP. It answers 204, or 400 for a
- * request that holds no entry, 401, 405 or 413.
+ * request that holds no entry, 401, 405 or 413. A body that did not arrive whole is 408, and one
+ * that was read before the handler 500, because a client drops an entry that is answered 400.
  *
  *     import { createServer } from 'http'
  *     import { createHttpLogHandler } from '@dasasian/firebase-structured-logger/functions'

@@ -161,7 +161,7 @@ async function testAnUnparsedBodySaysSo() {
 
   const { res, out } = respond()
   await handler({ method: 'POST', headers: {}, body: undefined }, res)
-  assert('400', out.status === 400, `got ${out.status}`)
+  assert('500: the mounting is at fault and not the entry', out.status === 500, `got ${out.status}`)
   assert('and mentions the body parser', String(out.body).includes('express.json()'), out.body)
 }
 
