@@ -237,7 +237,10 @@ EXC_BREAKPOINT: crash
 ```
 
 The receiver that has the build's maps writes the function, the file and the line there instead, so the
-same crash stays in one group from version to version. Without the maps the place stays as it is: each
+same crash stays in one group from version to version, which was tried against Error Reporting. The
+function is written as in a logged error, `Checkout.applyDiscount`. One inside a closure is named by the
+function that holds it, `CheckoutView.body`: with Swift's own `closure #1 in CheckoutView.body.getter`
+there, the entry had no group. Without the maps the place stays as it is: each
 place that crashes is a group of its own, and since the offset changes with each build, the same crash
 starts a new group in the next version. That was chosen over one group for each kind of crash, which
 puts many bugs in one.
@@ -252,6 +255,12 @@ dSYM of the build into a source map, cuts it into pieces and uploads them. The r
 are in the root `CLAUDE.md`, "The build uploads its maps". It is written in Swift, because a Mac that
 builds an iOS app has Swift and may have no Node, and it reads the dSYM with `dwarfdump`, which comes with
 Xcode. A build with no dSYM, such as a debug build, does nothing.
+
+**Xcode's script sandbox stays on.** The step names the files it reads, the app's dSYM and
+`GoogleService-Info.plist`, as its input files, and Xcode then lets it read them. A dSYM it may not read
+looks empty, so a dSYM that gives no positions is an error that says which input file to add. The work is
+done in a temporary folder. Xcode starts a step without the person's `PATH`, so `gcloud` is started
+through their login shell.
 
 **The column is the offset, and the line is the level of inlining.** Swift copies small functions into
 their callers, so one address is often in several functions. Line 1 of the map holds the innermost,
