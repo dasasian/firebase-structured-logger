@@ -132,6 +132,9 @@ Support modules, not suites themselves, besides `typeScriptProcess` above:
 
 - `tests/testHelpers.ts` — `assert`, `reportResults`, `readLastEntry(dir)`, `clearLog(dir)`,
   `makeRequest(payload)`. Every suite uses these; don't re-roll them per file.
+- `tests/fakeBucket.ts` — Storage on a local port for saving and reading maps; `vitePlugin` builds
+  a small app with each Vite major against it, each build in a process (`viteBuildProcess`) with an empty
+  home and no metadata server, so no build can find the machine's sign-in.
 - `tests/browserStubs.ts` — in-memory `sessionStorage`, a fake `window` with
   `dispatchWindowEvent`/`listenerCount`, a stub `navigator`, and `withFrozenTime`.
   **Import it before the module under test** — `rateLimiter` reads `window` and
@@ -496,8 +499,32 @@ writes `applyDiscount (Checkout.swift:42)`.
 given, and sets it for the app and for the upload, so the two cannot differ. A build with changes that
 are not committed gets the commit and the time of the build. It makes maps that the public files do not
 point to, uploads them and removes them from the output, with the code of `fsl upload-sourcemaps`, which
-stays for every other build tool. The maps are removed also when the upload fails. Vite is an optional
-peer that only `/vite` loads.
+stays for every other build tool. Vite is an optional peer that only `/vite` loads.
+
+**The release id must match the maps, not the source.** It is `VITE_RELEASE_ID`, from the environment or
+Vite's env files, else the short commit, as the docs have always shown it. A change that is not committed,
+an untracked file too, adds the time, and the build's output folder does not count, or an app that does
+not ignore `dist/` would be dirty from its second build. With no git the id is `build-<time>`: nobody can
+tell its source, but the app and its maps carry the same one. The time is the start of the build's
+process, because Vite makes a new plugin for each environment of one app build, and they must agree.
+
+**No map is ever written to the output.** `build.sourcemap` is `'hidden'` for every browser build, whatever
+the app set, and each output's own setting too. The maps are taken out of the bundle before it is
+written, so an upload that fails, a later plugin that throws and a killed build leave none. A plugin that
+builds after the bundle, as one for a service worker does, follows `build.sourcemap` and writes a map with
+a comment of its own. So when the build closes, a `.map` beside a script, new or changed since the build
+started and not from `public/`, is removed with its comment. A server build (`--ssr`, a server
+environment) keeps the app's settings and uploads nothing: the receiver reads a browser's stacks only, and
+a server's output is not published. `build --watch` is development, as a dev server is.
+
+**The plugin uploads in a thread.** The Storage library cannot abandon a request, and one that is never
+answered keeps `vite build` running for ever. A thread can be ended, so a map that takes more than a
+minute costs the upload and not the build. The command has no such limit and calls the same function.
+
+**`CI` set to `false` or `0` is not set**, since some tools read it so.
+
+**Vite has no upper limit in `peerDependencies`**: an optional peer outside its range still stops an
+`npm install`. The tests build with every major from 4.
 
 **The plugin puts no copy in the backend.** A copy saves one download for each server that starts, and
 costs an order (web build first, backend deploy after), a setting that names the backend's folder, and a
@@ -622,7 +649,7 @@ be written. The Node logger is the reference there.
 
 ## Optional peers — never at module load
 
-`firebase`, `firebase-functions` and `firebase-admin` are optional peers, and the package
+`firebase`, `firebase-functions`, `firebase-admin` and `vite` are optional peers, and the package
 has to load without any of them: the browser half posts anywhere, and
 `createHttpLogHandler` runs on Cloud Run or any Node server that may not be Firebase at
 all. A top-level import of a peer breaks that for everyone who has not installed it, and

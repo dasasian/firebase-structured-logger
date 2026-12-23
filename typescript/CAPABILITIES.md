@@ -315,14 +315,15 @@ initLogger({ appId: 'my-app', labels: { environment: 'staging' } })
 
 ### Gives
 - `releaseId` on every entry, tied to the source maps uploaded for that build, so a minified stack resolves to `Checkout.tsx:42`.
-- `fsl upload-sourcemaps` uploads the `.map` files to Cloud Storage, can embed the current release's maps into the backend deploy, and deletes the maps from `dist/`.
+- With Vite, the plugin `fsl()` of `/vite` does it all in the build: a production build takes the release id from `VITE_RELEASE_ID`, else the short git commit (with the time of the build when changes are not committed), gives it to the app as `import.meta.env.VITE_RELEASE_ID`, uploads the maps to Cloud Storage and leaves no map in the output. A dev server, a preview, a Vitest run and `build --watch` are untouched. Its options are `bucket` and `prefix`. A build that cannot upload (no bucket, no sign-in, refused) warns, and fails where `CI` is set; `FSL_UPLOAD_MAPS=off` uploads nothing.
+- For any other build tool, `fsl upload-sourcemaps` uploads the `.map` files to Cloud Storage, can embed the current release's maps into the backend deploy, and deletes the maps from `dist/`.
 - On iOS, one Xcode build step, `swift/upload-symbols` of the Swift package, uploads each archive's symbols, so a crash or an error names function, file and line.
 
 ### Fits when
 - `vite.config.ts` or `vite.config.js` present.
-- `package.json` has a `deploy` script that runs `firebase deploy` without `fsl upload-sourcemaps`.
+- `package.json` has a `deploy` script that runs `firebase deploy`, with no `fsl()` in the Vite config and no `fsl upload-sourcemaps`.
 - `initLogger(` with `releaseId` missing or a literal string.
-- `build.sourcemap` absent or `false` in the Vite config.
+- A Vite config whose `plugins` have no `fsl(`.
 - An `.xcodeproj` whose app imports `FirebaseStructuredLogger` and has no build phase that runs `upload-symbols`.
 
 ### Add
@@ -335,10 +336,20 @@ initLogger({
   logFunction: httpsLogFunction('/fsl-client-logs'),
 })
 ```
+With Vite, add the plugin to `vite.config.ts`, and nothing to the deploy script:
+```ts
+import { defineConfig } from 'vite'
+import { fsl } from '@dasasian/firebase-structured-logger/vite'
+
+export default defineConfig({ plugins: [fsl()] })
+```
+The bucket is `VITE_FIREBASE_STORAGE_BUCKET` or `FIREBASE_STORAGE_BUCKET`, from the environment or Vite's env files, or `fsl({ bucket: 'my-app.appspot.com' })`, and the receiving handler reads the same one. It signs in with the key file named by `GOOGLE_APPLICATION_CREDENTIALS`, else with application-default credentials (`gcloud auth application-default login`), and needs the role `roles/storage.objectUser` on the bucket. A CI job that only checks the build, such as a pull request's, sets `FSL_UPLOAD_MAPS=off`.
+
+With another build tool, or a backend with no bucket:
 ```bash
 export VITE_RELEASE_ID=$(git rev-parse --short HEAD) && npm run build && npx fsl upload-sourcemaps --backend=./functions --embed-sourcemaps && firebase deploy
 ```
-The Vite config needs `build: { sourcemap: true }`.
+The build must write source maps; in Vite that is `build: { sourcemap: true }`, with the command only.
 
 On iOS, in the app target's Build Phases add a Run Script phase, keep it the last one, and uncheck "Based on dependency analysis". Its script, for a package added by its address (for a local package, the path to it):
 ```bash
@@ -352,7 +363,12 @@ $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleService-Info.plis
 Only an archive uploads. It needs `gcloud` on the Mac or CI, signed in or with `GOOGLE_APPLICATION_CREDENTIALS`, and the role `roles/storage.objectUser` on the bucket. The bucket is the `STORAGE_BUCKET` of the plist, or the build setting `FIREBASE_STORAGE_BUCKET`, and the receiving handler reads the same one. `FSL_UPLOAD_MAPS=off` builds without maps. A finished archive is uploaded with `upload-symbols MyApp.xcarchive`.
 
 ### Mistakes
-- `.map` files left in the folder hosting serves → the source code is public → run `fsl upload-sourcemaps` before deploy; `fsl doctor` reports `maps-published`.
+- `.map` files left in the folder hosting serves → the source code is public → add `fsl()` to the Vite config, or run `fsl upload-sourcemaps` before deploy; `fsl doctor` reports `maps-published`.
+- `fsl upload-sourcemaps` still run after a Vite build with `fsl()` → there are no maps left, and with no `VITE_RELEASE_ID` set the command exits 1 and stops the deploy → remove the command.
+- `build.sourcemap: true` left in a Vite config that has `fsl()` → the plugin builds with `'hidden'` whatever it says → remove the line.
+- A CI job that only checks the build, with `fsl()` and no `FSL_UPLOAD_MAPS=off` → `CI` is set and it has no sign-in, so the build fails → set `FSL_UPLOAD_MAPS=off` in that job.
+- `VITE_RELEASE_ID` set in a deploy script or env file of an app with `fsl()` → it replaces the commit the plugin reads, and a value that stays the same ties new builds to old maps → remove it, or set it only to an id that is new for each build.
+- `sourcemaps/current/` left in the backend after moving to `fsl()` → nothing writes it any more → delete the folder.
 - A `releaseId` in `initLogger` that differs from the value used at upload → maps are not found, stacks stay minified → use the same variable in both.
 - `--bucket` or `--prefix` on the upload with no matching `sourceMaps: { bucket, prefix }` on the receiving handler → the handler looks elsewhere and finds nothing → set both ends to the same values.
 - `--functions=<dir>` on `upload-sourcemaps` → deprecated, removed in 2.0 → `--backend=<dir>`.
