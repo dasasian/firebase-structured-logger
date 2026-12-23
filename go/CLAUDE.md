@@ -78,13 +78,16 @@ slow page that people leave shows in the log, and nothing reaches Error Reportin
 asked first, so an app can say otherwise. A deadline that passed is an `ERROR`: that is the server
 being slow.
 
-**An error is already logged when it, or what it wraps, was given to `LogError` or was written by an
-inner `WithLogging`.** On Node it is the same object. In Go an error is usually wrapped on its way
-out, or wrapped at the log call and returned bare, and neither may make a second line. For
+**An error is already logged in two cases: it is, or wraps, an error that was given to `LogError` or
+was written by an inner `WithLogging`; or it is itself something that error wraps.** On Node it is the
+same object. In Go an error is usually wrapped on its way out, or wrapped at the log call and returned
+bare, and neither may make a second line. Two errors that only wrap the same cause are two failures: a
+cache call and a payment call that both end in `context.DeadlineExceeded` are two lines. So one failure
+wrapped in two different ways is two lines as well: a line too many is better than a lost error. For
 `errors.Join`, every branch must have been logged, or a logged cache error would hide a payment error
 returned with it. The error values themselves are compared, never with `errors.Is`, because a type can
-define its own `Is` and two different failures would match. A shared value such as `io.EOF`, logged for
-one file and returned for another in one request, is one line.
+define its own `Is` and two different failures would match. A bare `io.EOF`, logged for one file and
+returned for another in one request, is one line.
 
 A nested `WithLogging` shares that memory, and its labels replace the outer ones, as on Node.
 

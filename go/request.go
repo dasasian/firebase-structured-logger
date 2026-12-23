@@ -39,8 +39,21 @@ type scope struct {
 type loggedErrors struct {
 	requestCtx context.Context
 	mu         sync.Mutex
-	comparable map[error]bool
-	others     []error
+	comparable map[error]howLogged
+	others     []uncomparableLogged
+}
+
+type howLogged int
+
+const (
+	notLogged howLogged = iota
+	loggedInsideAnother
+	loggedItself
+)
+
+type uncomparableLogged struct {
+	err error
+	how howLogged
 }
 
 func scopeOf(ctx context.Context) *scope {
@@ -59,7 +72,7 @@ func newScope(ctx context.Context, call Call) *scope {
 	if request.parent != nil {
 		request.logged = request.parent.logged
 	} else {
-		request.logged = &loggedErrors{requestCtx: ctx, comparable: map[error]bool{}}
+		request.logged = &loggedErrors{requestCtx: ctx, comparable: map[error]howLogged{}}
 	}
 	return request
 }
@@ -73,7 +86,8 @@ func newScope(ctx context.Context, call Call) *scope {
 //   - context.Canceled, when ctx itself was cancelled, is a WARNING with code "cancelled"
 //     and status 499;
 //   - an error already given to [LogError] in this request, or written by a WithLogging
-//     inside this one, is not written again, also when it was wrapped since.
+//     inside this one, is not written again, also when it was wrapped since. Nor is what it
+//     wraps, when returned bare. Two errors that only wrap the same cause are two lines.
 //
 // Only an error that wraps context.Canceled counts as cancelled. A client library can report
 // the same with an error of its own, which is an ERROR unless RefusalOf says otherwise.
@@ -110,7 +124,7 @@ func WithLogging(ctx context.Context, call Call, handler func(context.Context) e
 
 func (s *scope) logReturned(ctx context.Context, refusalOf func(error) (string, int, bool), err error) {
 	defer neverBringTheServerDown()
-	if s.logged.covers(err, 0) {
+	if s.logged.covers(err) {
 		return
 	}
 	defer s.logged.remember(err)
@@ -208,6 +222,7 @@ func wrappedBy(err error) (one error, several []error) {
 func (l *loggedErrors) remember(err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	how := loggedItself
 	pending := []error{err}
 	for seen := 0; len(pending) > 0 && seen < maxWrappedTotal; seen++ {
 		next := pending[len(pending)-1]
@@ -216,46 +231,52 @@ func (l *loggedErrors) remember(err error) {
 			continue
 		}
 		if reflect.ValueOf(next).Comparable() {
-			l.comparable[next] = true
+			l.comparable[next] = max(l.comparable[next], how)
 		} else {
-			l.others = append(l.others, next)
+			l.others = append(l.others, uncomparableLogged{next, how})
 		}
+		how = loggedInsideAnother
 		one, several := wrappedBy(next)
 		pending = append(append(pending, one), several...)
 	}
 }
 
-func (l *loggedErrors) has(err error) bool {
+func (l *loggedErrors) howLogged(err error) howLogged {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if reflect.ValueOf(err).Comparable() {
 		return l.comparable[err]
 	}
+	how := notLogged
 	for _, other := range l.others {
-		if same(other, err) {
-			return true
+		if same(other.err, err) {
+			how = max(how, other.how)
 		}
 	}
-	return false
+	return how
 }
 
-func (l *loggedErrors) covers(err error, depth int) bool {
+func (l *loggedErrors) covers(returned error) bool {
+	return l.coversFrom(returned, loggedInsideAnother, 0)
+}
+
+func (l *loggedErrors) coversFrom(err error, atLeast howLogged, depth int) bool {
 	if depth > maxWrapDepth {
 		return false
 	}
-	if l.has(err) {
+	if l.howLogged(err) >= atLeast {
 		return true
 	}
 	one, several := wrappedBy(err)
 	if one != nil {
-		return l.covers(one, depth+1)
+		return l.coversFrom(one, loggedItself, depth+1)
 	}
 	branches := 0
 	for _, branch := range several {
 		if branch == nil {
 			continue
 		}
-		if !l.covers(branch, depth+1) {
+		if !l.coversFrom(branch, atLeast, depth+1) {
 			return false
 		}
 		branches++

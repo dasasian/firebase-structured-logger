@@ -51,6 +51,10 @@ func TestAnErrorIsLoggedOnce(t *testing.T) {
 		"another slice":                {[]error{sliceError{io.EOF}}, sliceError{io.ErrClosedPipe}, 2},
 		"an error that wraps itself":   {[]error{loop}, loop, 1},
 		"a shared value":               {[]error{io.EOF}, io.EOF, 1},
+		"two failures, one cause":      {[]error{fmt.Errorf("cache: %w", context.DeadlineExceeded)}, fmt.Errorf("pay: %w", context.DeadlineExceeded), 2},
+		"one cause, joined with it":    {[]error{fmt.Errorf("cache: %w", io.EOF), pay}, errors.Join(pay, fmt.Errorf("db: %w", io.EOF)), 3},
+		"the cause logged on its own":  {[]error{fmt.Errorf("a: %w", pay), pay}, fmt.Errorf("b: %w", pay), 2},
+		"a slice type, one cause":      {[]error{fmt.Errorf("a: %w", slice)}, fmt.Errorf("b: %w", slice), 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			lines := linesOf(t, func() {
@@ -95,6 +99,21 @@ func TestNestedCallsWriteOneLine(t *testing.T) {
 	})
 	if found.Labels["functionName"] != "c" {
 		t.Error(found.Labels)
+	}
+}
+
+func TestAnOuterCallLogsAnotherFailureWithTheSameCause(t *testing.T) {
+	setUp(t, Config{AppID: "shop"})
+	lines := linesOf(t, func() {
+		_ = WithLogging(context.Background(), Call{}, func(ctx context.Context) error {
+			_ = WithLogging(ctx, Call{}, func(context.Context) error {
+				return fmt.Errorf("cache: %w", context.DeadlineExceeded)
+			})
+			return fmt.Errorf("pay: %w", context.DeadlineExceeded)
+		})
+	})
+	if len(lines) != 2 {
+		t.Errorf("%d lines, not 2", len(lines))
 	}
 }
 
