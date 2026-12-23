@@ -16,6 +16,9 @@ this file to the package's own files (`src/`, `tests/`, `smoke/`, `scripts/`, `s
 
 `npm run build` (tsc) · `npm run typecheck` · `npm test`.
 
+The Go module is in `go/`, with its design in `go/CLAUDE.md`. Run `go test -race ./...` there; it
+needs no cloud, no Node and no network. `npm test` needs no Go.
+
 The Swift package is `Package.swift` at the repo root, with its code under `swift/`.
 `swift/test.sh`, from anywhere, runs its tests on an iOS simulator and holds its public
 names against `swift/public-names.txt`; it needs a Mac with Xcode, and `npm test` does not.

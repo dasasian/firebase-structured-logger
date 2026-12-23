@@ -1,4 +1,3 @@
-// A server's process that is no test, for TestTheLocalLogFileOfAProcessThatIsNoTest.
 package main
 
 import (

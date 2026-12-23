@@ -8,7 +8,6 @@ import (
 	fsl "github.com/dasasian/firebase-structured-logger/go"
 )
 
-// httpError is an app's own way to refuse a call.
 type httpError struct {
 	status  int
 	code    string
@@ -32,8 +31,6 @@ func placeOrder(ctx context.Context) error {
 	return &httpError{http.StatusNotFound, "not-found", "No such order"}
 }
 
-// logged turns a handler that returns an error into an http.Handler, with every call of the
-// server passing through this one place.
 func logged(functionName string, handler func(http.ResponseWriter, *http.Request) error) http.Handler {
 	return fsl.WithRequestTrace(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		call := fsl.Call{FunctionName: functionName, UserID: signedInUser(r), RefusalOf: refusedCall}

@@ -33,7 +33,7 @@ type scope struct {
 	labels     Labels
 	logged     *loggedErrors
 	parent     *scope
-	innerPanic []any
+	innerPanic any
 }
 
 type loggedErrors struct {
@@ -74,6 +74,9 @@ func newScope(ctx context.Context, call Call) *scope {
 //     and status 499;
 //   - an error already given to [LogError] in this request, or written by a WithLogging
 //     inside this one, is not written again, also when it was wrapped since.
+//
+// Only an error that wraps context.Canceled counts as cancelled. A client library can report
+// the same with an error of its own, which is an ERROR unless RefusalOf says otherwise.
 //
 // A panic is logged as an ERROR and goes on with the same value. [http.ErrAbortHandler] is
 // not logged. A panic in a goroutine that the handler starts is not seen.
@@ -170,12 +173,7 @@ func (s *scope) writePanic(ctx context.Context, value any) {
 func (s *scope) sawFromInside(value any) bool {
 	s.logged.mu.Lock()
 	defer s.logged.mu.Unlock()
-	for _, inner := range s.innerPanic {
-		if same(inner, value) {
-			return true
-		}
-	}
-	return false
+	return same(s.innerPanic, value)
 }
 
 func (s *scope) tellParent(value any) {
@@ -184,7 +182,7 @@ func (s *scope) tellParent(value any) {
 	}
 	s.logged.mu.Lock()
 	defer s.logged.mu.Unlock()
-	s.parent.innerPanic = append(s.parent.innerPanic[:0], value)
+	s.parent.innerPanic = value
 }
 
 const (

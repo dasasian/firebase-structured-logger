@@ -14,9 +14,8 @@ type errorPayload struct {
 }
 
 const (
-	nilErrorText     = "<nil>"
-	plainErrorType   = "error"
-	noErrorTypeAtAll = ""
+	nilErrorText   = "<nil>"
+	plainErrorType = "error"
 )
 
 var typesWithoutATypeOfTheirOwn = map[string]bool{
@@ -39,7 +38,7 @@ func textOfError(err error) (text string) {
 }
 
 func errorType(err error) string {
-	if found := firstOwnType(err, 0); found != noErrorTypeAtAll {
+	if found := firstOwnType(err, 0); found != "" {
 		return found
 	}
 	return plainErrorType
@@ -47,7 +46,7 @@ func errorType(err error) string {
 
 func firstOwnType(err error, depth int) string {
 	if err == nil || depth > maxWrapDepth {
-		return noErrorTypeAtAll
+		return ""
 	}
 	if name := reflect.TypeOf(err).String(); !typesWithoutATypeOfTheirOwn[name] {
 		return strings.TrimLeft(name, "*")
@@ -57,11 +56,11 @@ func firstOwnType(err error, depth int) string {
 		return firstOwnType(one, depth+1)
 	}
 	for _, branch := range several {
-		if found := firstOwnType(branch, depth+1); found != noErrorTypeAtAll {
+		if found := firstOwnType(branch, depth+1); found != "" {
 			return found
 		}
 	}
-	return noErrorTypeAtAll
+	return ""
 }
 
 func payloadOf(err error, message string) *errorPayload {

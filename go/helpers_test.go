@@ -9,8 +9,8 @@ import (
 )
 
 type written struct {
-	raw, lines, notices []string
-	stdout, stderr      string
+	raw, notices   []string
+	stdout, stderr string
 }
 
 func capture(t *testing.T, run func()) written {
