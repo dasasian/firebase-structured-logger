@@ -274,7 +274,8 @@ their callers, so one address is often in several functions. Line 1 of the map h
 line 2 the function it was copied into, and so on. So a reader looks one offset up in each line until
 there is nothing, and has what `atos -i` gives.
 
-**Piece `n` holds the offsets from `n` times 262,144**, as `sourcemaps/<UUID>/<n>.map`. A position that
+**Piece `n` holds the offsets from `n` times 262,144**, as `sourcemaps/<UUID>/<n>.map`, with the UUID in
+capitals, as `dwarfdump` and `UUID.uuidString` write it. A position that
 goes on from the piece before is written again at its start, so a piece is read alone.
 
 Names are written as Swift code shows them, not as the compiler stores them. A place with no line, which

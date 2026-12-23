@@ -391,6 +391,38 @@ log with it.
 inlining. A line with no map stays an address. In a crash's `error.stack`, the place becomes the first
 readable line of the app's own code, which is what groups it. A line that is no `pc` is looked up one byte
 earlier. The pieces are read at the same time, and one that is missing or damaged costs its own lines.
+`readableStack` is fsl's own: one that an entry brings is left out and named in `ignoredFields`. On a line too
+long it is the first of the texts to be cut, and the full copy has it whole.
+
+**Which lines of an iOS stack are read.** A line is `<binary> <UUID> 0x<offset>`, with ` pc` for the
+instruction itself. A binary's name of more than 255 characters is no line. The UUID is checked and written in capitals in the object's name,
+`sourcemaps/<UUID>/<n>.map`. An offset of 2 GB or more is none, and only the first 200 lines are read, since a
+client sends 100 and each line can ask Storage for a file. A line of `dyld` or of a `.dylib` is never read:
+the App Store takes no dylib of an app's own, so it is Apple's (a debug build's `.debug.dylib` is the app's).
+Apple's frameworks have no maps either, and a map that is not there is asked for once by each server. A map
+is read only when its `x_fsl` is 1, and another number is said once for the build.
+
+**A line of `readableStack` is `MyApp  Checkout.applyDiscount(_:) (MyApp/Checkout.swift:42)`**, one for each
+level, the innermost first, with the binary in front of each. A place that the compiler made up has no line,
+`(<compiler-generated>)`.
+
+**The app's own code is told by its path.** The upload step writes a path from the project's folder, and of a
+file outside it the name only. So a place is the app's own when its path has a folder and is not under `Pods`,
+`Carthage` or a package's `checkouts`, which can lie inside the project. Swift's library copied into the app,
+and a package elsewhere, have no folder. A file at the top of the project's folder has none either, and its
+places are passed over. So is `main`: a crash in Apple's code on the main thread reaches it at the bottom of
+its stack, and would put many bugs in one group. With no place left, the address stays.
+
+**The place is written as a logged error's**, the file's name and then the function's,
+`CheckoutView.body (MyApp/CheckoutView.swift:12:1)`. The function's name is what `#function` would give:
+without type, argument labels, generics and accessor, and for a closure or a `defer` the function that holds
+it. A character of a file's name that no type name has becomes `_`. Where the function has no plain name, as
+an operator, it is `unnamed`. Both loggers are held to one table of names, `go/testdata/buildmaps/names.jsonl`.
+
+**The warning for a missing map is for the app's own build.** For a crash that is the binary its stack names,
+and for any other entry the binary of the first line, which is where the entry was logged. It cannot tell one
+case: a crash with no line of the app's at all names its first line, and if that is a framework of Apple's,
+it is warned about, once.
 
 **It lets a browser send any header.** The answer to `OPTIONS` allows the headers the browser asks for, with
 `Vary: Access-Control-Request-Headers`, as the `cors` package and with it every Firebase callable does. A fixed
@@ -453,8 +485,10 @@ crash, and each would decode the same maps again. An answer is where one positio
 written: for iOS, one address with every level of inlining. It is kept for each line and not for the whole
 stack, because two stacks often share most of their lines, and a stack begins with a message that can
 differ each time. A map is read and decoded only when a line of it is new, so a repeated crash needs no
-map, also when the map has left the cache. The last 5000 answers are kept, 1 or 2 MB. "Not found" is not
-remembered here, so a map that is uploaded later is not hidden by it. There is no option: a wrong number
+map, also when the map has left the cache. The last 5000 answers are kept, 3 or 4 MB, web and iOS together.
+"Not found" is not remembered here, so a map that is uploaded later is not hidden by it. Nor is an answer from
+the maps of another release, which stand in only until Storage has the release's own. A key longer than 1024
+characters, which only a sender's own release id can make, is not kept. There is no option: a wrong number
 costs some milliseconds, and nobody would know a better one.
 
 **fsl deletes no map and sets no rule for it; that is the developer's.** With no rule the files stay, so
@@ -469,8 +503,9 @@ not sent through the log receiver, which has access to the bucket already: it wo
 outside, behind one more secret.
 
 **Why source maps for iOS.** The standard (ECMA-426) allows a map of compiled code, where the column is
-the position in the program, and WebAssembly tools write them. Node and Go read them with the libraries
-that are here. Sentry's SymCache and LLVM's GSYM need less memory, but no library reads either in both
+the position in the program, and WebAssembly tools write them. Node reads them with the library that is
+here; Go reads a build's map itself, since each of its lines is one level of inlining and its columns are
+large. Sentry's SymCache and LLVM's GSYM need less memory, but no library reads either in both
 languages, and SymCache's reader takes its newest version only. A map in pieces is small enough: a crash
 of an app with 15 MB of code that needs 10 pieces took 42 MB in Node, and the whole map 190 MB. Each map
 carries `x_fsl: 1`, the version of this layout, so a later one can differ.

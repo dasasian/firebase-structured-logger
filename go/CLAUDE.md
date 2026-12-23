@@ -242,9 +242,16 @@ bucket. So is an iOS call stack, `error.nativeStack`, with the pieces of
 its builds: the root `CLAUDE.md`, "What a receiver does with an entry". A stack is left as it is when
 a map is missing or cannot be read.
 
+The answers are remembered as on Node, the last 5000, and a map's answers are copies, or each would keep
+the whole text of its map.
+
 The library has open faults: some maps make it panic, and some positions give the line of another. So a
 panic there leaves the stack as it came, and a test looks up the same positions in the same maps with
 Go and with Node's library and fails where they differ.
+
+**A build's map is read without it.** Each of its lines is one level of inlining and its columns are offsets
+into the binary, so `buildmap.go` goes through the mappings once for all the addresses of a stack and keeps
+nothing decoded. The same test holds it to Node's answers, `testdata/buildmaps/`.
 
 ## The local log file
 
