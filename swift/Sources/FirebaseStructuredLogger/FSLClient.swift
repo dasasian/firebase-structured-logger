@@ -35,6 +35,9 @@ package final class FSLClient: Sendable {
         var newestSend: Task<Void, Never>?
         var signals: SystemSignals?
         var hangSeverity: LogSeverity?
+        var filesForCrashReports: (@Sendable (LogPayload) -> [String: Data])?
+        var reportsAwaitingFiles: [String: Entry] = [:]
+        var askingForFilesSince: Duration?
         var listener: CrashReportListener?
         var runs: RunRecords
         var recorded: RunRecord?
@@ -60,6 +63,8 @@ package final class FSLClient: Sendable {
     private let observesSystem: Bool
     private let run: Run
     private let startListening: @Sendable (CrashReportListener) -> Void
+    private let queueThatAsksTheAppForFiles = DispatchQueue(label: "FirebaseStructuredLogger.filesOfCrashReports", qos: .utility)
+    private static let longestAReportIsHeldForItsFiles = Duration.seconds(60)
 
     /// What tells this run of the app apart in the record of a crash.
     struct Run: Sendable {
@@ -145,10 +150,11 @@ package final class FSLClient: Sendable {
         changing { apply(consent, to: &$0) }
     }
 
-    func enableCrashReports(hangSeverity: LogSeverity) {
+    func enableCrashReports(hangSeverity: LogSeverity, attachments: (@Sendable (LogPayload) -> [String: Data])? = nil) {
         if isPreview { return }
         let newListener: CrashReportListener? = changing { state in
             state.hangSeverity = hangSeverity
+            state.filesForCrashReports = attachments
             deliverReportsFromBeforeSetup(&state)
             guard state.listener == nil else { return nil }
             let listener = CrashReportListener { [weak self] reports in self?.receive(reports) }
@@ -174,6 +180,10 @@ package final class FSLClient: Sendable {
 
     func waitForAttachments() {
         folder.waitForAttachments()
+    }
+
+    func waitForCrashFiles() {
+        queueThatAsksTheAppForFiles.sync {}
     }
 
     func setLabels(_ labels: FSL.Labels) {
@@ -447,18 +457,14 @@ package final class FSLClient: Sendable {
             }
 
             sentLabels["clientEntryId"] = UUID().uuidString
-            let (fitting, tooLarge) = Self.splitAtTheSizeLimit(attachments, settings.maxAttachmentBytes)
-            if !tooLarge.isEmpty {
-                sentLabels["attachmentsFailed"] = tooLarge.joined(separator: ",")
-                Diagnostics.log.warning("Attachments larger than maxAttachmentBytes are left out of a log entry")
-            }
 
             let carriesTheTrail = !isFeedback || state.consent == .granted
-            let payload = LogPayload(
+            var payload = LogPayload(
                 message: message, severity: severity, labels: sentLabels,
                 breadcrumbs: carriesTheTrail ? trailBeforeThisEntry : nil,
-                contextValues: contextValues, error: error, attachments: fitting
+                contextValues: contextValues, error: error
             )
+            Self.attach(attachments, to: &payload, within: settings.maxAttachmentBytes)
             saveAndSend(
                 Entry(payload: payload, writtenAt: writtenAt, isFeedback: isFeedback, consentRefusalsBefore: state.consentRefusals, resetsBefore: state.resets),
                 in: &state
@@ -523,6 +529,7 @@ package final class FSLClient: Sendable {
             state.places.forgetEveryScreenAndView()
             state.limiter = state.limiter.map { RateLimiter(config: $0.config, now: now()) }
             state.waiting.clear()
+            forgetReportsAwaitingFiles(&state)
             state.isOnline = nil
             state.isInBackground = nil
             state.resets += 1
@@ -550,6 +557,7 @@ package final class FSLClient: Sendable {
             settleScreen(in: &state)
             state.trail.clear()
             if !isPreview { state.waiting.keepOnlyFeedbackAndWithoutItsTrail(at: now()) }
+            forgetReportsAwaitingFiles(&state)
             state.limiter?.forgetRepeatCounts()
             state.consentRefusals += 1
             if !isPreview { state.waiting.dropped.forget() }
@@ -622,10 +630,13 @@ package final class FSLClient: Sendable {
             changedAtMilliseconds: state.recorded?.changedAtMilliseconds ?? 0,
             labels: labels,
             trail: trail.read(at: time).map(\.json),
-            labelsOfAChangedUser: hasTheUserChanged ? ["userId"] + state.userLabels.keys.map(\.name).sorted() : nil
+            labelsOfAChangedUser: hasTheUserChanged ? ["userId"] + state.userLabels.keys.map(\.name).sorted() : nil,
+            isAskingTheAppForFiles: state.askingForFilesSince == nil ? nil : true
         )
         if record == state.recorded { return }
-        record.changedAtMilliseconds = time.millisecondsSince1970
+        var recordedBefore = state.recorded
+        recordedBefore?.isAskingTheAppForFiles = record.isAskingTheAppForFiles
+        if record != recordedBefore { record.changedAtMilliseconds = time.millisecondsSince1970 }
         state.recorded = record
         state.runs.write(record)
     }
@@ -643,21 +654,81 @@ package final class FSLClient: Sendable {
                 case .freeze: hangSeverity
                 }
                 if severity.rank > settings.minSeverity.rank { continue }
-                let payload = payload(of: report, severity: severity, settings: settings, state: state)
-                saveAndSend(
-                    Entry(payload: payload, writtenAt: now(), isFeedback: false, consentRefusalsBefore: state.consentRefusals, resetsBefore: state.resets),
-                    in: &state
-                )
+                deliver(report, severity: severity, settings: settings, in: &state)
             }
             state.runs.rememberDelivered(fingerprint)
         }
     }
 
-    private func payload(of report: CrashReport, severity: LogSeverity, settings: Settings, state: State) -> LogPayload {
+    private func deliver(_ report: CrashReport, severity: LogSeverity, settings: Settings, in state: inout State) {
         let record = state.runs.record(
             processId: report.processId, appVersion: report.appVersion, appBuild: report.appBuild,
             startedBy: report.end, notStartedAt: startedAt.millisecondsSince1970
         )
+        let entry = Entry(
+            payload: payload(of: report, severity: severity, record: record, settings: settings),
+            writtenAt: now(), isFeedback: false, consentRefusalsBefore: state.consentRefusals, resetsBefore: state.resets
+        )
+        let didThatRunDieAskingForFiles = record?.isAskingTheAppForFiles == true
+        if let files = state.filesForCrashReports, !didThatRunDieAskingForFiles, !isAskingForFilesOverdue(state) {
+            saveHeldBackAndAskForFiles(entry, from: files, in: &state)
+        } else {
+            saveAndSend(entry, in: &state)
+        }
+    }
+
+    private func saveHeldBackAndAskForFiles(_ entry: Entry, from files: @escaping @Sendable (LogPayload) -> [String: Data], in state: inout State) {
+        state.firstAttemptsQueued.insert(entry.id)
+        state.reportsAwaitingFiles[entry.id] = entry
+        state.waiting.add(entry, at: now())
+        queueThatAsksTheAppForFiles.async { [self] in askForFiles(of: entry.id, from: files) }
+    }
+
+    private func askForFiles(of id: String, from files: @Sendable (LogPayload) -> [String: Data]) {
+        let report: LogPayload? = changing { state in
+            guard let entry = state.reportsAwaitingFiles[id] else { return nil }
+            state.askingForFilesSince = elapsed()
+            return entry.payload
+        }
+        guard let report else { return }
+        let attachments = files(report)
+        changing { state in
+            state.askingForFilesSince = nil
+            releaseReport(id, with: attachments, in: &state)
+        }
+    }
+
+    private func releaseReport(_ id: String, with attachments: [String: Data], in state: inout State) {
+        guard var entry = state.reportsAwaitingFiles.removeValue(forKey: id), let settings = state.settings else { return }
+        state.firstAttemptsQueued.remove(id)
+        guard state.waiting.contains(id) else { return }
+        let waitsForConsent = state.consent == .pending
+        if !waitsForConsent { state.waiting.sendStarts(id) }
+        if !attachments.isEmpty {
+            Self.attach(attachments, to: &entry.payload, within: settings.maxAttachmentBytes)
+            state.waiting.addAttachments(of: entry, at: now())
+        }
+        if !waitsForConsent { queueTheFirstSend(of: entry, in: &state) }
+    }
+
+    private func isAskingForFilesOverdue(_ state: State) -> Bool {
+        state.askingForFilesSince.map { elapsed() - $0 >= Self.longestAReportIsHeldForItsFiles } == true
+    }
+
+    private func releaseReportsWhoseFilesAreOverdue(_ state: inout State) {
+        guard isAskingForFilesOverdue(state), !state.reportsAwaitingFiles.isEmpty else { return }
+        Diagnostics.log.warning("The function for the files of a crash report has not returned in a minute; reports go without them")
+        for id in state.waiting.ids where state.reportsAwaitingFiles[id] != nil {
+            releaseReport(id, with: [:], in: &state)
+        }
+    }
+
+    private func forgetReportsAwaitingFiles(_ state: inout State) {
+        state.firstAttemptsQueued.subtract(state.reportsAwaitingFiles.keys)
+        state.reportsAwaitingFiles = [:]
+    }
+
+    private func payload(of report: CrashReport, severity: LogSeverity, record: RunRecord?, settings: Settings) -> LogPayload {
         var labels = record?.labels ?? DeviceLabels.current.merging(
             ["appId": settings.appId, "releaseId": "\(report.appVersion)+\(report.appBuild)"]
         ) { _, own in own }
@@ -730,12 +801,16 @@ package final class FSLClient: Sendable {
         let waitsForConsent = !entry.isFeedback && state.consent == .pending
         if !waitsForConsent { state.waiting.sendStarts(entry.id) }
         state.waiting.add(entry, at: now())
-        if waitsForConsent { return }
+        if !waitsForConsent { queueTheFirstSend(of: entry, in: &state) }
+    }
+
+    private func queueTheFirstSend(of entry: Entry, in state: inout State) {
         state.firstAttemptsQueued.insert(entry.id)
         queue(in: &state) { await self.sendForTheFirstTime(entry) }
     }
 
     private func sendWhatWaits(_ state: inout State) {
+        releaseReportsWhoseFilesAreOverdue(&state)
         guard state.settings != nil, !state.isPassQueued,
               state.waiting.ids.contains(where: { !state.firstAttemptsQueued.contains($0) })
         else { return }
@@ -865,18 +940,19 @@ package final class FSLClient: Sendable {
         return present
     }
 
-    private static func splitAtTheSizeLimit(_ attachments: [String: Data], _ limit: Int) -> ([String: Data], [String]) {
-        var fitting: [String: Data] = [:]
+    private static func attach(_ attachments: [String: Data], to payload: inout LogPayload, within limit: Int) {
         var tooLarge: [String] = []
         var bytesLeft = limit
         for (name, data) in attachments.sorted(by: { $0.key < $1.key }) {
             if data.count <= bytesLeft {
-                fitting[name] = data
+                payload.attachments[name] = data
                 bytesLeft -= data.count
             } else {
                 tooLarge.append(name)
             }
         }
-        return (fitting, tooLarge)
+        if tooLarge.isEmpty { return }
+        payload.nameAsFailed(tooLarge)
+        Diagnostics.log.warning("Attachments larger than maxAttachmentBytes are left out of a log entry")
     }
 }

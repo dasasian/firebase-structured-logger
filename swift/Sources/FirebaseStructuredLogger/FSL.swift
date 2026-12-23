@@ -195,9 +195,30 @@ public enum FSL {
     /// Developers" in Settings, Privacy & Security, Analytics & Improvements, to see reports on a
     /// phone of your own. fsl installs no crash handler, so another crash reporter works beside it.
     ///
-    /// - Parameter hangSeverity: How much a freeze matters. Below `minSeverity`, freezes are not sent.
-    public static func enableCrashReports(hangSeverity: LogSeverity = .warning) {
-        FSLClient.shared.enableCrashReports(hangSeverity: hangSeverity)
+    /// An app that keeps a log of its own can send it with the report. The report can come a day and
+    /// several launches later, so the app finds the right file by a label it set in that run:
+    ///
+    ///     FSL.setLabels(["logFile": logFile])
+    ///     FSL.enableCrashReports(attachments: { report in
+    ///         guard let name = report.labels["logFile"],
+    ///               let log = try? Data(contentsOf: logs.appending(path: name)) else { return [:] }
+    ///         return ["log": log]
+    ///     })
+    ///
+    /// - Parameters:
+    ///   - hangSeverity: How much a freeze matters. Below `minSeverity`, freezes are not sent.
+    ///   - attachments: Files to send with a report, by name; `maxAttachmentBytes` holds for them as
+    ///     for every attachment. It gets the report as it will be sent, with the labels of the run
+    ///     that crashed or froze. It is called once for each report, oldest first, one at a time and
+    ///     off the main thread, so it may call fsl; while consent is `.pending` too, and never when
+    ///     it is `.notGranted`. The report is saved before the call, so a function that crashes the
+    ///     app costs the files and not the report, and is not asked about that crash. A report is
+    ///     held for it for a minute: after that it goes without files, as do those behind it. A
+    ///     second call of `enableCrashReports` replaces the function for the reports that come after.
+    public static func enableCrashReports(
+        hangSeverity: LogSeverity = .warning, attachments: (@Sendable (LogPayload) -> [String: Data])? = nil
+    ) {
+        FSLClient.shared.enableCrashReports(hangSeverity: hangSeverity, attachments: attachments)
     }
 
     /// Sends an error, a warning and an info entry labelled `errorType: fsl-verify`, to check a new

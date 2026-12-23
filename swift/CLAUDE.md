@@ -208,6 +208,25 @@ crashes costs the files and not the report, and is not asked again at the next l
 limit and the rules of every attachment. It is no function of its own, such as `onCrash`: that is one more
 name to learn, and an app that has no log writes `enableCrashReports()` as before.
 
+The report is on disk, and remembered as delivered, before the function runs, and its first send waits for
+the function. Only memory holds it back, so after a run that ended in the function it is a waiting entry
+like any other and goes without files. That is not enough to end a loop: the crash in the function is a
+crash of its own, with a report at the next launch, and asking about that one would crash again. So the
+run's record says while the function runs, and a report of a run whose record still says so goes without
+files. A run that the person closed at that moment is marked too, and has no crash to report.
+
+A report is held for one minute from the start of its call, the time `httpsLogFunction` gives a server
+that says nothing: reading a log takes far less, and a longer wait only delays the crash, since a phone's
+app is often closed within minutes. It is checked where waiting entries go, so the minute timer releases
+it up to a minute later. A function that is still running then blocks the queue, and nothing runs beside it:
+the reports behind it go without files, as do those that arrive until it returns.
+
+The functions run on a queue of their own, one report at a time, oldest first, so one may block, read
+files and call fsl. Under `.pending` it is asked at once, and the files wait on the phone with their report;
+a no deletes both, and what a function returns after it is thrown away, as after `resetSession()`. A second
+`enableCrashReports` sets the function for the reports that arrive after it, and with no function it takes
+the first away.
+
 Reports are read with one of Apple's two interfaces and never both, or a crash arrives twice:
 `MetricManager` from iOS 27, and `MXMetricManager` before it.
 

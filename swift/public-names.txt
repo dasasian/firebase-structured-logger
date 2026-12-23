@@ -40,7 +40,7 @@ FirebaseStructuredLogger: FSL.configure(appId:releaseId:consent:minSeverity:rate
 FirebaseStructuredLogger: FSL.configureTraces(_:) (swift.type.method)
 FirebaseStructuredLogger: FSL.currentPlaceLabels() (swift.type.method)
 FirebaseStructuredLogger: FSL.debug(_:labels:context:attachments:) (swift.type.method)
-FirebaseStructuredLogger: FSL.enableCrashReports(hangSeverity:) (swift.type.method)
+FirebaseStructuredLogger: FSL.enableCrashReports(hangSeverity:attachments:) (swift.type.method)
 FirebaseStructuredLogger: FSL.error(_:_:labels:context:attachments:file:line:function:) (swift.type.method)
 FirebaseStructuredLogger: FSL.httpsLogFunction(_:token:headers:) (swift.type.method)
 FirebaseStructuredLogger: FSL.info(_:labels:context:attachments:) (swift.type.method)

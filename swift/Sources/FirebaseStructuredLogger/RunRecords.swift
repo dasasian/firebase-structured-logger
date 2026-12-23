@@ -12,6 +12,9 @@ struct RunRecord: Codable, Equatable, Sendable {
     var trail: [JSONValue]
     /// The names of the labels that said who the user was, once that has changed within the run.
     var labelsOfAChangedUser: [String]?
+    /// `true` while the app's function for the files of a crash report runs. A record left with it is
+    /// of a run that ended in that function.
+    var isAskingTheAppForFiles: Bool?
 
     var changedAt: Date { Date(timeIntervalSince1970: Double(changedAtMilliseconds) / 1000) }
 }

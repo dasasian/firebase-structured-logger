@@ -126,6 +126,10 @@ struct WaitingEntries {
 
     var count: Int { items.count }
 
+    func contains(_ id: String) -> Bool {
+        items.contains { $0.id == id }
+    }
+
     var ids: [String] {
         items.sorted { $0.position < $1.position }.map(\.id)
     }
@@ -150,10 +154,7 @@ struct WaitingEntries {
 
     mutating func add(_ entry: Entry, at now: Date) {
         load(at: now)
-        var withoutAttachments = entry.payload
-        withoutAttachments.attachments = [:]
-        let attachments = entry.payload.attachments
-        let stored = StoredEntry(payload: withoutAttachments, attachmentNames: attachments.keys.sorted())
+        let (stored, attachments) = Self.storedApart(entry.payload)
         var item = Item(
             id: entry.id, position: nextPosition, writtenAtMilliseconds: entry.writtenAt.millisecondsSince1970,
             isFeedback: entry.isFeedback, bytes: 0
@@ -162,18 +163,45 @@ struct WaitingEntries {
             let text = try JSONEncoder().encode(stored)
             try folder.write(text, to: item.entryFile)
             item.bytes = text.count
-            let attachedBytes = attachments.values.reduce(0) { $0 + $1.count }
-            if !attachments.isEmpty, item.bytes + attachedBytes <= Self.byteLimit {
-                item.bytes += attachedBytes
-                folder.writeAttachmentsLater(attachments, to: item.attachmentsFile)
-            }
+            write(attachments, of: &item)
         } catch {
             Diagnostics.log.error("A log entry could not be saved, and waits in memory: \(String(describing: error), privacy: .private)")
             item.onlyInMemory = (stored, attachments)
-            item.bytes = attachments.values.reduce(0) { $0 + $1.count }
+            item.bytes = Self.bytes(of: attachments)
         }
         items.append(item)
         keepWithinLimits(at: now)
+    }
+
+    /// Gives a saved entry the attachments it did not have when it was written.
+    mutating func addAttachments(of entry: Entry, at now: Date) {
+        let (stored, attachments) = Self.storedApart(entry.payload)
+        replace(entry.id, with: stored)
+        guard let index = items.firstIndex(where: { $0.id == entry.id }) else { return }
+        if items[index].onlyInMemory != nil {
+            items[index].onlyInMemory?.attachments = attachments
+            items[index].bytes = Self.bytes(of: attachments)
+        } else {
+            write(attachments, of: &items[index])
+        }
+        keepWithinLimits(at: now)
+    }
+
+    private static func storedApart(_ payload: LogPayload) -> (StoredEntry, [String: Data]) {
+        var withoutAttachments = payload
+        withoutAttachments.attachments = [:]
+        return (StoredEntry(payload: withoutAttachments, attachmentNames: payload.attachments.keys.sorted()), payload.attachments)
+    }
+
+    private static func bytes(of attachments: [String: Data]) -> Int {
+        attachments.values.reduce(0) { $0 + $1.count }
+    }
+
+    private func write(_ attachments: [String: Data], of item: inout Item) {
+        let attachedBytes = Self.bytes(of: attachments)
+        if attachments.isEmpty || item.bytes + attachedBytes > Self.byteLimit { return }
+        item.bytes += attachedBytes
+        folder.writeAttachmentsLater(attachments, to: item.attachmentsFile)
     }
 
     mutating func read(_ id: String) -> Found? {
