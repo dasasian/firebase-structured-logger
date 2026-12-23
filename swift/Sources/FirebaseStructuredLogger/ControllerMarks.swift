@@ -73,6 +73,10 @@ final class ControllerMarks {
         var coversTheOthers: Bool
         var shownIn: WindowState?
         var around: [UUID] = []
+
+        @MainActor var showsNow: WindowState? {
+            controller?.viewIfLoaded?.window.map { WindowState(window: ObjectIdentifier($0), isHidden: $0.isHidden) }
+        }
     }
 
     private final class SwiftUIMark {
@@ -88,6 +92,7 @@ final class ControllerMarks {
     private let swiftUIMarksByView = NSMapTable<UIView, SwiftUIMark>.weakToStrongObjects()
     private var isLooking = false
     private var hasAChangeWithNoStepYet = false
+    private var hasAMarkInANewPlace = false
 
     private lazy var looksAfterEveryTurn: Void = {
         let afterUIKitHasDrawn = CFIndex.max
@@ -109,26 +114,32 @@ final class ControllerMarks {
             }
         } else {
             marks.append(Mark(controller: controller, screen: screen, coversTheOthers: coversTheOthers))
+            hasAMarkInANewPlace = true
         }
         look()
     }
 
     func follow(_ view: UIView, ofTheSwiftUIMark id: UUID) {
+        hasAMarkInANewPlace = true
         if swiftUIMarksByView.object(forKey: view) != nil { return }
         swiftUIMarksByView.setObject(SwiftUIMark(id), forKey: view)
     }
 
     /// Tells the client what changed since the last look. It adds no step: the next entry does, or
-    /// the end of the turn.
+    /// the end of the turn. What a mark is inside is read only when a mark came, went or moved: this
+    /// runs with every frame, and that reading is what takes time.
     func look() {
         if isLooking || marks.isEmpty { return }
+        let isAllAsBefore = !hasAMarkInANewPlace && marks.allSatisfy { $0.controller != nil && $0.showsNow == $0.shownIn }
+        if isAllAsBefore { return }
+        hasAMarkInANewPlace = false
         isLooking = true
         defer { isLooking = false }
         let client = FSLClient.shared
         var isAFingerMoving: Bool?
 
         for index in marks.indices {
-            guard let controller = marks[index].controller, let window = controller.viewIfLoaded?.window else {
+            guard let controller = marks[index].controller, let shownIn = marks[index].showsNow else {
                 if marks[index].shownIn != nil {
                     marks[index].shownIn = nil
                     hasAChangeWithNoStepYet = true
@@ -136,7 +147,6 @@ final class ControllerMarks {
                 }
                 continue
             }
-            let shownIn = WindowState(window: ObjectIdentifier(window), isHidden: window.isHidden)
             let isComing = marks[index].shownIn == nil
             if isComing {
                 let waits = isAFingerMoving ?? isAFingerMovingOneScreenOffAnother()

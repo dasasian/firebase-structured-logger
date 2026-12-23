@@ -431,7 +431,8 @@ must not modify the view hierarchy presented by this view controller"; the hiera
 belongs to the system, and `SFSafariViewController` may not be obscured. So the view of no size that a SwiftUI
 mark uses is not used here. A run loop observer compares each mark with `viewIfLoaded?.window`, at the end of
 every turn of the main thread, after UIKit has drawn. That also never loads a view, and tells of a hidden window
-with no notification.
+with no notification. A turn in which nothing came or went compares each mark's window and nothing more, some
+millionths of a second for ten marks: it runs with every frame.
 
 - A call to fsl on the main thread looks first, so what is logged in the completion of a `dismiss` names the screen
   beneath. A call from another thread has what the last turn saw.
