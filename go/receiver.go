@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"strconv"
@@ -81,7 +82,7 @@ func (h *logHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", "POST, OPTIONS")
 		sendError(w, http.StatusMethodNotAllowed, "Use POST")
 	case !h.allows(r):
-		sendError(w, http.StatusUnauthorized, "Unauthorized")
+		answerAtOnce(w, r, http.StatusUnauthorized, "Unauthorized", h.config.MaxBodyBytes)
 	default:
 		h.receive(w, r)
 	}
@@ -117,18 +118,28 @@ func (h *logHandler) allows(r *http.Request) (allowed bool) {
 	return h.authorize(r)
 }
 
-// refuseTooLarge answers and then throws the rest of the body away, with the connection left
-// open: closed while the caller is still sending, it gets a broken pipe and not the answer.
+// answerAtOnce refuses a request whose body has not been read: it answers, and then throws
+// away up to discardAtMost bytes of the body with the connection left open, since closed while
+// the caller is still sending, it gets a broken pipe and not the answer. HTTP/2 needs none of
+// this: the answer reaches the caller, who then stops sending.
+func answerAtOnce(w http.ResponseWriter, r *http.Request, status int, message string, discardAtMost int64) {
+	if r.ProtoMajor != 1 {
+		sendError(w, status, message)
+		return
+	}
+	response := http.NewResponseController(w)
+	response.EnableFullDuplex()
+	sendError(w, status, message)
+	response.Flush()
+	io.Copy(io.Discard, io.LimitReader(r.Body, discardAtMost))
+}
+
 func (h *logHandler) refuseTooLarge(w http.ResponseWriter, r *http.Request) {
 	message := "The request body is over 10 MB"
 	if h.config.MaxBodyBytes != defaultMaxBodyBytes {
 		message = "The request body is over " + strconv.FormatInt(h.config.MaxBodyBytes, 10) + " bytes"
 	}
-	response := http.NewResponseController(w)
-	response.EnableFullDuplex()
-	sendError(w, http.StatusRequestEntityTooLarge, message)
-	response.Flush()
-	io.Copy(io.Discard, r.Body)
+	answerAtOnce(w, r, http.StatusRequestEntityTooLarge, message, math.MaxInt64)
 }
 
 func (h *logHandler) receive(w http.ResponseWriter, r *http.Request) {

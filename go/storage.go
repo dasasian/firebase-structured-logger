@@ -21,7 +21,6 @@ import (
 
 const (
 	storageScope            = "https://www.googleapis.com/auth/devstorage.read_write"
-	storageEndpoint         = "https://storage.googleapis.com"
 	emulatorVariable        = "STORAGE_EMULATOR_HOST"
 	storageTries            = 3
 	defaultAttachmentPrefix = "logAttachments"
@@ -30,6 +29,7 @@ const (
 )
 
 var (
+	storageEndpoint    = "https://storage.googleapis.com"
 	storageRetryDelays = [storageTries - 1]time.Duration{200 * time.Millisecond, 800 * time.Millisecond}
 	saveAttemptTimeout = 30 * time.Second
 	readAttemptTimeout = 5 * time.Second
