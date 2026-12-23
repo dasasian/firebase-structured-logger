@@ -4,7 +4,7 @@ extension View {
     /// Names what this view shows as a screen while it is on show: the labels `screen`, `route` and
     /// `path`, and one `nav` step when it comes in front. The screen in front names the entries: one
     /// marked inside another, or else the one shown last. Mark a sheet's content where it is
-    /// presented, and write `.sheet` before `.fslScreen`, so the sheet's screen is inside this one.
+    /// presented.
     /// `path` is `route` with each `:key` replaced, in order, by the next of `ids`.
     public func fslScreen(_ name: StaticString, route: StaticString? = nil, ids: [String] = []) -> some View {
         modifier(ScreenMark(screen: ScreenMark.Screen(name: name.description, route: route?.description, ids: ids)))
