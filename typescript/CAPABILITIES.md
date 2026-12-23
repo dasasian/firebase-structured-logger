@@ -354,7 +354,7 @@ configureAttachments({ bucket: 'my-app-user-content', prefix: 'evidence' })
 ```
 
 ### Mistakes
-- `maxAttachmentBytes` raised past what the server takes, counting the third base64 adds → every send is refused and the entry is deleted after 7 days, its message too → keep it under three quarters of the server's request limit.
+- `maxAttachmentBytes` raised past what the server takes, counting the third base64 adds (`createHttpLogHandler` takes 10 MB, which the default 7,000,000 fits) → every send is refused and the entry is deleted after 7 days, its message too → keep it under three quarters of the server's request limit.
 - Base64 or a data URL passed as an attachment string (`toDataURL(`, `readAsDataURL(`, `.toString('base64')`) → it is stored as its letters, not as the file → pass the `Blob` or the `Buffer`.
 - A large payload placed in `context` or a label → a Cloud Logging entry over 256 KB fails to write → pass it as an attachment.
 - `configureAttachments(` inside a request handler or passed per handler → it is global → call it once at module load.
@@ -503,7 +503,8 @@ logError(err, { orderId })
 ### Gives
 - `withLogging` binds `functionName`, the verified `userId` and any labels to everything logged inside one handler call; they cannot leak into another request.
 - `withLogging` logs what the handler throws, with those labels, and throws the same value again. A plain `Error` or an error with a status of 500 or more is an `ERROR`; an `HttpsError` with a 4xx code is a `WARNING` with its code and status and no stack. An error already given to `logError(` is not logged again.
-- `createClientLogFunction` is a ready callable that receives browser logs. `createHttpLogHandler` is an `(req, res)` handler for Express or any Node server on Google Cloud, for backends that are not Cloud Functions.
+- `createClientLogFunction` is a ready callable that receives browser logs. `createHttpLogHandler` is an `(req, res)` handler for any Node server on Google Cloud, for backends that are not Cloud Functions. It needs no framework: it reads the body itself, up to 10 MB of JSON whatever the `Content-Type`, and uses a body a framework has parsed as it is. It asks `authorize` before it reads the body, and lets a browser send any header.
+- An entry can add fields to its line and replace none of fsl's or Google's. A reserved field in `jsonPayload` (such as `severity`, `message`, `timestamp`, `stack_trace`, `serviceContext` or `logging.googleapis.com/*`) and a damaged part (a breadcrumb that is no object, a stack that is no text, a label that is an object) are left out and the rest is written. `labels.ignoredFields` names them, `jsonPayload.ignoredFields` keeps their values. An entry is refused (400) only with no text as `message` or an unknown `severity`.
 
 ### Fits when
 - `onCall(`, `onSchedule(` or `onTaskDispatched(` handlers whose body is not wrapped in `withLogging(`.
@@ -533,16 +534,22 @@ export const logFrontendEvent = createClientLogFunction({ bucket: 'my-app.fireba
 ```
 Cloud Run or any Node server:
 ```ts
-import { createHttpLogHandler } from '@dasasian/firebase-structured-logger/functions'
+import { createServer } from 'http'
+import { initLogger, createHttpLogHandler } from '@dasasian/firebase-structured-logger/functions'
 
-app.use(express.json({ limit: '10mb' }))
-app.all('/log', createHttpLogHandler({ authorize: async (req) => isSignedIn(req) }))
+initLogger({ appId: 'my-app' })
+const receiveLog = createHttpLogHandler({ bucket: 'my-app.firebasestorage.app', authorize: async (req) => isSignedIn(req) })
+
+createServer(receiveLog).listen(Number(process.env.PORT ?? 8080))
 ```
+In an Express app, mount it with `app.all('/log', createHttpLogHandler({ authorize }))`. `isSignedIn` is the app's own check: a `fetch` to the page's own origin sends its cookies, and a check of a token needs the client to send it in `headers: { Authorization: … }`.
 
 ### Mistakes
 - `createHttpLogHandler({` without `authorize` → required; an open endpoint writes to the log bill on anyone's say-so → pass a function, or `'unauthenticated'` only when a gateway or IAM already gates it.
 - `app.post('/log', createHttpLogHandler(` → Express answers the browser's `OPTIONS` preflight itself, with no CORS headers, so the handler's own answer never runs and a page on another origin is blocked → mount it with `app.all`.
-- `createHttpLogHandler` mounted before `express.json()` → body parsing is the app's job → mount the parser first, with a limit that fits attachments.
+- `express.json()` or another body parser in front of `createHttpLogHandler` with its default limit → a parsed body is used as it is, so the parser refuses more than 100 KB, a small screenshot, with a 413 → remove it for this route, or give it `{ limit: '10mb' }`.
+- A middleware that reads the request body and does not set `req.body`, mounted before `createHttpLogHandler` → nothing is left to read and every entry is answered 400 → mount the handler first.
+- A sign-in check in front of `createHttpLogHandler` that also checks `OPTIONS` → the browser's preflight carries no token, so it is refused and the browser sends no log → let `OPTIONS` through to the handler.
 - `withLogging` inside `onSchedule(` or `onTaskDispatched(` without the event type → `request` is typed as `CallableRequest` and `tsc` rejects it → pass `ScheduledEvent` (from `firebase-functions/v2/scheduler`) or `Request<Data>` (from `firebase-functions/v2/tasks`) as the second type argument.
 - `withLogging` around an `onRequest(` handler → it takes one argument and `onRequest` handlers take `(req, res)` → leave it unwrapped.
 - `withLogging` used outside Cloud Functions → it is a Cloud Functions tool → use `logInfo` and friends directly.

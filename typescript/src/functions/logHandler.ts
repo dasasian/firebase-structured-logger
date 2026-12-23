@@ -1,8 +1,8 @@
 import type * as FirebaseHttps from 'firebase-functions/v2/https'
 import type { LogPayload, ErrorPayload } from '../shared/types'
-import { SEVERITIES } from '../shared/severity'
 import { warnDeprecated } from '../shared/deprecate'
-import { writeLog, cleanLabels } from './logger'
+import { writeLog } from './logger'
+import { readReceivedEntry } from './receivedEntry'
 import { configureSourceMapBucket, getSourceMap } from './sourceMapCache'
 import {
   parseStackTrace,
@@ -67,8 +67,6 @@ function resolveBucket(config: ClientLogHandlerConfig): string | undefined {
   if (config.bucketName !== undefined) warnDeprecated('bucketName', 'bucket')
   return config.bucket ?? config.bucketName
 }
-
-const VALID_SEVERITIES = new Set<string>(SEVERITIES)
 
 /**
  * What the bare handler throws.
@@ -180,6 +178,12 @@ async function symbolicateError(
 /**
  * Create an onCall handler that receives LogPayload from the client,
  * symbolicates stack traces, and writes structured entries to Cloud Logging.
+ *
+ * Only an entry with no text as its `message`, or an unknown `severity`, is refused. A
+ * damaged part is left out and the rest is written. A field of `jsonPayload` that fsl or
+ * Cloud Logging gives a meaning, such as `severity`, `stack_trace` or any
+ * `logging.googleapis.com/*`, never reaches the line. The label `ignoredFields` names what was
+ * left out, and `jsonPayload.ignoredFields` keeps the values.
  * With no argument, every option takes its default.
  *
  * @example
@@ -190,22 +194,16 @@ export function createClientLogHandler(config: ClientLogHandlerConfig = {}) {
   if (bucket) configureSourceMapBucket(bucket)
 
   return async (request: LogRequest): Promise<void> => {
-    const { message, severity, labels, jsonPayload } = request.data
-
-    if (!message || !severity) {
-      throw new ClientLogError('invalid-argument', 'Missing message or severity')
-    }
-
-    if (!VALID_SEVERITIES.has(severity)) {
-      throw new ClientLogError('invalid-argument', `Invalid severity: ${severity}`)
-    }
+    const entry = readReceivedEntry(request.data)
+    if ('refused' in entry) throw new ClientLogError('invalid-argument', entry.refused)
+    const { message, severity, labels, jsonPayload } = entry
 
     const isEmulator = process.env.FUNCTIONS_EMULATOR === 'true'
 
     try {
-      let processedError = jsonPayload?.error
+      let processedError = jsonPayload.error
       if (processedError?.stack && !isEmulator) {
-        const releaseId = labels?.releaseId ?? 'unknown'
+        const releaseId = labels.releaseId ?? 'unknown'
         processedError = await symbolicateError(
           releaseId,
           processedError,
@@ -217,10 +215,10 @@ export function createClientLogHandler(config: ClientLogHandlerConfig = {}) {
       writeLog({
         message,
         severity,
-        labels: cleanLabels(labels) as LogPayload['labels'],
+        labels,
         jsonPayload: { ...jsonPayload, error: processedError },
-        attachments: request.data.attachments,
-        timestamp: request.data.timestamp,
+        attachments: entry.attachments,
+        timestamp: entry.timestamp,
       })
     } catch (err) {
       console.error('[fsl] Error processing client log:', err)

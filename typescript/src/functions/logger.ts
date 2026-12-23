@@ -196,6 +196,11 @@ const PROTECTED_ENTRY_KEYS = new Set([
   "breadcrumbs",
 ]);
 
+function withoutIgnoredValues(entry: Entry): Entry {
+  const { ignoredFields: _valuesTheFullCopyKeeps, ...rest } = entry;
+  return rest;
+}
+
 /** Keep only the last 10 breadcrumbs, each with its `data` field removed. */
 function shrinkBreadcrumbs(entry: Entry): Entry {
   if (!Array.isArray(entry.breadcrumbs)) return entry;
@@ -287,7 +292,8 @@ function onlyFieldsFslWrites(entry: Entry): Entry {
 /**
  * Shrink a too-large entry, re-measuring after each step and stopping as soon
  * as it fits under MAX_ENTRY_BYTES. Order runs from least to most useful:
- * breadcrumb `data` first, then whole non-error payload keys, then the ends of
+ * the values of `ignoredFields` first, then
+ * breadcrumb `data`, then whole non-error payload keys, then the ends of
  * long texts and labels, then the tail of a stack. Error Reporting groups on
  * the type and the top frames, so those are kept longest.
  *
@@ -296,6 +302,7 @@ function onlyFieldsFslWrites(entry: Entry): Entry {
  */
 function shrinkEntry(original: Entry): Entry {
   const steps: Array<(entry: Entry) => Entry> = [
+    withoutIgnoredValues,
     shrinkBreadcrumbs,
     withoutOtherPayloadKeys,
     (entry) => withStacksOf(withTruncatedTexts(entry), original, Infinity),

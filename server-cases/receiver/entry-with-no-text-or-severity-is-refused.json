@@ -1,0 +1,79 @@
+{
+  "promise": "An entry is refused only when it has no text as its message or an unknown severity, or is no entry at all.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "receive",
+      "answer": 400,
+      "entry": {
+        "severity": "WARNING"
+      }
+    },
+    {
+      "do": "receive",
+      "answer": 400,
+      "entry": {
+        "message": "",
+        "severity": "WARNING"
+      }
+    },
+    {
+      "do": "receive",
+      "answer": 400,
+      "entry": {
+        "message": {
+          "a": 1
+        },
+        "severity": "WARNING"
+      }
+    },
+    {
+      "do": "receive",
+      "answer": 400,
+      "entry": {
+        "message": "m"
+      }
+    },
+    {
+      "do": "receive",
+      "answer": 400,
+      "entry": {
+        "message": "m",
+        "severity": "LOUD"
+      }
+    },
+    {
+      "do": "receive",
+      "answer": 400,
+      "entry": {
+        "message": "m",
+        "severity": {
+          "toString": 1
+        }
+      }
+    },
+    {
+      "do": "receive",
+      "body": "not json",
+      "answer": 400
+    },
+    {
+      "do": "receive",
+      "body": "null",
+      "answer": 400
+    },
+    {
+      "do": "receive",
+      "body": "[]",
+      "answer": 400
+    },
+    {
+      "do": "receive",
+      "body": "",
+      "answer": 400
+    }
+  ],
+  "lines": []
+}

@@ -1,0 +1,22 @@
+{
+  "promise": "A request that authorize refuses is answered 401 and writes nothing.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "receive",
+      "authorized": false,
+      "answer": 401,
+      "entry": {
+        "message": "sent",
+        "severity": "WARNING",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1"
+        }
+      }
+    }
+  ],
+  "lines": []
+}

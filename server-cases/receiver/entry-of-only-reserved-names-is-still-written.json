@@ -1,0 +1,41 @@
+{
+  "promise": "An entry whose jsonPayload holds nothing it may set is written all the same, and a sender cannot write the label that names what was left out.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "receive",
+      "answer": 204,
+      "entry": {
+        "message": "sent",
+        "severity": "WARNING",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1",
+          "ignoredFields": "nothing"
+        },
+        "jsonPayload": {
+          "severity": "ERROR"
+        }
+      }
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "sent",
+      "labels": {
+        "appId": "web",
+        "releaseId": "r1",
+        "ignoredFields": "labels.ignoredFields,severity"
+      },
+      "fields": {
+        "ignoredFields": {
+          "severity": "ERROR",
+          "labels.ignoredFields": "nothing"
+        }
+      }
+    }
+  ]
+}

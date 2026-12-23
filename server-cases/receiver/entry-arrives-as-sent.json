@@ -1,0 +1,85 @@
+{
+  "promise": "An entry gives one line with its labels, and a field that fsl does not know is written as it came.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "receive",
+      "answer": 204,
+      "entry": {
+        "message": "Payment slow",
+        "severity": "WARNING",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1",
+          "userId": "u1",
+          "screen": "Checkout",
+          "orderId": "o1"
+        },
+        "jsonPayload": {
+          "breadcrumbs": [
+            {
+              "timestamp": 1,
+              "type": "action",
+              "name": "pay",
+              "data": {
+                "total": 12
+              }
+            }
+          ],
+          "context": {
+            "ms": 9000
+          },
+          "error": {
+            "message": "slow",
+            "name": "SlowError"
+          },
+          "cartSize": 3,
+          "labels": {
+            "own": "field"
+          },
+          "Severity": "kept",
+          "severity ": "kept"
+        }
+      }
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "Payment slow",
+      "labels": {
+        "appId": "web",
+        "releaseId": "r1",
+        "userId": "u1",
+        "screen": "Checkout",
+        "orderId": "o1"
+      },
+      "context": {
+        "ms": 9000
+      },
+      "error": {
+        "message": "slow"
+      },
+      "fields": {
+        "breadcrumbs": [
+          {
+            "timestamp": 1,
+            "type": "action",
+            "name": "pay",
+            "data": {
+              "total": 12
+            }
+          }
+        ],
+        "cartSize": 3,
+        "labels": {
+          "own": "field"
+        },
+        "Severity": "kept",
+        "severity ": "kept"
+      }
+    }
+  ]
+}

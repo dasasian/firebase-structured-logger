@@ -1,0 +1,15 @@
+{
+  "promise": "The answer to OPTIONS allows the headers the browser asks for, and is given before anyone is authorized.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "preflight",
+      "asks": "authorization, content-type, x-firebase-appcheck, x-own-header",
+      "authorized": false,
+      "answer": 204
+    }
+  ],
+  "lines": []
+}

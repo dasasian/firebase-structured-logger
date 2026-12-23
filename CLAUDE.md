@@ -122,6 +122,13 @@ Three support modules, not suites themselves:
   transport saw; `cloudEntry()` builds a `gcloud logging read --format json` element.
   The fake project id and bucket are sentinels the suites assert never appear in output.
 
+`receiver` drives `createHttpLogHandler` over real sockets, with `FUNCTIONS_EMULATOR` unset: behind
+each framework shape, a dropped connection, a wrong length, the size limit. What every receiver in
+every language must do is not there but in `server-cases/receiver/`, which `serverCases` plays.
+`receivedAsBefore` holds the exact bytes that entries of fsl's own clients gave before the receiver
+read them part by part (`tests/fixtures/receivedAsBefore/`); a change there changes what an app's
+searches see, and `--record` writes it anew.
+
 `labelKeys` drives the client and functions loggers through every scenario that emits a
 label and fails on a key `BaseLabels` does not declare. `BaseLabels` is what `fsl logs`
 validates `--where labels.<key>` against and what the shipped `.d.ts` tells an agent fsl
@@ -298,7 +305,10 @@ The receiver is the server's half: `createHttpLogHandler`, `createClientLogFunct
 all, so every receiver follows the same rules.
 
 **It reads the request itself.** A request whose body nobody has parsed is read by the handler, up to 10 MB,
-as JSON whatever its `Content-Type`. A body that a framework has parsed is used as it is. So a server that
+as JSON whatever its `Content-Type`. A body that a framework has parsed is used as it is; a text or a
+`Buffer`, as a Firebase `onRequest` leaves a `text/plain` body, is read as JSON. A longer body is answered
+413 and the rest thrown away, with the connection left open: closed while the client is still sending, the
+client gets a broken pipe and not the answer. So a server that
 only receives logs needs no framework. Left to the app, it went wrong in two ways that look like nothing:
 `express.json()` skips a `fetch` with no `Content-Type`, and refuses more than 100 KB, a small screenshot.
 `authorize` is asked before the body is read, so a stranger cannot fill the memory.
@@ -310,11 +320,12 @@ came. A name that fsl or Google gives a meaning cannot come from an entry's `jso
 was possible: an entry marked `WARNING` was written as `EMERGENCY`, with another message.
 
 **A damaged part costs that part and not the entry.** A step that is no object, labels or an error that are
-none, a stack that is no text: each is left out and the rest is written. An error there would make the
+none, a stack or a label that is no text (a number or a boolean is written as text), a part nested more than
+1000 deep, which cannot be written at all: each is left out and the rest is written. An error there would make the
 client send the same entry again for seven days. Only an entry with no text as its message, or an unknown
 severity, is refused.
 
-**What was left out is on the entry.** The label `ignoredFields` names it, `severity,breadcrumbs`, so a
+**What was left out is on the entry.** The label `ignoredFields` names it, `breadcrumbs,severity`, so a
 search finds it with the app, the release and the screen that sent it. The values are in the body, under
 `ignoredFields`, because they can be worth something to the developer. They go first when a line is too
 long, and the full copy has them. There is no warning on the server: a sender of rubbish would fill the

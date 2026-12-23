@@ -1,0 +1,17 @@
+{
+  "promise": "A body over 10 MB is answered 413 and writes nothing.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "receive",
+      "body": {
+        "repeat": "x",
+        "times": 10485761
+      },
+      "answer": 413
+    }
+  ],
+  "lines": []
+}

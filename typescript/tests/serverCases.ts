@@ -1,16 +1,32 @@
 /**
  * The server cases (`server-cases/`, its README): each file is played through the real server
- * logger's public API, and every line it writes is compared with the file.
+ * logger's public API, and every line it writes is compared with the file. Those in
+ * `receiver/` send entries to `createHttpLogHandler` over a real socket, with Storage
+ * replaced by a map.
  *
  * Run: npx tsx tests/serverCases.ts
  */
 
 import { AsyncLocalStorage } from 'async_hooks'
 import fs from 'fs'
+import http from 'http'
+import type { AddressInfo } from 'net'
 import path from 'path'
 import { isDeepStrictEqual } from 'util'
+import { File } from '@google-cloud/storage'
+import { initializeApp } from 'firebase-admin/app'
 import { HttpsError, type CallableRequest, type FunctionsErrorCode } from 'firebase-functions/v2/https'
-import { initLogger, withLogging, logError, logInfo, logWarn, logDebug } from '../src/functions/index.js'
+import {
+  initLogger,
+  withLogging,
+  logError,
+  logInfo,
+  logWarn,
+  logDebug,
+  configureAttachments,
+  createHttpLogHandler,
+} from '../src/functions/index.js'
+import { resetAttachmentConfig } from '../src/functions/sourceMapCache.js'
 import { runWithTrace, traceIdFromHeaders } from '../src/functions/traceContext.js'
 import type { LogSeverity } from '../src/shared/types.js'
 import { assert, reportResults } from './testHelpers.js'
@@ -24,6 +40,17 @@ type HandlerStep =
   | { do: 'returns' | 'failsWithLoggedError' | 'failsWithInnerError'; in: string }
   | { do: 'refuses'; in: string; code: FunctionsErrorCode; status: number; message: string }
   | { do: 'fails'; in: string; type: string; message: string }
+type ReceiverStep =
+  | { do: 'receive'; entry?: unknown; body?: Text; headers?: Labels; authorized?: boolean; answer: number }
+  | { do: 'preflight'; asks: string; authorized?: boolean; answer: number }
+type Step = RequestStep | HandlerStep | ReceiverStep
+
+interface ExpectedFile {
+  line: number
+  name: string
+  text?: string
+  fields?: Record<string, unknown>
+}
 
 interface ExpectedLine {
   severity: string
@@ -33,13 +60,15 @@ interface ExpectedLine {
   error?: { message: Text; cause?: string }
   trace?: string
   reportedAs?: { service: string; version?: string }
+  fields?: Record<string, unknown>
 }
 
 interface ServerCase {
   promise: string
-  setup: { appId: string; minSeverity?: LogSeverity; project?: string }
-  steps: (RequestStep | HandlerStep)[]
+  setup: { appId: string; minSeverity?: LogSeverity; project?: string; saves?: 'fail' }
+  steps: Step[]
   lines: ExpectedLine[]
+  files?: ExpectedFile[]
 }
 
 interface OpenRequest {
@@ -53,9 +82,10 @@ const CASES = path.resolve(process.cwd(), '..', 'server-cases')
 const CLOUD_RUN_CUTS_A_LINE_AT = 102_400
 const LABELS = 'logging.googleapis.com/labels'
 const TRACE = 'logging.googleapis.com/trace'
-const CASE_FIELDS = ['promise', 'setup', 'steps', 'lines']
-const SETUP_FIELDS = ['appId', 'minSeverity', 'project']
-const EXPECTED_FIELDS = ['severity', 'message', 'labels', 'context', 'error', 'trace', 'reportedAs']
+const CASE_FIELDS = ['promise', 'setup', 'steps', 'lines', 'files']
+const SETUP_FIELDS = ['appId', 'minSeverity', 'project', 'saves']
+const EXPECTED_FIELDS = ['severity', 'message', 'labels', 'context', 'error', 'trace', 'reportedAs', 'fields']
+const FILE_FIELDS = ['line', 'name', 'text', 'fields']
 const WRITTEN_FIELDS = ['severity', 'message', LABELS, TRACE, 'stack_trace', 'serviceContext', 'error', 'context']
 const STEP_FIELDS: Record<string, string[]> = {
   request: ['as', 'in', 'functionName', 'userId', 'labels', 'headers'],
@@ -68,6 +98,8 @@ const STEP_FIELDS: Record<string, string[]> = {
   fails: ['in', 'type', 'message'],
   failsWithLoggedError: ['in'],
   failsWithInnerError: ['in'],
+  receive: ['entry', 'body', 'headers', 'authorized', 'answer'],
+  preflight: ['asks', 'authorized', 'answer'],
 }
 const ENDS_A_REQUEST = ['returns', 'refuses', 'fails', 'failsWithLoggedError', 'failsWithInnerError']
 
@@ -84,6 +116,13 @@ function refuseUnknownFields(found: object, known: string[], where: string): voi
   if (unknown.length > 0) throw new Error(`${where} has the unknown field ${unknown.join(', ')}`)
 }
 
+function expandRepeats(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(expandRepeats)
+  if (typeof value !== 'object' || value === null) return value
+  if ('repeat' in value && 'times' in value) return textOf(value as Text)
+  return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, expandRepeats(inner)]))
+}
+
 function checkCase(found: ServerCase): void {
   refuseUnknownFields(found, CASE_FIELDS, 'the case')
   refuseUnknownFields(found.setup, SETUP_FIELDS, 'setup')
@@ -92,6 +131,7 @@ function checkCase(found: ServerCase): void {
     const fields = STEP_FIELDS[step.do]
     if (!fields) throw new Error(`unknown step ${step.do}`)
     refuseUnknownFields(step, ['do', ...fields], step.do)
+    if (step.do === 'receive' || step.do === 'preflight') continue
     if (step.in !== undefined && !open.has(step.in)) throw new Error(`${step.do} is in the request ${step.in}, which is not open`)
     if (step.do === 'request') open.set(step.as, step.in)
     if (!ENDS_A_REQUEST.includes(step.do)) continue
@@ -101,6 +141,7 @@ function checkCase(found: ServerCase): void {
   }
   if (open.size > 0) throw new Error(`the request ${[...open.keys()].join(', ')} never ends`)
   for (const line of found.lines) refuseUnknownFields(line, EXPECTED_FIELDS, 'a line')
+  for (const file of found.files ?? []) refuseUnknownFields(file, FILE_FIELDS, 'a file')
 }
 
 function errorOfType(type: string, message: string, cause?: string): Error {
@@ -183,10 +224,44 @@ async function writtenWhile(run: () => Promise<void>): Promise<string[]> {
   return written.filter((write) => !write.startsWith('[fsl]')).map((write) => write.trimEnd())
 }
 
-async function play(found: ServerCase): Promise<void> {
+const saved = new Map<string, string>()
+let savesFail = false
+File.prototype.save = async function save(this: File, data: unknown): Promise<void> {
+  if (savesFail) throw new Error('the case says that saving fails')
+  saved.set(this.name, String(data))
+}
+
+async function sendToReceiver(step: ReceiverStep): Promise<Response> {
+  const handler = createHttpLogHandler({ authorize: step.authorized === false ? () => false : 'unauthenticated' })
+  const server = http.createServer(handler)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+  try {
+    if (step.do === 'preflight') {
+      return await fetch(url, { method: 'OPTIONS', headers: { 'Access-Control-Request-Headers': step.asks } })
+    }
+    const body = step.body === undefined ? JSON.stringify(expandRepeats(step.entry)) : textOf(step.body)
+    return await fetch(url, { method: 'POST', headers: step.headers, body: Buffer.from(body) })
+  } finally {
+    server.close()
+  }
+}
+
+async function receive(step: ReceiverStep, savedByAnAnswer: Map<string, string>): Promise<void> {
+  const response = await sendToReceiver(step)
+  for (const [name, content] of saved) savedByAnAnswer.set(name, content)
+  if (response.status !== step.answer) throw new Error(`answered ${response.status}, not ${step.answer}: ${await response.text()}`)
+  if (step.do !== 'preflight') return
+  const allowed = (response.headers.get('access-control-allow-headers') ?? '').toLowerCase().split(/\s*,\s*/)
+  const missing = step.asks.toLowerCase().split(/\s*,\s*/).filter((name) => !allowed.includes(name))
+  if (missing.length > 0) throw new Error(`the preflight does not allow ${missing.join(', ')}`)
+}
+
+async function play(found: ServerCase, savedByAnAnswer: Map<string, string>): Promise<void> {
   const requests = new Map<string, OpenRequest>()
   for (const step of found.steps) {
-    if (step.do === 'request') requests.set(step.as, step.in === undefined ? openRequest(step) : requests.get(step.in)!.openInside(step))
+    if (step.do === 'receive' || step.do === 'preflight') await receive(step, savedByAnAnswer)
+    else if (step.do === 'request') requests.set(step.as, step.in === undefined ? openRequest(step) : requests.get(step.in)!.openInside(step))
     else if (step.in === undefined) log(step)
     else await requests.get(step.in)!.play(step)
   }
@@ -194,12 +269,17 @@ async function play(found: ServerCase): Promise<void> {
 }
 
 function comparable(expected: ExpectedLine): Record<string, unknown> {
-  const { error } = expected
-  return { ...expected, message: textOf(expected.message), ...(error ? { error: { ...error, message: textOf(error.message) } } : {}) }
+  const { error, fields } = expected
+  return {
+    ...expected,
+    message: textOf(expected.message),
+    ...(error ? { error: { ...error, message: textOf(error.message) } } : {}),
+    ...(fields ? { fields: expandRepeats(fields) } : {}),
+  }
 }
 
 function asExpectedLine(written: Record<string, unknown>, expected: ExpectedLine | undefined): Record<string, unknown> {
-  refuseUnknownFields(written, WRITTEN_FIELDS, 'a written line')
+  const others = Object.entries(written).filter(([field]) => !WRITTEN_FIELDS.includes(field))
   const { logId: _logId, ...labels } = written[LABELS] as Labels
   if (labels.errorType !== undefined) {
     if (expected?.labels.errorType === undefined) delete labels.errorType
@@ -215,6 +295,7 @@ function asExpectedLine(written: Record<string, unknown>, expected: ExpectedLine
     ...(error ? { error: { message: error.message, ...(error.cause !== undefined ? { cause: error.cause } : {}) } } : {}),
     ...(written[TRACE] !== undefined ? { trace: written[TRACE] } : {}),
     ...(written.serviceContext !== undefined ? { reportedAs: written.serviceContext } : {}),
+    ...(others.length > 0 ? { fields: Object.fromEntries(others) } : {}),
   }
 }
 
@@ -222,7 +303,20 @@ function endsWithoutAListedType(found: ServerCase, line: Record<string, unknown>
   return found.steps.some((step) => step.do === 'refuses' && step.message === line.message)
 }
 
-function compare(found: ServerCase, raw: string[]): void {
+function compareFiles(expected: ExpectedFile[], lines: Record<string, unknown>[], savedByAnAnswer: Map<string, string>): void {
+  const paths = expected.map((file) => `logAttachments/${(lines[file.line - 1][LABELS] as Labels).logId}/${file.name}`)
+  const found = [...savedByAnAnswer.keys()]
+  if (!isDeepStrictEqual([...found].sort(), [...paths].sort())) throw new Error(`saved by the answer: ${found.join(', ') || 'nothing'}; expected: ${paths.join(', ') || 'nothing'}`)
+  for (const [i, file] of expected.entries()) {
+    const content = savedByAnAnswer.get(paths[i])!
+    if (file.text !== undefined && content !== file.text) throw new Error(`${file.name} holds something else`)
+    for (const [field, value] of Object.entries(file.fields ?? {})) {
+      if (!isDeepStrictEqual(JSON.parse(content)[field], expandRepeats(value))) throw new Error(`${file.name} has another ${field}`)
+    }
+  }
+}
+
+function compare(found: ServerCase, raw: string[], savedByAnAnswer: Map<string, string>): void {
   const lines = raw.map((text) => {
     if (Buffer.byteLength(text) >= CLOUD_RUN_CUTS_A_LINE_AT) throw new Error('a line is longer than Cloud Run takes')
     return JSON.parse(text) as Record<string, unknown>
@@ -237,14 +331,20 @@ function compare(found: ServerCase, raw: string[]): void {
   }
   const written = lines.map((line, i) => asExpectedLine(line, found.lines[i]))
   const expected = found.lines.map(comparable)
+  compareFiles(found.files ?? [], lines, savedByAnAnswer)
   if (!isDeepStrictEqual(written, expected)) {
     throw new Error(`\n    written:  ${JSON.stringify(written).replace(/x{20,}/g, (run) => `x*${run.length}`).slice(0, 1500)}\n    expected: ${JSON.stringify(expected).replace(/x{20,}/g, (run) => `x*${run.length}`).slice(0, 1500)}`)
   }
 }
 
+function caseFiles(folder: string): string[] {
+  return fs.readdirSync(path.join(CASES, folder)).filter((name) => name.endsWith('.json')).sort().map((name) => path.join(folder, name))
+}
+
 async function main(): Promise<void> {
-  const files = fs.readdirSync(CASES).filter((name) => name.endsWith('.json')).sort()
-  assert('there are server cases to play', files.length > 0)
+  initializeApp({ projectId: 'demo-server-cases' })
+  const files = [...caseFiles('.'), ...caseFiles('receiver')]
+  assert('there are server cases to play', caseFiles('.').length > 0 && caseFiles('receiver').length > 0)
   for (const file of files) {
     try {
       const found = JSON.parse(fs.readFileSync(path.join(CASES, file), 'utf-8')) as ServerCase
@@ -252,7 +352,12 @@ async function main(): Promise<void> {
       if (found.setup.project) process.env.GOOGLE_CLOUD_PROJECT = found.setup.project
       else delete process.env.GOOGLE_CLOUD_PROJECT
       initLogger({ appId: found.setup.appId, minSeverity: found.setup.minSeverity })
-      compare(found, await writtenWhile(() => play(found)))
+      resetAttachmentConfig()
+      if (found.files) configureAttachments({ bucket: 'case-bucket' })
+      savesFail = found.setup.saves === 'fail'
+      saved.clear()
+      const savedByAnAnswer = new Map<string, string>()
+      compare(found, await writtenWhile(() => play(found, savedByAnAnswer)), savedByAnAnswer)
       assert(`${file}: ${found.promise}`, true)
     } catch (failure) {
       assert(file, false, failure instanceof Error ? failure.message : String(failure))

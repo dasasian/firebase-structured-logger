@@ -4,7 +4,9 @@ Each `.json` file here is what happened on a server and every log line it must w
 server logger has a runner that plays all of them through its public API. `payload-cases/` does the
 same for the clients: what an app sends. This folder is what a server writes.
 
-The Node runner is `typescript/tests/serverCases.ts`.
+The Node runner is `typescript/tests/serverCases.ts`. It plays this folder and `receiver/`, the
+cases of the receiver of the apps' entries. The Go runner plays this folder only: it takes
+`receiver/` in with its receiver (#125).
 
 ## A case
 
@@ -29,7 +31,7 @@ The Node runner is `typescript/tests/serverCases.ts`.
 }
 ```
 
-All four top fields are required, and there are no others. In `setup` only `appId` is required.
+The four top fields above are required, and `files` is the only other. In `setup` only `appId` is required.
 Without `minSeverity` the logger's own default holds, which is `WARNING` on a live server.
 
 ## Steps
@@ -53,6 +55,33 @@ another before that one.
 
 A message can be `{"repeat": "x", "times": 9, "then": "…"}` in place of a text.
 
+## A receiver's steps
+
+Each is one HTTP request to the log receiver, over a socket, and the next step starts when it is
+answered.
+
+| `do` | Fields | What happens |
+|---|---|---|
+| `receive` | `entry` or `body`, `headers?`, `authorized?`, `answer` | A `POST` of `entry` as JSON, or of the text `body`. It has no `Content-Type` unless `headers` gives one. |
+| `preflight` | `asks`, `authorized?`, `answer` | An `OPTIONS` that asks to send the headers in `asks`. The answer must allow every one. |
+
+`answer` is the status. With `"authorized": false` the receiver's check says no; without it, yes.
+An object `{"repeat": "x", "times": 9}` anywhere in `entry`, or in a line's `fields` or a file's,
+stands for the text.
+
+## Files
+
+A case with `files`, also an empty list, gives the receiver a bucket; a case without it has none.
+`setup.saves` is `"fail"` when every save must fail. `files` lists every object that was saved by
+the time of the answers, under `logAttachments/<logId>/<name>`:
+
+| Field | Meaning |
+|---|---|
+| `line` | The number of the line, from 1, whose `logId` is in the object's name. |
+| `name` | The file's name. |
+| `text?` | What it holds. |
+| `fields?` | Where it holds JSON, fields of it that must be equal. |
+
 ## Lines
 
 `lines` holds every line written, in order. One more, one fewer or another order is a failure.
@@ -65,6 +94,7 @@ A message can be `{"repeat": "x", "times": 9, "then": "…"}` in place of a text
 | `error?` | `error.message`, and `error.cause` when named. Left out: the line has no `error`. |
 | `trace?` | `logging.googleapis.com/trace`. Left out: the line has none. |
 | `reportedAs?` | `serviceContext`; the line must also have a `stack_trace`. Left out: it has neither. |
+| `fields?` | Every other field of the line, whole. Left out: the line has no other. |
 
 A field of a line that is none of these is a failure. So is a line of 102,400 bytes or more, where
 Cloud Run cuts it.
@@ -79,6 +109,9 @@ there, and is not listed.
 `[fsl]` and are not lines.
 
 ## Changing a case
+
+**`labels.ignoredFields`** lists its names in the order of their characters, so two languages
+write the same text. A case that leaves a part out says it in `fields.ignoredFields` too.
 
 A case goes in when the Node logger passes it, or with the change that makes it pass. Before it
 goes in, break the behaviour it promises and see it fail.

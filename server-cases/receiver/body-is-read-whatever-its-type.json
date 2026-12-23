@@ -1,0 +1,76 @@
+{
+  "promise": "The receiver reads the body as JSON with no Content-Type and with any.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "receive",
+      "answer": 204,
+      "entry": {
+        "message": "sent",
+        "severity": "WARNING",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1"
+        }
+      }
+    },
+    {
+      "do": "receive",
+      "headers": {
+        "Content-Type": "text/plain;charset=UTF-8"
+      },
+      "answer": 204,
+      "entry": {
+        "message": "sent",
+        "severity": "WARNING",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1"
+        }
+      }
+    },
+    {
+      "do": "receive",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "answer": 204,
+      "entry": {
+        "message": "sent",
+        "severity": "WARNING",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1"
+        }
+      }
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "sent",
+      "labels": {
+        "appId": "web",
+        "releaseId": "r1"
+      }
+    },
+    {
+      "severity": "WARNING",
+      "message": "sent",
+      "labels": {
+        "appId": "web",
+        "releaseId": "r1"
+      }
+    },
+    {
+      "severity": "WARNING",
+      "message": "sent",
+      "labels": {
+        "appId": "web",
+        "releaseId": "r1"
+      }
+    }
+  ]
+}

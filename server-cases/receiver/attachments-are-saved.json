@@ -1,0 +1,54 @@
+{
+  "promise": "An entry's attachments are saved under its logId, one that is no text left out.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "receive",
+      "answer": 204,
+      "entry": {
+        "message": "sent",
+        "severity": "WARNING",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1"
+        },
+        "attachments": {
+          "state.json": "eyJjYXJ0IjpbXX0=",
+          "note.txt": "aGVsbG8=",
+          "bad": 5
+        }
+      }
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "sent",
+      "labels": {
+        "appId": "web",
+        "releaseId": "r1",
+        "hasAttachments": "true",
+        "ignoredFields": "attachments.bad"
+      },
+      "fields": {
+        "ignoredFields": {
+          "attachments.bad": 5
+        }
+      }
+    }
+  ],
+  "files": [
+    {
+      "line": 1,
+      "name": "note.txt",
+      "text": "hello"
+    },
+    {
+      "line": 1,
+      "name": "state.json",
+      "text": "{\"cart\":[]}"
+    }
+  ]
+}

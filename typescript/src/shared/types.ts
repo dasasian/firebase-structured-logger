@@ -81,6 +81,12 @@ export interface BaseLabels {
    * `maxAttachmentBytes` allows, unreadable, or not kept for a later send. Client entries only.
    */
   attachmentsFailed?: string
+  /**
+   * What the receiver left out of an entry it received: names joined with `,`, e.g.
+   * `breadcrumbs,severity`, or `error.stack`. A field the entry may not set, or a damaged part.
+   * The values are in the body under `ignoredFields`, and in the full copy of a shortened entry.
+   */
+  ignoredFields?: string
   /** The phone's hardware model, e.g. `iPhone18,1`. iOS client entries only. */
   deviceModel?: string
   /** The version of iOS, e.g. `27.2`. iOS client entries only. */
@@ -92,7 +98,8 @@ export const BASE_LABEL_KEYS = [
   'appId', 'userId', 'screen', 'platform', 'browser', 'releaseId', 'errorType', 'errorCategory',
   'route', 'path', 'view', 'routeSource', 'repeatKey', 'repeatOf', 'repeatCount', 'firstSeen',
   'lastSeen', 'sentLate', 'truncated', 'hasAttachments', 'logId', 'functionName', 'trace', 'run',
-  'slow', 'step', 'feedback', 'clientEntryId', 'attachmentsFailed', 'deviceModel', 'osVersion',
+  'slow', 'step', 'feedback', 'clientEntryId', 'attachmentsFailed', 'ignoredFields', 'deviceModel',
+  'osVersion',
 ] as const satisfies readonly (keyof BaseLabels)[]
 
 /**

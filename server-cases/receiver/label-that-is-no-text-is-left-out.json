@@ -1,0 +1,54 @@
+{
+  "promise": "A label whose value is a number or a boolean is written as text; an object or a list is left out and named.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "receive",
+      "answer": 204,
+      "entry": {
+        "message": "sent",
+        "severity": "WARNING",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1",
+          "count": 2,
+          "paid": true,
+          "none": null,
+          "cart": {
+            "toString": 1
+          },
+          "ids": [
+            1,
+            2
+          ]
+        }
+      }
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "sent",
+      "labels": {
+        "appId": "web",
+        "releaseId": "r1",
+        "count": "2",
+        "paid": "true",
+        "ignoredFields": "labels.cart,labels.ids"
+      },
+      "fields": {
+        "ignoredFields": {
+          "labels.cart": {
+            "toString": 1
+          },
+          "labels.ids": [
+            1,
+            2
+          ]
+        }
+      }
+    }
+  ]
+}

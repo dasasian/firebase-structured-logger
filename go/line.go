@@ -35,7 +35,7 @@ var keysFslWrites = map[string]bool{
 	"repeatKey": true, "repeatOf": true, "repeatCount": true, "firstSeen": true, "lastSeen": true, "sentLate": true,
 	"truncated": true, "hasAttachments": true, "logId": true, "functionName": true, "trace": true, "run": true,
 	"slow": true, "step": true, "feedback": true, "clientEntryId": true, "attachmentsFailed": true, "deviceModel": true,
-	"osVersion": true,
+	"ignoredFields": true, "osVersion": true,
 }
 
 var severityRank = map[Severity]int{

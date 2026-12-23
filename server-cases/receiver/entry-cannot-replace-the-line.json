@@ -1,0 +1,85 @@
+{
+  "promise": "No field of an entry's jsonPayload replaces what fsl or Google give a meaning; the line names it and keeps its value.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "receive",
+      "answer": 204,
+      "entry": {
+        "message": "sent",
+        "severity": "WARNING",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1"
+        },
+        "jsonPayload": {
+          "severity": "EMERGENCY",
+          "message": "forged",
+          "time": "2020-01-01T00:00:00Z",
+          "timestamp": {
+            "seconds": 1,
+            "nanos": 0
+          },
+          "timestampSeconds": 1,
+          "timestampNanos": 2,
+          "httpRequest": {
+            "status": 500
+          },
+          "serviceContext": {
+            "service": "other"
+          },
+          "stack_trace": "Error: forged\n    at a (b.js:1:1)",
+          "@type": "type.googleapis.com/forged",
+          "eventTime": "2020-01-01T00:00:00Z",
+          "ignoredFields": "forged",
+          "logging.googleapis.com/labels": {
+            "appId": "other"
+          },
+          "logging.googleapis.com/trace": "projects/x/traces/1",
+          "logging.googleapis.com/spanId": "1"
+        }
+      }
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "sent",
+      "labels": {
+        "appId": "web",
+        "releaseId": "r1",
+        "ignoredFields": "@type,eventTime,httpRequest,ignoredFields,logging.googleapis.com/labels,logging.googleapis.com/spanId,logging.googleapis.com/trace,message,serviceContext,severity,stack_trace,time,timestamp,timestampNanos,timestampSeconds"
+      },
+      "fields": {
+        "ignoredFields": {
+          "severity": "EMERGENCY",
+          "message": "forged",
+          "time": "2020-01-01T00:00:00Z",
+          "timestamp": {
+            "seconds": 1,
+            "nanos": 0
+          },
+          "timestampSeconds": 1,
+          "timestampNanos": 2,
+          "httpRequest": {
+            "status": 500
+          },
+          "serviceContext": {
+            "service": "other"
+          },
+          "stack_trace": "Error: forged\n    at a (b.js:1:1)",
+          "@type": "type.googleapis.com/forged",
+          "eventTime": "2020-01-01T00:00:00Z",
+          "ignoredFields": "forged",
+          "logging.googleapis.com/labels": {
+            "appId": "other"
+          },
+          "logging.googleapis.com/trace": "projects/x/traces/1",
+          "logging.googleapis.com/spanId": "1"
+        }
+      }
+    }
+  ]
+}

@@ -473,7 +473,7 @@ async function testEveryFieldInTurnFits() {
     ['breadcrumb data of a client entry', () => client({ jsonPayload: { breadcrumbs: crumbs({ data: { blob: huge } }) } })],
     ['breadcrumb names of a client entry', () => client({ jsonPayload: { breadcrumbs: crumbs({ name: huge }) } })],
     ['a field of a client error fsl does not know', () => client({ jsonPayload: { error: { message: 'm', name: 'E', extra: huge } } })],
-    ['a message that is not text', () => client({ message: { blob: huge } })],
+    ['a message that is not text', () => log.warning({ blob: huge } as never)],
     ['multi-byte text', () => log.error(new Error('é€😀'.repeat(30_000)))],
     ['multi-byte text, one byte off', () => log.error(new Error(`a${'😀'.repeat(HUGE)}`))],
     ...[0, 1, 2, 3].map((offset): [string, () => unknown] => [`emoji after ${offset} letters`, () => log.warning(`${'a'.repeat(offset)}${'😀'.repeat(HUGE)}`)]),
@@ -552,7 +552,8 @@ async function testAHandMadePayloadCannotPassTheLimit() {
   for (const severity of ['ERROR', 'WARNING']) {
     const line = await writtenBy(hostile(severity))
     assertFits(`a hostile ${severity}`, line)
-    assert(`a hostile ${severity}: the first frame remains`, stackTraceOf(line).includes('at fn0_'), stackTraceOf(line).slice(-80))
+    const stack = severity === 'ERROR' ? stackTraceOf(line) : String((line?.entry.error as { stack?: string } | undefined)?.stack ?? '')
+    assert(`a hostile ${severity}: the first frame remains`, stack.includes('at fn0_'), stack.slice(-80))
   }
 }
 

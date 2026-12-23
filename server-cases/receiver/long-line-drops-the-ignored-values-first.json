@@ -1,0 +1,81 @@
+{
+  "promise": "On a line too long, the values left out go before anything the entry may set, and the full copy has them.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "receive",
+      "answer": 204,
+      "entry": {
+        "message": "sent",
+        "severity": "WARNING",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1"
+        },
+        "jsonPayload": {
+          "breadcrumbs": [
+            {
+              "timestamp": 1,
+              "type": "action",
+              "name": "pay",
+              "data": {
+                "total": 12
+              }
+            }
+          ],
+          "context": {
+            "a": 1
+          },
+          "severity": {
+            "repeat": "x",
+            "times": 100000
+          }
+        }
+      }
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "sent",
+      "labels": {
+        "appId": "web",
+        "releaseId": "r1",
+        "ignoredFields": "severity",
+        "truncated": "true",
+        "hasAttachments": "true"
+      },
+      "context": {
+        "a": 1
+      },
+      "fields": {
+        "breadcrumbs": [
+          {
+            "timestamp": 1,
+            "type": "action",
+            "name": "pay",
+            "data": {
+              "total": 12
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "files": [
+    {
+      "line": 1,
+      "name": "fsl-overflow.json",
+      "fields": {
+        "ignoredFields": {
+          "severity": {
+            "repeat": "x",
+            "times": 100000
+          }
+        }
+      }
+    }
+  ]
+}

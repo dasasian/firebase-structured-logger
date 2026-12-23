@@ -10,6 +10,8 @@
  */
 
 import fs from 'fs'
+import { createServer } from 'http'
+import type { AddressInfo } from 'net'
 import path from 'path'
 import { assert, reportResults } from './testHelpers.js'
 import { DEPRECATED_DECLARATIONS, DEPRECATED_CLI_FLAGS, DEPRECATED_ENVIRONMENT_VARIABLES } from './deprecatedList.js'
@@ -135,6 +137,29 @@ function testExamplesImportRealSymbols() {
     }
   }
   assert('some symbols were checked', checked > 20, String(checked))
+}
+
+async function testClientExamplesAreAcceptedByTheReceiver() {
+  console.log('\nTest: every logFunction example, run as written, is accepted by createHttpLogHandler')
+  const examples = codeBlocks(capabilities).flatMap((block) => [...block.code.matchAll(/logFunction: (async \(payload\) => \{\n[\s\S]*?\n {2}\}),/g)].map((m) => m[1]))
+  assert('there are fetch examples to run', examples.length >= 3, String(examples.length))
+
+  const server = createServer(functions.createHttpLogHandler({ authorize: 'unauthenticated' }))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const fetchFromThePagesOrigin = (path: string, init: RequestInit) => fetch(address + path, init)
+  try {
+    for (const [i, example] of examples.entries()) {
+      const logFunction = new Function('fetch', `return ${example}`)(fetchFromThePagesOrigin) as (payload: unknown) => Promise<void>
+      const refusal = await logFunction({ message: 'from an example', severity: 'WARNING', labels: {} }).then(() => '', String)
+      assert(`example ${i + 1} is accepted`, refusal === '', refusal)
+    }
+  } finally {
+    server.close()
+    server.closeAllConnections()
+  }
+  const receiving = sectionPart('withLogging and createHttpLogHandler', 'Add')
+  assert('the receiving end has an example that needs no framework', receiving.includes('createServer(receiveLog)') && !receiving.includes('express.json'))
 }
 
 function mistakesOf(titlePattern: RegExp): string {
@@ -384,4 +409,9 @@ testClientInitExamplesPassEveryRequiredField()
 testLabelsTypeIsAnAliasAndExpressExampleMountsWithAppAll()
 testEveryDeprecatedNameHasAMistakesLine()
 testPackaging()
-reportResults()
+testClientExamplesAreAcceptedByTheReceiver()
+  .then(reportResults)
+  .catch((err) => {
+    console.error(err)
+    process.exit(1)
+  })

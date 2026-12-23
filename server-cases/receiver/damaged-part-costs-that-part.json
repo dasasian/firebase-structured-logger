@@ -1,0 +1,171 @@
+{
+  "promise": "A part of an entry that is not what its name says is left out and named, and the rest is written.",
+  "setup": {
+    "appId": "example-app"
+  },
+  "steps": [
+    {
+      "do": "receive",
+      "answer": 204,
+      "entry": {
+        "message": "sent",
+        "severity": "WARNING",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1"
+        },
+        "jsonPayload": {
+          "breadcrumbs": [
+            null,
+            {
+              "timestamp": 1,
+              "type": "action",
+              "name": "pay"
+            },
+            "x",
+            5,
+            []
+          ],
+          "error": "boom",
+          "context": {
+            "a": 1
+          }
+        }
+      }
+    },
+    {
+      "do": "receive",
+      "answer": 204,
+      "entry": {
+        "message": "bad labels",
+        "severity": "ERROR",
+        "labels": "abc",
+        "jsonPayload": {
+          "error": {
+            "message": "x",
+            "name": "E",
+            "stack": 5
+          }
+        }
+      }
+    },
+    {
+      "do": "receive",
+      "answer": 204,
+      "entry": {
+        "message": "sent",
+        "severity": "WARNING",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1"
+        },
+        "jsonPayload": "text",
+        "attachments": "file",
+        "timestamp": 5
+      }
+    },
+    {
+      "do": "receive",
+      "answer": 204,
+      "entry": {
+        "message": "sent",
+        "severity": "WARNING",
+        "labels": {
+          "appId": "web",
+          "releaseId": "r1"
+        },
+        "jsonPayload": {
+          "breadcrumbs": {
+            "a": 1
+          },
+          "error": [
+            1
+          ]
+        }
+      }
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "sent",
+      "labels": {
+        "appId": "web",
+        "releaseId": "r1",
+        "ignoredFields": "breadcrumbs,error"
+      },
+      "context": {
+        "a": 1
+      },
+      "fields": {
+        "breadcrumbs": [
+          {
+            "timestamp": 1,
+            "type": "action",
+            "name": "pay"
+          }
+        ],
+        "ignoredFields": {
+          "breadcrumbs": [
+            null,
+            "x",
+            5,
+            []
+          ],
+          "error": "boom"
+        }
+      }
+    },
+    {
+      "severity": "ERROR",
+      "message": "bad labels",
+      "labels": {
+        "ignoredFields": "error.stack,labels"
+      },
+      "error": {
+        "message": "x"
+      },
+      "fields": {
+        "ignoredFields": {
+          "labels": "abc",
+          "error.stack": 5
+        }
+      }
+    },
+    {
+      "severity": "WARNING",
+      "message": "sent",
+      "labels": {
+        "appId": "web",
+        "releaseId": "r1",
+        "ignoredFields": "attachments,jsonPayload,timestamp"
+      },
+      "fields": {
+        "ignoredFields": {
+          "jsonPayload": "text",
+          "attachments": "file",
+          "timestamp": 5
+        }
+      }
+    },
+    {
+      "severity": "WARNING",
+      "message": "sent",
+      "labels": {
+        "appId": "web",
+        "releaseId": "r1",
+        "ignoredFields": "breadcrumbs,error"
+      },
+      "fields": {
+        "ignoredFields": {
+          "breadcrumbs": {
+            "a": 1
+          },
+          "error": [
+            1
+          ]
+        }
+      }
+    }
+  ]
+}
