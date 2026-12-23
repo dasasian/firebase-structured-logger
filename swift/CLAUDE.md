@@ -350,6 +350,9 @@ An entry's attachments may hold 7 MB together, or what `configure` gets as `maxA
 on the web (#118). One that does not fit is left out and named in `attachmentsFailed`, and the entry
 is sent.
 
+The waits after a failure, `FSL.EntryRefused`, the second send without files and the report of what was
+dropped are the web's too.
+
 They go after `configure`, when the connection comes back, on the minute timer while the app is
 in front, and when it goes to the background, inside a background task so that iOS lets the send
 finish. An app needs no queue of its own for feedback, so `sendFeedback` sends, as on the web.

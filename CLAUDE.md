@@ -283,8 +283,31 @@ buy nothing.
 **When the waiting entries go.** After `initLogger`, on the minute timer, when the browser says
 that the connection is back (its `online` event) and the tab is visible, and when the tab
 goes hidden. They go one at a time, and a pass stops at the first that fails, so a user who
-is offline makes one request a minute and not fifty. The one that failed goes to the back:
-an entry the log function will never accept cannot hold up the rest.
+is offline makes one request a minute and not fifty. The one that failed goes to the back, so it
+cannot hold up the rest.
+
+**An entry that failed waits longer each time**: 1, 2, 4, 8, 16 and 32 minutes, and then an hour. A server
+that is in trouble is not asked by every open app each minute, and feedback with 7 MB of files is not
+uploaded sixty times an hour. The wait belongs to the entry and is saved with it, so one bad entry slows no
+other. A start of the app and a connection that is back end every wait, because something may have changed.
+
+**A refused entry is dropped at once.** Offline, a server that is down and a sign-in that has expired can
+pass, and an entry the server will never take cannot. `httpsLogFunction` knows it by the answer 400, and a
+callable by its `invalid-argument`. An app's own `logFunction` says it by throwing `EntryRefused`, since only
+the app knows what its server's answers mean. 401, 403, 404 and every 5xx are no refusal: a new token, a
+deploy or a corrected address can cure them, and the entry goes on waiting.
+
+**One that is too large goes once more without its files.** The files are what makes an entry large, and a
+person's words must not be lost with them. The answer is 413, or `EntryRefused` with `tooLarge`. The files are
+then named in `attachmentsFailed`, and only a second refusal drops the entry.
+
+**What was dropped is reported in one entry.** An entry can be refused, pass its 7 days, or be the oldest when
+the room is full, and nobody would know. So the client counts them by reason, with the last answer of the
+server, and after the next send that succeeds it writes one `WARNING`, `fsl dropped 3 entries`, with the
+counts and that answer in its body. It says nothing of what the entries held: the content can be what the server refused. The
+counts are saved until the report is sent. A report that is refused is dropped and not counted, or it would
+report itself for ever. With a wrong address nothing arrives, the report neither, so the first drop is also one
+warning in the console.
 
 The `online` event is there because the minute after a reconnect is when a person closes the
 tab. It is a hint that a send can work now and no proof, so it starts the same pass as the timer:
@@ -295,7 +318,7 @@ with none visible the timer does. Two windows side by side can still both send, 
 `clientEntryId` shows it.
 
 **The limits are fixed: 50 entries, 1 MB in all, 7 days.** Past the first two the oldest is
-dropped; past the third an entry is deleted, not sent. The megabyte is for the app: the 5 MB
+dropped; past the third an entry is deleted, not sent; each is counted in the report. The megabyte is for the app: the 5 MB
 are its own too, and a logger must not fill them. Seven days is inside the eight the server
 accepts. An attachment is deleted with its entry, and one whose entry is gone is deleted at
 the next start. There is no option: `maxPendingSummaries` and `summaryMaxAgeDays`, from when
@@ -333,7 +356,7 @@ send, because both kinds of token expire. No token means no `Authorization` head
 decides. When one of them fails, the send failed: an entry never goes without what the app asked for.
 fsl loads no Firebase for this, so any sign-in works.
 
-**Only a success is a success.** Any answer outside 200 to 299 fails, and so does a redirect: followed, a
+**Only a success is a success.** 400 and 413 are a refusal (above). Any other answer outside 200 to 299 fails, and so does a redirect: followed, a
 redirected POST can become a GET of some page that answers 200, and the entry is lost.
 
 **A server that never answers fails too**, because entries wait for the one before them. On the web that
