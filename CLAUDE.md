@@ -420,9 +420,14 @@ writes `applyDiscount (Checkout.swift:42)`.
 **On the web, one release id.** The plugin takes the git commit, or the `VITE_RELEASE_ID` that is
 given, and sets it for the app and for the upload, so the two cannot differ. A build with changes that
 are not committed gets the commit and the time of the build. It makes maps that the public files do not
-point to, uploads them, puts the copy in the backend and removes them from the output, with the code of
-`fsl upload-sourcemaps`, which stays for every other build tool. The maps are removed also when the
-upload fails. Vite is an optional peer that only `/vite` loads.
+point to, uploads them and removes them from the output, with the code of `fsl upload-sourcemaps`, which
+stays for every other build tool. The maps are removed also when the upload fails. Vite is an optional
+peer that only `/vite` loads.
+
+**The plugin puts no copy in the backend.** A copy saves one download for each server that starts, and
+costs an order (web build first, backend deploy after), a setting that names the backend's folder, and a
+second place where a map can be the wrong one. An app with no bucket has no other place, so
+`fsl upload-sourcemaps --embed-sourcemaps` stays, off unless it is asked for.
 
 **On iOS, the UUID that Apple puts in each build.** An entry has carried it since the first release, so
 an app that is already installed gets readable stacks when its build's maps are uploaded and the
@@ -433,10 +438,11 @@ most builds there are not released. Where `CI` is set, the build stops, or a rel
 stacks nobody can read. A CI job that builds only to check, as for a pull request, sets
 `FSL_UPLOAD_MAPS=off`; so the job that forgets is the one that is told.
 
-**Maps are kept, and nothing deletes them.** A rule by age cannot tell an old version from the one people
-still use: an app that is not released for a year would lose the map of its current version. A map holds
-names from the code and no person's data, and 100 versions of a large iOS app are about 300 MB. So the docs
-recommend no lifecycle rule for `sourcemaps/`, unlike `logAttachments/`, which holds what users sent.
+**fsl deletes no map and sets no rule for it; that is the developer's.** With no rule the files stay, so
+doing nothing is safe, and it costs little: 100 versions of a large iOS app are about 300 MB. A map holds
+names from the code and no person's data. The docs say two things about a rule. One by age can delete the
+map of the version people still use, when an app is not released for that long. And it must name the
+`sourcemaps/` folder, since the bucket often holds the app's own files too.
 
 **The sign-in is Google's, and fsl adds no account and no token.** The rule for a key file is the one of
 the other tools: named in `GOOGLE_APPLICATION_CREDENTIALS`, it is used and nothing else is. The maps are
