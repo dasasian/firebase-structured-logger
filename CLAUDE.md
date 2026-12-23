@@ -433,10 +433,19 @@ second place where a map can be the wrong one. An app with no bucket has no othe
 an app that is already installed gets readable stacks when its build's maps are uploaded and the
 receiver is new enough. The converter is in `swift/CLAUDE.md`, "A dSYM becomes a source map".
 
-**A build that cannot upload says so.** On a person's machine that is a warning, and the build goes on:
-most builds there are not released. Where `CI` is set, the build stops, or a release goes out whose
-stacks nobody can read. A CI job that builds only to check, as for a pull request, sets
-`FSL_UPLOAD_MAPS=off`; so the job that forgets is the one that is told.
+**A build that cannot upload says so.** On iOS a release is an archive, for TestFlight and the App Store
+alike, and Xcode says which build is one (`ACTION` is `install`). So only an archive uploads, and one that
+cannot stops, on any machine. On the web nothing tells a release from a check. There a build that cannot
+upload is a warning on a person's machine, where most builds are not released, and stops where `CI` is
+set, or a release goes out whose stacks nobody can read. `FSL_UPLOAD_MAPS=off` uploads nothing, on both: a CI
+job that builds only to check, as for a pull request, sets it, so the job that forgets is the one that is
+told.
+
+**A map that is not found is said once.** The receiver warns with the build and the address in the bucket
+where it looked. A wrong bucket and an upload that was forgotten look the same as no fault at all otherwise.
+
+**The cache of maps is limited by the memory it takes, not by the size of the files.** A map in use takes
+about 12 times its text in Node: a limit of 64 MB of text let the cache grow to some 700 MB.
 
 **fsl deletes no map and sets no rule for it; that is the developer's.** With no rule the files stay, so
 doing nothing is safe, and it costs little: 100 versions of a large iOS app are about 300 MB. A map holds

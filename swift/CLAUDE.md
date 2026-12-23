@@ -254,7 +254,14 @@ One step in Xcode's build runs `swift/upload-symbols` from the package the app a
 dSYM of the build into a source map, cuts it into pieces and uploads them. The rules for both platforms
 are in the root `CLAUDE.md`, "The build uploads its maps". It is written in Swift, because a Mac that
 builds an iOS app has Swift and may have no Node, and it reads the dSYM with `dwarfdump`, which comes with
-Xcode. A build with no dSYM, such as a debug build, does nothing.
+Xcode. A build that is no archive does nothing.
+
+**The same tool takes an archive that is finished**, `upload-symbols MyApp.xcarchive`: for a CI that calls it
+after the archive, for an upload that was missed, and for a version that is out already.
+
+**Each map is checked before it is uploaded.** `dwarfdump` prints text that is made to be read, and a new
+Xcode can change it. So the tool looks up some dozens of addresses of each dSYM in the map and with
+Apple's `atos`, and stops when they differ. A wrong map is worse than none: it names the wrong line.
 
 **Xcode's script sandbox stays on.** The step names the files it reads, the app's dSYM and
 `GoogleService-Info.plist`, as its input files, and Xcode then lets it read them. A dSYM it may not read
