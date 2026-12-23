@@ -141,3 +141,18 @@ func TestTheGoroutineLineCarriesNoProfilerLabels(t *testing.T) {
 		t.Errorf("the goroutine line is %q", header)
 	}
 }
+
+func TestProfilerLabelsLeaveTheGoroutineLineInEveryForm(t *testing.T) {
+	for given, want := range map[string]string{
+		"goroutine 7 [running]:":                                       "goroutine 7 [running]:",
+		"goroutine 7 [running, locked to thread]:":                     "goroutine 7 [running, locked to thread]:",
+		"goroutine 7 [running] {user: someone}:":                       "goroutine 7 [running]:",
+		`goroutine 7 [running labels:{"user": "someone"}]:`:            "goroutine 7 [running]:",
+		`goroutine 7 [running labels:{"user": "a]b"}]:`:                "goroutine 7 [running]:",
+		`goroutine 7 [running] {user: "x labels:{y", other: someone}:`: "goroutine 7 [running]:",
+	} {
+		if got := withoutProfilerLabels(given); got != want {
+			t.Errorf("%q became %q", given, got)
+		}
+	}
+}

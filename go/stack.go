@@ -33,9 +33,7 @@ func currentTraceback() string {
 
 func captureStack(message string, panicking bool) *stackTrace {
 	goroutine, rest, _ := strings.Cut(strings.TrimRight(currentTraceback(), "\n"), "\n")
-	if state := strings.Index(goroutine, "]"); state >= 0 {
-		goroutine = goroutine[:state+1] + ":"
-	}
+	goroutine = withoutProfilerLabels(goroutine)
 	frames := framesOf(rest)
 	for len(frames) > 0 && isOwnFrame(frames[0]) {
 		frames = frames[1:]
@@ -44,6 +42,15 @@ func captureStack(message string, panicking bool) *stackTrace {
 		frames = fromTheFrameThatPanicked(frames)
 	}
 	return &stackTrace{message: message, goroutine: goroutine, frames: frames}
+}
+
+func withoutProfilerLabels(goroutine string) string {
+	endOfState := strings.Index(goroutine, "]")
+	if endOfState < 0 {
+		return goroutine
+	}
+	state, _, _ := strings.Cut(goroutine[:endOfState], " labels:{")
+	return state + "]:"
 }
 
 func framesOf(traceback string) []string {
