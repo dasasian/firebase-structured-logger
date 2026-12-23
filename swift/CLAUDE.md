@@ -432,6 +432,14 @@ that follow and adds a `nav` step. Two windows on an iPad share one trail, and t
 in either is in front. Screens that change places in one update leave one step, for the
 one that stays.
 
+**While a finger moves one screen off another, what comes into view is not yet a screen**, so a swipe that
+is taken back changes nothing. A SwiftUI mark asks for the transition when it appears, and counts when that
+transition ends and was not taken back, also where the screen that left has no mark. Nothing is asked between
+two appearances, so this costs nothing per frame. A screen that first appears on the page that stays, during a
+swipe that is then taken back, is not told apart from the one beneath, and waits until a marked screen goes.
+A paged `TabView` has no transition: a page is a screen as soon as it comes into view, and one that is taken
+back leaves a `nav` step for it and one for the page before.
+
 **A screen shown by UIKit has the same mark, on its view controller:** `camera.fslScreen("Camera")`, called
 once, where the app makes or shows it. It has the parameters of the SwiftUI one and follows the same rules, so
 one rule covers an app: every screen gets `.fslScreen`. It counts while the controller's view is in a

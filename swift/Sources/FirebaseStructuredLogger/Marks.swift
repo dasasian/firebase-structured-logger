@@ -122,7 +122,8 @@ private struct ScreenMark: ViewModifier {
             .reportingTheWindow(of: mark)
             .onAppear {
                 #if canImport(UIKit)
-                let isOnlyPeeking = isAFingerMovingOneScreenOffAnother()
+                let swipe = transitionThatAFingerIsMoving()
+                let isOnlyPeeking = swipe != nil
                 #else
                 let isOnlyPeeking = false
                 #endif
@@ -131,6 +132,11 @@ private struct ScreenMark: ViewModifier {
                     mark.id, screen.name, route: screen.route, ids: screen.ids, enclosing: enclosing,
                     isOnlyPeeking: isOnlyPeeking, coversTheOthers: screen.coversTheOthers
                 )
+                #if canImport(UIKit)
+                swipe?.animate(alongsideTransition: nil) { [id = mark.id] transition in
+                    if !transition.isCancelled { FSLClient.shared.peekedScreenStayed(id) }
+                }
+                #endif
             }
             .onChange(of: screen) { _, changed in
                 FSLClient.shared.screenChanged(

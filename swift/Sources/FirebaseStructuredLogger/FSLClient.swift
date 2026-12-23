@@ -255,6 +255,10 @@ package final class FSLClient: Sendable {
         changePlaces { $0.changeScreen(id, to: screen, coversTheOthers: coversTheOthers, at: $1) }
     }
 
+    func peekedScreenStayed(_ id: UUID) {
+        changePlaces { $0.endPeek(id, at: $1) }
+    }
+
     package func screenDisappeared(_ id: UUID) {
         changePlaces { $0.hideScreen(id, at: $1) }
     }

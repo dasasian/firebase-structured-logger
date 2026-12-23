@@ -23,8 +23,46 @@ extension LogPayload {
     var screens: [String] { (breadcrumbs ?? []).filter { $0.type == .nav }.map(\.name) }
 }
 
-final class DraggedDown: NSObject, UIViewControllerTransitioningDelegate, UIViewControllerAnimatedTransitioning {
+struct PushedItem: View {
+    let isItemMarked: Bool
+    @State private var path = [1]
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            Text("home")
+                .fslScreen("Home")
+                .navigationDestination(for: Int.self) { _ in
+                    if isItemMarked {
+                        Text("item").fslScreen("Item")
+                    } else {
+                        Text("item")
+                    }
+                }
+        }
+    }
+}
+
+/// A dismissal or a pop that a test moves as a finger would.
+final class Dragged: NSObject, UIViewControllerTransitioningDelegate, UIViewControllerAnimatedTransitioning,
+    UINavigationControllerDelegate
+{
     let drag = UIPercentDrivenInteractiveTransition()
+    nonisolated(unsafe) var delegateOfTheStack: (any UINavigationControllerDelegate)?
+
+    override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || delegateOfTheStack?.responds(to: selector) == true
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? { delegateOfTheStack }
+
+    func navigationController(
+        _ navigation: UINavigationController, animationControllerFor operation: UINavigationController.Operation,
+        from: UIViewController, to: UIViewController
+    ) -> (any UIViewControllerAnimatedTransitioning)? { self }
+
+    func navigationController(
+        _ navigation: UINavigationController, interactionControllerFor animator: any UIViewControllerAnimatedTransitioning
+    ) -> (any UIViewControllerInteractiveTransitioning)? { drag }
 
     func animationController(forDismissed dismissed: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? { self }
 
@@ -36,7 +74,10 @@ final class DraggedDown: NSObject, UIViewControllerTransitioningDelegate, UIView
 
     func animateTransition(using context: any UIViewControllerContextTransitioning) {
         let leaving = context.view(forKey: .from)!
-        if let beneath = context.view(forKey: .to) { context.containerView.insertSubview(beneath, belowSubview: leaving) }
+        if let beneath = context.view(forKey: .to) {
+            context.containerView.insertSubview(beneath, belowSubview: leaving)
+            beneath.frame = context.finalFrame(for: context.viewController(forKey: .to)!)
+        }
         UIView.animate(withDuration: 0.3) {
             leaving.frame.origin.y = leaving.frame.height
         } completion: { _ in
@@ -112,6 +153,10 @@ final class Cases {
         }
     }
 
+    private func navigation(in controller: UIViewController) -> UINavigationController? {
+        controller as? UINavigationController ?? controller.children.lazy.compactMap { self.navigation(in: $0) }.first
+    }
+
     func run(_ name: String, over root: UIViewController, _ body: (Cases, UIViewController) async -> Void) async {
         self.name = name
         FSL.clearUser()
@@ -168,7 +213,7 @@ final class Cases {
         for (name, beneath) in [("UIKit", controller("Checkout")), ("SwiftUI", checkout())] {
             await run("a swipe down over a \(name) screen", over: beneath) { cases, root in
                 await cases.waitForScreen("Checkout")
-                let dragged = DraggedDown()
+                let dragged = Dragged()
                 let camera = cases.controller("Camera")
                 camera.transitioningDelegate = dragged
                 await cases.present(camera, over: root)
@@ -186,6 +231,34 @@ final class Cases {
                     let steps = await cases.steps()
                     cases.expect(cases.screen, isLetGo ? "Checkout" : "Camera", "the screen after it")
                     cases.expect(steps, ["Checkout", "Camera"] + (isLetGo ? ["Checkout"] : []), "steps")
+                }
+            }
+        }
+
+        for isItemMarked in [false, true] {
+            let name = "a swipe back from \(isItemMarked ? "a marked" : "an unmarked") screen"
+            await run(name, over: UIHostingController(rootView: PushedItem(isItemMarked: isItemMarked))) { cases, root in
+                await cases.wait("the pushed screen") { cases.navigation(in: root)?.viewControllers.count == 2 }
+                let stack = cases.navigation(in: root)!
+                let before: String? = isItemMarked ? "Item" : nil
+                let stepsBefore = isItemMarked ? ["Item"] : []
+                for isLetGo in [false, true] {
+                    let dragged = Dragged()
+                    dragged.delegateOfTheStack = stack.delegate
+                    stack.delegate = dragged
+                    stack.popViewController(animated: true)
+                    try? await Task.sleep(for: .milliseconds(100))
+                    dragged.drag.update(0.6)
+                    try? await Task.sleep(for: .milliseconds(200))
+                    cases.expect(cases.screen, before, "the screen while the finger is on it")
+                    isLetGo ? dragged.drag.finish() : dragged.drag.cancel()
+                    await cases.wait("the end of the swipe") {
+                        stack.transitionCoordinator == nil && stack.viewControllers.count == (isLetGo ? 1 : 2)
+                    }
+                    stack.delegate = dragged.delegateOfTheStack
+                    let steps = await cases.steps()
+                    cases.expect(cases.screen, isLetGo ? "Home" : before, "the screen after it")
+                    cases.expect(steps, stepsBefore + (isLetGo ? ["Home"] : []), "steps")
                 }
             }
         }

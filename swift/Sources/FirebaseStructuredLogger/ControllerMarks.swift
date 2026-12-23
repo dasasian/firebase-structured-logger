@@ -40,18 +40,20 @@ struct EnclosingScreensKey: UITraitBridgedEnvironmentKey {
     }
 }
 
+/// The transition in which a finger is moving one screen off another, if one is under way.
 @MainActor
-func isAFingerMovingOneScreenOffAnother() -> Bool {
-    func isUnderway(in controller: UIViewController) -> Bool {
-        controller.transitionCoordinator?.initiallyInteractive == true
-            || controller.children.contains(where: isUnderway)
-            || controller.presentedViewController.map(isUnderway) == true
+func transitionThatAFingerIsMoving() -> (any UIViewControllerTransitionCoordinator)? {
+    func underway(in controller: UIViewController) -> (any UIViewControllerTransitionCoordinator)? {
+        if let transition = controller.transitionCoordinator, transition.initiallyInteractive { return transition }
+        return controller.children.lazy.compactMap(underway).first ?? controller.presentedViewController.flatMap(underway)
     }
     return UIApplication.shared.connectedScenes
         .compactMap { $0 as? UIWindowScene }
         .flatMap(\.windows)
         .compactMap(\.rootViewController)
-        .contains(where: isUnderway)
+        .lazy
+        .compactMap(underway)
+        .first
 }
 
 /// The marked view controllers. UIKit says nothing of a controller that comes or goes without a
@@ -149,7 +151,7 @@ final class ControllerMarks {
             }
             let isComing = marks[index].shownIn == nil
             if isComing {
-                let waits = isAFingerMoving ?? isAFingerMovingOneScreenOffAnother()
+                let waits = isAFingerMoving ?? (transitionThatAFingerIsMoving() != nil)
                 isAFingerMoving = waits
                 if waits { continue }
             }

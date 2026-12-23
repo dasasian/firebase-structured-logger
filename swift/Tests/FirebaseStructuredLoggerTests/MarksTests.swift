@@ -139,6 +139,18 @@ final class ScreenTests: FSLTestCase {
         XCTAssertEqual(steps(after), ["Item", "Menu"])
     }
 
+    func testASwipeBackFromAScreenWithNoMarkEndsWithTheTransition() async {
+        configure()
+        let menu = UUID()
+        client.screenAppeared(menu, "Menu", route: nil, ids: [], enclosing: [], isOnlyPeeking: true)
+        let during = await report("during")
+        client.peekedScreenStayed(menu)
+        let after = await report("after")
+        XCTAssertNil(during.labels["screen"])
+        XCTAssertEqual(after.labels["screen"], "Menu")
+        XCTAssertEqual(steps(after), ["Menu"])
+    }
+
     func testWithoutConsentTheScreenIsStillALabelAndNoStep() async {
         configure(.notGranted)
         client.navigatedTo("Checkout")

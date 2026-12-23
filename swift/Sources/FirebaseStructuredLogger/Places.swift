@@ -105,6 +105,12 @@ struct Places {
         screenChangedAt = time
     }
 
+    mutating func endPeek(_ id: UUID, at time: Date) {
+        guard screens[id]?.isOnlyPeeking == true else { return }
+        screens[id]?.isOnlyPeeking = false
+        screenChangedAt = time
+    }
+
     mutating func hideScreen(_ id: UUID, at time: Date) {
         let gone = screens.removeValue(forKey: id)
         if gone?.isOnlyPeeking == false {
