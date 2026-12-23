@@ -1,0 +1,82 @@
+{
+  "promise": "A logged error's call stack is read from the maps, and its stack, which names the line that logged it, is left as it is.",
+  "setup": {
+    "appId": "server-app"
+  },
+  "stored": {
+    "sourcemaps/A1B2C3D4-0000-4000-8000-000000000001/0.map": {
+      "version": 3,
+      "x_fsl": 1,
+      "sources": [
+        "<compiler-generated>",
+        "Array.swift",
+        "MyApp/Checkout/Checkout.swift",
+        "MyApp/Editor.swift"
+      ],
+      "names": [
+        "static App.$main()",
+        "Array.subscript.getter",
+        "Checkout.theByteAfter()",
+        "Editor.save()",
+        "",
+        "closure #1 in Checkout.applyDiscount(_:)",
+        "Checkout.applyDiscount(_:)"
+      ],
+      "mappings": "+PAAAA,4tiBCmGAC,CCDAC,oidC1DAC;+PHxCAC,4tiBEyCAC,CFzCAD,oidAAAA;+PAAAA,4tiBEuCAE,CFvCAF,oidAAAA"
+    },
+    "sourcemaps/A1B2C3D4-0000-4000-8000-000000000001/1.map": {
+      "version": 3,
+      "x_fsl": 1,
+      "sources": [
+        "MyApp/CheckoutView.swift"
+      ],
+      "names": [
+        "closure #1 in CheckoutView.body.getter",
+        "CheckoutView.body.getter"
+      ],
+      "mappings": "ghgQAWAA;ghgQAHAC"
+    }
+  },
+  "steps": [
+    {
+      "do": "receive",
+      "entry": {
+        "message": "Saving failed",
+        "severity": "ERROR",
+        "labels": {
+          "appId": "example-app",
+          "errorType": "SaveError.diskFull"
+        },
+        "jsonPayload": {
+          "error": {
+            "message": "The disk is full.",
+            "name": "SaveError.diskFull",
+            "stack": "SaveError.diskFull: The disk is full.\n    at Editor.save (MyApp/Editor.swift:41:1)",
+            "nativeStack": "MyApp A1B2C3D4-0000-4000-8000-000000000001 0x8001\nlibswiftCore.dylib A1B2C3D4-0000-4000-8000-0000000000D1 0x2000"
+          }
+        }
+      },
+      "answer": 204
+    }
+  ],
+  "lines": [
+    {
+      "severity": "ERROR",
+      "message": "Saving failed",
+      "labels": {
+        "appId": "example-app",
+        "errorType": "diskFull"
+      },
+      "error": {
+        "message": "The disk is full.",
+        "stack": "SaveError.diskFull: The disk is full.\n    at Editor.save (MyApp/Editor.swift:41:1)",
+        "nativeStack": "MyApp A1B2C3D4-0000-4000-8000-000000000001 0x8001\nlibswiftCore.dylib A1B2C3D4-0000-4000-8000-0000000000D1 0x2000",
+        "readableStack": "MyApp  Editor.save() (MyApp/Editor.swift:41)\nlibswiftCore.dylib A1B2C3D4-0000-4000-8000-0000000000D1 0x2000"
+      },
+      "reportedAs": {
+        "service": "example-app"
+      }
+    }
+  ],
+  "files": []
+}

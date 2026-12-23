@@ -44,12 +44,13 @@ type mapStore struct {
 	embedded  map[string]*sourceMap
 	release   *string
 	warnedFor sync.Map
+	answers   *answerStore
 }
 
 func newMapStore() *mapStore {
 	return &mapStore{
 		recent: list.New(), stored: map[string]*list.Element{}, reading: map[string]*mapRead{},
-		limit: maxCachedMapBytes, embedded: map[string]*sourceMap{},
+		limit: maxCachedMapBytes, embedded: map[string]*sourceMap{}, answers: newAnswerStore(),
 	}
 }
 
@@ -186,15 +187,20 @@ func readWithin(ctx context.Context, from *bucket, name string) ([]byte, error) 
 	}
 }
 
+type releaseMap struct {
+	*sourceMap
+	isOfAnotherRelease bool
+}
+
 // find is Node's order: the map in sourcemaps/current/ when it is of this release or of no
 // named one, then Storage, then the one in sourcemaps/current/ all the same.
-func (s *mapStore) find(ctx context.Context, releaseID, fileName string) *sourceMap {
+func (s *mapStore) find(ctx context.Context, releaseID, fileName string) releaseMap {
 	embedded, marker := s.embeddedMap(fileName), s.embeddedRelease()
 	if embedded != nil && (marker == "" || marker == releaseID) {
-		return embedded
+		return releaseMap{sourceMap: embedded}
 	}
 	if stored := s.storedMap(ctx, releaseID, fileName); stored != nil {
-		return stored
+		return releaseMap{sourceMap: stored}
 	}
 	if embedded != nil {
 		if s.once("fallback|" + releaseID + "|" + marker) {
@@ -202,10 +208,10 @@ func (s *mapStore) find(ctx context.Context, releaseID, fileName string) *source
 				"The deployed maps are used, so line numbers may be wrong if the bundle changed between releases.",
 				releaseID, marker, releaseID)
 		}
-		return embedded
+		return releaseMap{embedded, true}
 	}
 	s.warnNothingFound(releaseID, fileName)
-	return nil
+	return releaseMap{}
 }
 
 func (s *mapStore) warnNothingFound(releaseID, fileName string) {

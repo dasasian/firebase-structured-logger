@@ -12,14 +12,15 @@ import (
 )
 
 type fakeStorage struct {
-	mu    sync.Mutex
-	saved map[string]string
-	fail  bool
+	mu     sync.Mutex
+	saved  map[string]string
+	stored map[string]string
+	fail   bool
 }
 
 // startFakeStorage serves the two requests fsl makes and points the logger at them.
 func startFakeStorage(t *testing.T, fail bool) *fakeStorage {
-	fake := &fakeStorage{saved: map[string]string{}, fail: fail}
+	fake := &fakeStorage{saved: map[string]string{}, stored: map[string]string{}, fail: fail}
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
@@ -41,6 +42,9 @@ func (f *fakeStorage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet:
 		name, _ := url.PathUnescape(strings.TrimPrefix(r.URL.EscapedPath(), "/storage/v1/b/case-bucket/o/"))
 		found, there := f.saved[name]
+		if !there {
+			found, there = f.stored[name]
+		}
 		if !there {
 			http.NotFound(w, r)
 			return

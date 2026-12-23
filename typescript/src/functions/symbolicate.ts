@@ -65,6 +65,13 @@ export function parseStackTrace(stack: string): StackFrame[] {
   return frames
 }
 
+export interface OriginalPosition {
+  source: string
+  line: number
+  column: number
+  name?: string
+}
+
 /**
  * Look up original source location for a generated line/column.
  *
@@ -76,7 +83,7 @@ export function symbolicate(
   generatedLine: number,
   generatedColumn: number,
   decoded = new Map<EncodedSourceMap, TraceMap>(),
-): { source: string; line: number; column: number; name?: string } | null {
+): OriginalPosition | null {
   try {
     let tracer = decoded.get(sourceMap)
     if (!tracer) {
@@ -118,16 +125,18 @@ export function symbolicateStackTrace(
     if (!sourceMap) return frame
 
     const result = symbolicate(sourceMap, frame.lineNumber, frame.columnNumber, decoded)
-    if (!result) return frame
-
-    return {
-      ...frame,
-      fileName: result.source,
-      lineNumber: result.line,
-      columnNumber: result.column,
-      functionName: result.name ?? frame.functionName,
-    }
+    return result ? withPosition(frame, result) : frame
   })
+}
+
+export function withPosition(frame: StackFrame, position: OriginalPosition): StackFrame {
+  return {
+    ...frame,
+    fileName: position.source,
+    lineNumber: position.line,
+    columnNumber: position.column,
+    functionName: position.name ?? frame.functionName,
+  }
 }
 
 /**

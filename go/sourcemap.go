@@ -12,6 +12,7 @@ type sourceMap struct {
 	mappings string
 	sources  []string
 	names    []string
+	version  any
 }
 
 type decodedMap struct {
@@ -37,7 +38,7 @@ func parseSourceMap(data []byte) (parsed *sourceMap, err error) {
 	if !isObject {
 		return nil, errNotASourceMap
 	}
-	parsed = &sourceMap{mappings: found.text("mappings")}
+	parsed = &sourceMap{mappings: found.text("mappings"), version: found.value("x_fsl")}
 	root := found.text("sourceRoot")
 	if root != "" {
 		root += "/"

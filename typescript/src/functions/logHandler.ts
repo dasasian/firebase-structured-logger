@@ -3,12 +3,16 @@ import type { LogPayload, ErrorPayload } from '../shared/types'
 import { warnDeprecated } from '../shared/deprecate'
 import { writeLog, runCollectingSaves, waitForSaves } from './logger'
 import { readReceivedEntry } from './receivedEntry'
-import { configureSourceMapBucket, getSourceMap } from './sourceMapCache'
+import { configureSourceMapBucket, findSourceMap, mapLookupScope } from './sourceMapCache'
+import { answerKey, rememberAnswer, rememberedAnswer } from './answerCache'
+import { readNativeStack } from './nativeStack'
 import {
   parseStackTrace,
-  symbolicateStackTrace,
+  symbolicate,
+  withPosition,
   formatStackTrace,
   type StackFrame,
+  type OriginalPosition,
 } from './symbolicate'
 
 /**
@@ -112,28 +116,33 @@ function bundleFileFromUrl(url: string): string | null {
   return match ? match[1] : null
 }
 
-function uniqueBundleFiles(frames: StackFrame[]): Set<string> {
-  const bundleFiles = new Set<string>()
-  for (const frame of frames) {
-    if (frame.fileName) {
-      const bundle = bundleFileFromUrl(frame.fileName)
-      if (bundle) bundleFiles.add(bundle)
-    }
-  }
-  return bundleFiles
+interface FrameToLookUp {
+  bundle: string
+  line: number
+  column: number
+  key: string | null
 }
+
+function frameToLookUp(frame: StackFrame, releaseId: string, scope: string[]): FrameToLookUp | null {
+  const { fileName, lineNumber: line, columnNumber: column } = frame
+  const bundle = fileName && bundleFileFromUrl(fileName)
+  if (!bundle || !line || !column) return null
+  return { bundle, line, column, key: answerKey('web', ...scope, releaseId, bundle, line, column) }
+}
+
+type FoundSourceMap = Awaited<ReturnType<typeof findSourceMap>>
 
 async function loadSourceMapsByBundle(
   releaseId: string,
   bundleFiles: Set<string>,
   bucketName?: string,
   prefix?: string,
-): Promise<Map<string, NonNullable<Awaited<ReturnType<typeof getSourceMap>>>>> {
-  const sourceMaps = new Map<string, NonNullable<Awaited<ReturnType<typeof getSourceMap>>>>()
+): Promise<Map<string, FoundSourceMap>> {
+  const sourceMaps = new Map<string, FoundSourceMap>()
   await Promise.all(
     Array.from(bundleFiles).map(async (bundle) => {
-      const map = await getSourceMap(releaseId, bundle, bucketName, prefix)
-      if (map) sourceMaps.set(bundle, map)
+      const found = await findSourceMap(releaseId, bundle, bucketName, prefix)
+      if (found.map) sourceMaps.set(bundle, found)
     }),
   )
   return sourceMaps
@@ -141,7 +150,8 @@ async function loadSourceMapsByBundle(
 
 /**
  * Attempt to symbolicate a minified error stack trace using source maps.
- * Loads source maps per-bundle so multiple chunks are handled correctly.
+ * Loads source maps per-bundle so multiple chunks are handled correctly, and only those
+ * of the frames whose answers are not remembered.
  */
 async function symbolicateError(
   releaseId: string,
@@ -153,18 +163,26 @@ async function symbolicateError(
 
   try {
     const frames = parseStackTrace(error.stack)
+    const scope = mapLookupScope(bucketName, prefix)
+    const lookups = frames.map((frame) => frameToLookUp(frame, releaseId, scope))
+    const remembered = lookups.map((lookup) => (lookup ? rememberedAnswer<OriginalPosition>(lookup.key) : undefined))
 
-    const bundleFiles = uniqueBundleFiles(frames)
+    const unknownBundles = new Set(lookups.flatMap((lookup, i) => (lookup && !remembered[i] ? [lookup.bundle] : [])))
+    const sourceMaps = await loadSourceMapsByBundle(releaseId, unknownBundles, bucketName, prefix)
 
-    if (bundleFiles.size === 0) return error
+    if (sourceMaps.size === 0 && !remembered.some(Boolean)) return error
 
-    const sourceMaps = await loadSourceMapsByBundle(releaseId, bundleFiles, bucketName, prefix)
-
-    if (sourceMaps.size === 0) return error
-
-    const symbolicated = symbolicateStackTrace(frames, (frame) => {
-      const bundle = frame.fileName && bundleFileFromUrl(frame.fileName)
-      return bundle ? sourceMaps.get(bundle) : null
+    const decoded = new Map()
+    const symbolicated = frames.map((frame, i) => {
+      const lookup = lookups[i]
+      if (!lookup) return frame
+      const known = remembered[i]
+      if (known) return withPosition(frame, known)
+      const found = sourceMaps.get(lookup.bundle)
+      const position = found && symbolicate(found.map!, lookup.line, lookup.column, decoded)
+      if (!position) return frame
+      if (!found.isOfAnotherRelease) rememberAnswer(lookup.key, position)
+      return withPosition(frame, position)
     })
 
     return { ...error, stack: formatStackTrace(symbolicated) }
@@ -209,14 +227,14 @@ export function createClientLogHandler(config: ClientLogHandlerConfig = {}) {
 
     try {
       let processedError = jsonPayload.error
-      if (processedError?.stack && !isEmulator) {
-        const releaseId = labels.releaseId ?? 'unknown'
-        processedError = await symbolicateError(
-          releaseId,
-          processedError,
-          config.sourceMaps?.bucket ?? bucket,
-          config.sourceMaps?.prefix,
-        )
+      if (!isEmulator) {
+        const mapBucket = config.sourceMaps?.bucket ?? bucket
+        const mapPrefix = config.sourceMaps?.prefix
+        if (processedError?.stack) {
+          const releaseId = labels.releaseId ?? 'unknown'
+          processedError = await symbolicateError(releaseId, processedError, mapBucket, mapPrefix)
+        }
+        processedError = await readNativeStack(processedError, mapBucket, mapPrefix)
       }
 
       runCollectingSaves(saves, () =>

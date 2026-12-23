@@ -191,14 +191,16 @@ func writeAndSave(ctx context.Context, headers http.Header, entry receivedEntry)
 		}
 	}()
 	waitForProject()
-	if found, _ := entry.payload.value("error").(*object); found.text("stack") != "" {
-		releaseID := "unknown"
-		if value, there := entry.labels.get("releaseId"); there {
-			releaseID, _ = value.(string)
+	if found, isObject := entry.payload.value("error").(*object); isObject {
+		if found.text("stack") != "" {
+			releaseID := "unknown"
+			if value, there := entry.labels.get("releaseId"); there {
+				releaseID, _ = value.(string)
+			}
+			found = found.clone()
+			found.set("stack", readableStack(ctx, releaseID, found.text("stack")))
 		}
-		readable := found.clone()
-		readable.set("stack", readableStack(ctx, releaseID, found.text("stack")))
-		entry.payload.set("error", readable)
+		entry.payload.set("error", readNativeStack(ctx, found))
 	}
 	writeReceived(WithTraceHeaders(ctx, headers), saves, entry)
 	return true

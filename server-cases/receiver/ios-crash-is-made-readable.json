@@ -1,0 +1,85 @@
+{
+  "promise": "A crash's call stack is read from the maps of its build, with every level of inlining, and its stack names the first place of the app's own code, by the function that holds the closure.",
+  "setup": {
+    "appId": "server-app"
+  },
+  "stored": {
+    "sourcemaps/A1B2C3D4-0000-4000-8000-000000000001/0.map": {
+      "version": 3,
+      "x_fsl": 1,
+      "sources": [
+        "<compiler-generated>",
+        "Array.swift",
+        "MyApp/Checkout/Checkout.swift",
+        "MyApp/Editor.swift"
+      ],
+      "names": [
+        "static App.$main()",
+        "Array.subscript.getter",
+        "Checkout.theByteAfter()",
+        "Editor.save()",
+        "",
+        "closure #1 in Checkout.applyDiscount(_:)",
+        "Checkout.applyDiscount(_:)"
+      ],
+      "mappings": "+PAAAA,4tiBCmGAC,CCDAC,oidC1DAC;+PHxCAC,4tiBEyCAC,CFzCAD,oidAAAA;+PAAAA,4tiBEuCAE,CFvCAF,oidAAAA"
+    },
+    "sourcemaps/A1B2C3D4-0000-4000-8000-000000000001/1.map": {
+      "version": 3,
+      "x_fsl": 1,
+      "sources": [
+        "MyApp/CheckoutView.swift"
+      ],
+      "names": [
+        "closure #1 in CheckoutView.body.getter",
+        "CheckoutView.body.getter"
+      ],
+      "mappings": "ghgQAWAA;ghgQAHAC"
+    }
+  },
+  "steps": [
+    {
+      "do": "receive",
+      "entry": {
+        "message": "The app crashed",
+        "severity": "ERROR",
+        "labels": {
+          "appId": "example-app",
+          "releaseId": "1.4+7",
+          "errorType": "EXC_BREAKPOINT"
+        },
+        "jsonPayload": {
+          "error": {
+            "message": "crash",
+            "name": "EXC_BREAKPOINT",
+            "stack": "EXC_BREAKPOINT: crash\n    at MyApp+0x45dc (MyApp:1:1)",
+            "nativeStack": "libswiftCore.dylib A1B2C3D4-0000-4000-8000-0000000000D1 0x1a2b4 pc\nMyApp A1B2C3D4-0000-4000-8000-000000000001 0x45dc\nMyApp A1B2C3D4-0000-4000-8000-000000000001 0x40010 pc\nUIKitCore A1B2C3D4-0000-4000-8000-0000000000D2 0x5000\nMyApp a1b2c3d4-0000-4000-8000-000000000001 0x100"
+          }
+        }
+      },
+      "answer": 204
+    }
+  ],
+  "lines": [
+    {
+      "severity": "ERROR",
+      "message": "The app crashed",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.4+7",
+        "errorType": "EXC_BREAKPOINT"
+      },
+      "error": {
+        "message": "crash",
+        "stack": "EXC_BREAKPOINT: crash\n    at Checkout.applyDiscount (MyApp/Checkout/Checkout.swift:42:1)",
+        "nativeStack": "libswiftCore.dylib A1B2C3D4-0000-4000-8000-0000000000D1 0x1a2b4 pc\nMyApp A1B2C3D4-0000-4000-8000-000000000001 0x45dc\nMyApp A1B2C3D4-0000-4000-8000-000000000001 0x40010 pc\nUIKitCore A1B2C3D4-0000-4000-8000-0000000000D2 0x5000\nMyApp a1b2c3d4-0000-4000-8000-000000000001 0x100",
+        "readableStack": "libswiftCore.dylib A1B2C3D4-0000-4000-8000-0000000000D1 0x1a2b4 pc\nMyApp  Array.subscript.getter (Array.swift:100)\nMyApp  closure #1 in Checkout.applyDiscount(_:) (MyApp/Checkout/Checkout.swift:42)\nMyApp  Checkout.applyDiscount(_:) (MyApp/Checkout/Checkout.swift:40)\nMyApp  closure #1 in CheckoutView.body.getter (MyApp/CheckoutView.swift:12)\nMyApp  CheckoutView.body.getter (MyApp/CheckoutView.swift:9)\nUIKitCore A1B2C3D4-0000-4000-8000-0000000000D2 0x5000\nMyApp  static App.$main() (<compiler-generated>)"
+      },
+      "reportedAs": {
+        "service": "example-app",
+        "version": "1.4+7"
+      }
+    }
+  ],
+  "files": []
+}

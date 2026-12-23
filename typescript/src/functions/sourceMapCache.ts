@@ -5,6 +5,7 @@ import type * as CloudStorage from '@google-cloud/storage'
 import type { Bucket } from '@google-cloud/storage'
 import type { EncodedSourceMap } from '@jridgewell/trace-mapping'
 import { embeddedMapPath, embeddedMarkerPath, storageMapPath } from '../shared/paths.js'
+import { forgetAnswers } from './answerCache'
 
 /**
  * OPTIONAL PEER — firebase-admin is loaded lazily, on purpose.
@@ -125,6 +126,12 @@ export const __cacheForTests = {
   get: (key: string) => cacheGet(key),
   set: (key: string, map: EncodedSourceMap | null, bytes: number) => cacheSet(key, map, bytes),
   clear: () => clearSourceMapCache(),
+  clearMapsButNotAnswers: () => {
+    cache.clear()
+    cacheBytes = 0
+    embeddedCache.clear()
+    embeddedRelease = undefined
+  },
   stats: () => ({ entries: cache.size, bytes: cacheBytes, limit: MAX_CACHE_BYTES }),
 }
 
@@ -294,14 +301,19 @@ function readEmbeddedSourceMap(fileName: string): EncodedSourceMap | null {
   }
 }
 
+/** The bucket and the folder a lookup of a map goes to, as far as fsl names them. */
+export function mapLookupScope(bucketName?: string, prefix?: string): [string, string] {
+  return [bucketName ?? defaultBucket ?? '', prefix ?? '']
+}
+
 function storageMapCacheKey(releaseId: string, fileName: string, bucketName?: string, prefix?: string): string {
-  return `${bucketName ?? defaultBucket ?? ''}/${prefix ?? ''}/${releaseId}/${fileName}`
+  return [...mapLookupScope(bucketName, prefix), releaseId, fileName].join('/')
 }
 
 /**
  * Load source map from Firebase Storage (for older releases).
  */
-async function loadStorageSourceMap(
+export async function loadStorageSourceMap(
   releaseId: string,
   fileName: string,
   bucketName?: string,
@@ -335,9 +347,6 @@ async function loadStorageSourceMap(
 }
 
 /**
- * Get source map — checks embedded first (instant), then Storage (for old releases).
- */
-/**
  * Resolve the source map for a bundle in a given release.
  *
  * The embedded directory is keyed by filename alone and holds exactly one
@@ -361,28 +370,77 @@ async function loadStorageSourceMap(
  * directory, which is the deployed backend's, on Cloud Functions or anywhere else
  * that ships the directory.
  */
+export async function findSourceMap(
+  releaseId: string,
+  fileName: string,
+  bucketName?: string,
+  prefix?: string,
+): Promise<{ map: EncodedSourceMap | null; isOfAnotherRelease: boolean }> {
+  const embedded = loadEmbeddedSourceMap(fileName)
+  const marker = readEmbeddedRelease()
+
+  const embeddedReleaseUnknown = marker === null
+  if (embedded && (embeddedReleaseUnknown || marker === releaseId)) return { map: embedded, isOfAnotherRelease: false }
+
+  const stored = await loadStorageSourceMap(releaseId, fileName, bucketName, prefix)
+  if (stored) return { map: stored, isOfAnotherRelease: false }
+
+  if (embedded) {
+    warnReleaseFallback(releaseId, marker)
+    return { map: embedded, isOfAnotherRelease: true }
+  }
+
+  warnNothingResolved(releaseId, fileName, bucketName, prefix)
+  return { map: null, isOfAnotherRelease: false }
+}
+
 export async function getSourceMap(
   releaseId: string,
   fileName: string,
   bucketName?: string,
   prefix?: string,
 ): Promise<EncodedSourceMap | null> {
-  const embedded = loadEmbeddedSourceMap(fileName)
-  const marker = readEmbeddedRelease()
+  return (await findSourceMap(releaseId, fileName, bucketName, prefix)).map
+}
 
-  const embeddedReleaseUnknown = marker === null
-  if (embedded && (embeddedReleaseUnknown || marker === releaseId)) return embedded
-
-  const stored = await loadStorageSourceMap(releaseId, fileName, bucketName, prefix)
-  if (stored) return stored
-
-  if (embedded) {
-    warnReleaseFallback(releaseId, marker)
-    return embedded
+/** Where in Storage a map is looked for, in words for a warning. */
+function storageLookedIn(releaseId: string, fileName: string, bucketName?: string, prefix?: string): string {
+  if (storageSource(bucketName) === 'none') {
+    const whyNoAdminStorage = resolveAdminStorage() ? 'initializeApp() not called' : 'no firebase-admin'
+    return `not available (${whyNoAdminStorage}, no bucket named)`
   }
+  const bucket = bucketName ?? defaultBucket ?? '<project default>'
+  return `gs://${bucket}/${storageMapPath(releaseId, fileName, prefix)} (not found)`
+}
 
-  warnNothingResolved(releaseId, fileName, bucketName, prefix)
-  return null
+const warnedBuilds = new Set<string>()
+
+function warnOncePerBuild(uuid: string, prefix: string | undefined, lines: string[]): void {
+  const key = `${uuid}|${prefix ?? ''}`
+  if (warnedBuilds.has(key)) return
+  warnedBuilds.add(key)
+  for (const line of lines) console.warn(line)
+}
+
+export function warnNoBuildMap(
+  build: { uuid: string; binary: string },
+  fileName: string,
+  bucketName?: string,
+  prefix?: string,
+): void {
+  warnOncePerBuild(build.uuid, prefix, [
+    `[fsl] No source map for build ${build.uuid} of '${build.binary}', so its lines of the call stack stay addresses.`,
+    `[fsl]   storage: ${storageLookedIn(build.uuid, fileName, bucketName, prefix)}`,
+    '[fsl]   Check that the build uploaded its maps, and that their prefix and bucket match',
+    '[fsl]   createClientLogHandler({ sourceMaps }). Nothing verifies that for you.',
+  ])
+}
+
+export function warnUnreadableBuildMap(uuid: string, version: unknown, prefix?: string): void {
+  warnOncePerBuild(uuid, prefix, [
+    `[fsl] A source map of build ${uuid} has x_fsl ${JSON.stringify(version) ?? 'missing'}, which this version of fsl does not read.`,
+    '[fsl]   It is not used. Update fsl on the server.',
+  ])
 }
 
 // Warn once per (release, prefix). This sits on the per-error path.
@@ -410,12 +468,7 @@ function warnNothingResolved(
   if (warnedMisses.has(key)) return
   warnedMisses.add(key)
 
-  const bucket = bucketName ?? defaultBucket ?? '<project default>'
-  const whyNoAdminStorage = resolveAdminStorage() ? 'initializeApp() not called' : 'no firebase-admin'
-  const storage =
-    storageSource(bucketName) === 'none'
-      ? `not available (${whyNoAdminStorage}, no bucket named)`
-      : `gs://${bucket}/${storageMapPath(releaseId, fileName, prefix)} (not found)`
+  const storage = storageLookedIn(releaseId, fileName, bucketName, prefix)
   console.warn(
     `[fsl] No source map for '${fileName}' at release '${releaseId}' — this stack stays minified.`,
   )
@@ -433,6 +486,7 @@ function warnNothingResolved(
 export function resetSourceMapWarnings(): void {
   warnedMisses.clear()
   warnedFallbacks.clear()
+  warnedBuilds.clear()
 }
 
 // Warn once per (release, marker) pair — this sits on the per-error path.
@@ -456,4 +510,5 @@ export function clearSourceMapCache(): void {
   embeddedCache.clear()
   embeddedRelease = undefined
   warnedFallbacks.clear()
+  forgetAnswers()
 }

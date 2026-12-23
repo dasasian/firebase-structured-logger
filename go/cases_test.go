@@ -107,8 +107,11 @@ type expectedFile struct {
 }
 
 type expectedError struct {
-	Message text    `json:"message"`
-	Cause   *string `json:"cause"`
+	Message       text    `json:"message"`
+	Cause         *string `json:"cause"`
+	Stack         *string `json:"stack"`
+	NativeStack   *string `json:"nativeStack"`
+	ReadableStack *string `json:"readableStack"`
 }
 
 type expectedLine struct {
@@ -150,9 +153,10 @@ type serverCase struct {
 
 		Traces map[string]caseLimits `json:"traces"`
 	} `json:"setup"`
-	Steps []json.RawMessage `json:"steps"`
-	Lines []expectedLine    `json:"lines"`
-	Files *[]expectedFile   `json:"files"`
+	Stored map[string]json.RawMessage `json:"stored"`
+	Steps  []json.RawMessage          `json:"steps"`
+	Lines  []expectedLine             `json:"lines"`
+	Files  *[]expectedFile            `json:"files"`
 }
 
 type PaymentError struct{ said, cause string }
@@ -495,6 +499,13 @@ func comparable(expected expectedLine) map[string]any {
 		if expected.Error.Cause != nil {
 			written["cause"] = *expected.Error.Cause
 		}
+		for name, value := range map[string]*string{
+			"stack": expected.Error.Stack, "nativeStack": expected.Error.NativeStack, "readableStack": expected.Error.ReadableStack,
+		} {
+			if value != nil {
+				written[name] = *value
+			}
+		}
 		line["error"] = written
 	}
 	if expected.Trace != nil {
@@ -632,6 +643,21 @@ func compare(found serverCase, steps []step, written []string) error {
 			if cause, ok := payload["cause"]; ok {
 				kept["cause"] = cause
 			}
+			var listed expectedError
+			if i < len(found.Lines) && found.Lines[i].Error != nil {
+				listed = *found.Lines[i].Error
+			}
+			if stack, ok := line["stack_trace"]; listed.Stack != nil && ok {
+				kept["stack"] = stack
+			} else if listed.Stack != nil {
+				kept["stack"] = payload["stack"]
+			}
+			if listed.NativeStack != nil {
+				kept["nativeStack"] = payload["nativeStack"]
+			}
+			if readable, ok := payload["readableStack"]; ok {
+				kept["readableStack"] = readable
+			}
 			compared["error"] = kept
 		}
 		if value, ok := line[traceKey]; ok {
@@ -692,8 +718,15 @@ func TestServerCases(t *testing.T) {
 			if found.Files != nil {
 				storage = startFakeStorage(t, found.Setup.Saves == "fail")
 				config.Bucket = "case-bucket"
+				for name, content := range found.Stored {
+					storage.stored[name] = string(content)
+				}
+			}
+			if found.Stored != nil && found.Files == nil {
+				t.Fatal("stored needs a bucket, which files gives")
 			}
 			fsl.InitLogger(config)
+			fsl.ForgetMaps(t)
 			savedByAnAnswer := map[string]string{}
 			written := writtenWhile(t, func() { play(t, steps, storage, savedByAnAnswer) })
 			if found.Files != nil {

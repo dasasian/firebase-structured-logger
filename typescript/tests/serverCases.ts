@@ -2,7 +2,7 @@
  * The server cases (`server-cases/`, its README): each file is played through the real server
  * logger's public API, and every line it writes is compared with the file. Those in
  * `receiver/` send entries to `createHttpLogHandler` over a real socket, with Storage
- * replaced by a map.
+ * replaced by a map, which holds what a case stores.
  *
  * Run: npx tsx tests/serverCases.ts
  */
@@ -30,7 +30,7 @@ import {
   type Trace,
   type TraceConfig,
 } from '../src/functions/index.js'
-import { resetAttachmentConfig } from '../src/functions/sourceMapCache.js'
+import { clearSourceMapCache, resetAttachmentConfig, resetSourceMapWarnings } from '../src/functions/sourceMapCache.js'
 import { runWithTrace, traceIdFromHeaders } from '../src/functions/traceContext.js'
 import type { LogSeverity } from '../src/shared/types.js'
 import { assert, reportResults } from './testHelpers.js'
@@ -66,7 +66,7 @@ interface ExpectedLine {
   message: Text
   labels: Labels
   context?: Record<string, unknown>
-  error?: { message: Text; cause?: string }
+  error?: { message: Text; cause?: string; stack?: string; nativeStack?: string; readableStack?: string }
   trace?: string
   reportedAs?: { service: string; version?: string }
   fields?: Record<string, unknown>
@@ -75,6 +75,7 @@ interface ExpectedLine {
 interface ServerCase {
   promise: string
   setup: { appId: string; minSeverity?: LogSeverity; project?: string; saves?: 'fail'; traces?: TraceConfig }
+  stored?: Record<string, unknown>
   steps: Step[]
   lines: ExpectedLine[]
   files?: ExpectedFile[]
@@ -91,12 +92,13 @@ const CASES = path.resolve(process.cwd(), '..', 'server-cases')
 const CLOUD_RUN_CUTS_A_LINE_AT = 102_400
 const LABELS = 'logging.googleapis.com/labels'
 const TRACE = 'logging.googleapis.com/trace'
-const CASE_FIELDS = ['promise', 'setup', 'steps', 'lines', 'files']
+const CASE_FIELDS = ['promise', 'setup', 'stored', 'steps', 'lines', 'files']
 const SETUP_FIELDS = ['appId', 'minSeverity', 'project', 'saves', 'traces']
 const LIMIT_FIELDS = ['warnAfterMs', 'steps']
 const TRACE_STEPS = ['trace', 'step', 'wait', 'end']
 const EXPECTED_FIELDS = ['severity', 'message', 'labels', 'context', 'error', 'trace', 'reportedAs', 'fields']
 const FILE_FIELDS = ['line', 'name', 'text', 'fields']
+const ERROR_FIELDS = ['message', 'cause', 'stack', 'nativeStack', 'readableStack']
 const WRITTEN_FIELDS = ['severity', 'message', LABELS, TRACE, 'stack_trace', 'serviceContext', 'error', 'context']
 const STEP_FIELDS: Record<string, string[]> = {
   request: ['as', 'in', 'functionName', 'userId', 'labels', 'headers'],
@@ -165,7 +167,11 @@ function checkCase(found: ServerCase): void {
   }
   if (open.size > 0) throw new Error(`the request ${[...open.keys()].join(', ')} never ends`)
   if (unended.size > 0) throw new Error(`the trace ${[...unended].join(', ')} never ends`)
-  for (const line of found.lines) refuseUnknownFields(line, EXPECTED_FIELDS, 'a line')
+  if (found.stored && !found.files) throw new Error('stored needs a bucket, which files gives')
+  for (const line of found.lines) {
+    refuseUnknownFields(line, EXPECTED_FIELDS, 'a line')
+    if (line.error) refuseUnknownFields(line.error, ERROR_FIELDS, 'the error of a line')
+  }
   for (const file of found.files ?? []) refuseUnknownFields(file, FILE_FIELDS, 'a file')
 }
 
@@ -302,8 +308,19 @@ File.prototype.save = async function save(this: File, data: unknown): Promise<vo
   saved.set(this.name, String(data))
 }
 
-async function sendToReceiver(step: ReceiverStep): Promise<Response> {
-  const handler = createHttpLogHandler({ authorize: step.authorized === false ? () => false : 'unauthenticated' })
+const stored = new Map<string, string>()
+File.prototype.exists = async function exists(this: File): Promise<[boolean]> {
+  return [stored.has(this.name)]
+} as typeof File.prototype.exists
+File.prototype.download = async function download(this: File): Promise<[Buffer]> {
+  return [Buffer.from(stored.get(this.name)!)]
+} as typeof File.prototype.download
+
+async function sendToReceiver(step: ReceiverStep, hasBucket: boolean): Promise<Response> {
+  const handler = createHttpLogHandler({
+    authorize: step.authorized === false ? () => false : 'unauthenticated',
+    ...(hasBucket ? { sourceMaps: { bucket: 'case-bucket' } } : {}),
+  })
   const server = http.createServer(handler)
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
@@ -318,8 +335,8 @@ async function sendToReceiver(step: ReceiverStep): Promise<Response> {
   }
 }
 
-async function receive(step: ReceiverStep, savedByAnAnswer: Map<string, string>): Promise<void> {
-  const response = await sendToReceiver(step)
+async function receive(step: ReceiverStep, hasBucket: boolean, savedByAnAnswer: Map<string, string>): Promise<void> {
+  const response = await sendToReceiver(step, hasBucket)
   for (const [name, content] of saved) savedByAnAnswer.set(name, content)
   if (response.status !== step.answer) throw new Error(`answered ${response.status}, not ${step.answer}: ${await response.text()}`)
   if (step.do !== 'preflight') return
@@ -331,7 +348,7 @@ async function receive(step: ReceiverStep, savedByAnAnswer: Map<string, string>)
 async function play(found: ServerCase, savedByAnAnswer: Map<string, string>): Promise<void> {
   const requests = new Map<string, OpenRequest>()
   for (const step of found.steps) {
-    if (step.do === 'receive' || step.do === 'preflight') await receive(step, savedByAnAnswer)
+    if (step.do === 'receive' || step.do === 'preflight') await receive(step, found.files !== undefined, savedByAnAnswer)
     else if (step.do === 'request') requests.set(step.as, step.in === undefined ? openRequest(step) : requests.get(step.in)!.openInside(step))
     else if (step.in === undefined) await (isTraceStep(step) ? playTrace(step) : log(step))
     else await requests.get(step.in)!.play(step)
@@ -350,6 +367,21 @@ function comparable(expected: ExpectedLine): Record<string, unknown> {
   }
 }
 
+function comparedError(
+  written: NonNullable<ExpectedLine['error']>,
+  stack: string | undefined,
+  expected: ExpectedLine['error'],
+): Record<string, unknown> {
+  const { message, cause, nativeStack, readableStack } = written
+  return {
+    message,
+    ...(cause !== undefined ? { cause } : {}),
+    ...(expected?.stack !== undefined ? { stack } : {}),
+    ...(expected?.nativeStack !== undefined ? { nativeStack } : {}),
+    ...(readableStack !== undefined ? { readableStack } : {}),
+  }
+}
+
 function asExpectedLine(written: Record<string, unknown>, expected: ExpectedLine | undefined): Record<string, unknown> {
   const others = Object.entries(written).filter(([field]) => !WRITTEN_FIELDS.includes(field))
   const { logId: _logId, ...labels } = written[LABELS] as Labels
@@ -357,14 +389,15 @@ function asExpectedLine(written: Record<string, unknown>, expected: ExpectedLine
     if (expected?.labels.errorType === undefined) delete labels.errorType
     else labels.errorType = labels.errorType.split('.').pop()!
   }
-  const error = written.error as { message: string; cause?: string } | undefined
+  const error = written.error as ExpectedLine['error'] & { message: string } | undefined
+  const errorStack = (written.stack_trace as string | undefined) ?? error?.stack
   if ((written.serviceContext === undefined) !== (written.stack_trace === undefined)) throw new Error('a stack_trace and a serviceContext go together')
   return {
     severity: written.severity,
     message: written.message,
     labels,
     ...(written.context !== undefined ? { context: written.context } : {}),
-    ...(error ? { error: { message: error.message, ...(error.cause !== undefined ? { cause: error.cause } : {}) } } : {}),
+    ...(error ? { error: comparedError(error, errorStack, expected?.error) } : {}),
     ...(written[TRACE] !== undefined ? { trace: written[TRACE] } : {}),
     ...(written.serviceContext !== undefined ? { reportedAs: written.serviceContext } : {}),
     ...(others.length > 0 ? { fields: Object.fromEntries(others) } : {}),
@@ -450,6 +483,10 @@ async function main(): Promise<void> {
       if (found.files) configureAttachments({ bucket: 'case-bucket' })
       savesFail = found.setup.saves === 'fail'
       saved.clear()
+      stored.clear()
+      for (const [name, content] of Object.entries(found.stored ?? {})) stored.set(name, JSON.stringify(content))
+      clearSourceMapCache()
+      resetSourceMapWarnings()
       const savedByAnAnswer = new Map<string, string>()
       compare(found, await writtenWhile(() => play(found, savedByAnAnswer)), savedByAnAnswer)
       assert(`${file}: ${found.promise}`, true)

@@ -54,44 +54,62 @@ func bundleOf(address string) string {
 	return ""
 }
 
-func mapsOfBundles(ctx context.Context, releaseID string, frames []stackFrame) map[string]*sourceMap {
-	found := map[string]*sourceMap{}
-	for _, frame := range frames {
-		if bundle := bundleOf(frame.fileName); bundle != "" {
-			found[bundle] = nil
-		}
-	}
+func mapsOfBundles(ctx context.Context, releaseID string, bundles map[string]bool) map[string]releaseMap {
+	found := map[string]releaseMap{}
 	var lock sync.Mutex
 	var loading sync.WaitGroup
-	for _, bundle := range keysOf(found) {
+	for bundle := range bundles {
 		loading.Go(func() {
 			defer neverBringTheServerDown()
 			loaded := sourceMaps.find(ctx, releaseID, bundle)
+			if loaded.sourceMap == nil {
+				return
+			}
 			lock.Lock()
 			defer lock.Unlock()
 			found[bundle] = loaded
 		})
 	}
 	loading.Wait()
-	for bundle, loaded := range found {
-		if loaded == nil {
-			delete(found, bundle)
-		}
-	}
 	return found
 }
 
-func keysOf(found map[string]*sourceMap) []string {
-	keys := make([]string, 0, len(found))
+func keysOf[K comparable, V any](found map[K]V) []K {
+	keys := make([]K, 0, len(found))
 	for key := range found {
 		keys = append(keys, key)
 	}
 	return keys
 }
 
+type frameLookup struct {
+	bundle, key string
+	known       *originalPosition
+}
+
+// lookupsOf says, for each frame that a map can answer, which one and whether the answer is
+// remembered.
+func lookupsOf(releaseID string, frames []stackFrame) []*frameLookup {
+	bucket, prefix := placeOfMap("", "").bucket, currentSettings().SourceMaps.Prefix
+	lookups := make([]*frameLookup, len(frames))
+	for i, frame := range frames {
+		bundle := bundleOf(frame.fileName)
+		if bundle == "" || frame.line == 0 || frame.column == 0 {
+			continue
+		}
+		lookups[i] = &frameLookup{bundle: bundle, key: answerKey("web", bucket, prefix, releaseID, bundle, frame.line, frame.column)}
+		if known, there := sourceMaps.answers.find(lookups[i].key); there {
+			position := known.(originalPosition)
+			lookups[i].known = &position
+		}
+	}
+	return lookups
+}
+
 // readableStack is the stack with each frame that a map of the release knows put back to
 // where it was written. It is the stack as it came when there is no map to read it with, and
-// when reading it panics.
+// when reading it panics. Only the maps of the frames whose answers are not remembered are
+// read.
 func readableStack(ctx context.Context, releaseID, stack string) (readable string) {
 	defer func() {
 		if failure := recover(); failure != nil {
@@ -100,8 +118,19 @@ func readableStack(ctx context.Context, releaseID, stack string) (readable strin
 		}
 	}()
 	frames := parseWebStack(stack)
-	maps := mapsOfBundles(ctx, releaseID, frames)
-	if len(maps) == 0 {
+	lookups := lookupsOf(releaseID, frames)
+	unknown, anyKnown := map[string]bool{}, false
+	for _, lookup := range lookups {
+		switch {
+		case lookup == nil:
+		case lookup.known != nil:
+			anyKnown = true
+		default:
+			unknown[lookup.bundle] = true
+		}
+	}
+	maps := mapsOfBundles(ctx, releaseID, unknown)
+	if len(maps) == 0 && !anyKnown {
 		return stack
 	}
 	sourceMaps.decoding.Lock()
@@ -116,8 +145,17 @@ func readableStack(ctx context.Context, releaseID, stack string) (readable strin
 			lines[i] = frame.raw
 			continue
 		}
-		if found, there := decoded[bundleOf(frame.fileName)]; there && frame.line != 0 && frame.column != 0 {
-			if position, ok := found.position(frame.line, frame.column); ok {
+		if lookup := lookups[i]; lookup != nil {
+			position := lookup.known
+			if found, there := decoded[lookup.bundle]; position == nil && there {
+				if answer, ok := found.position(frame.line, frame.column); ok {
+					answer.source, answer.name = strings.Clone(answer.source), strings.Clone(answer.name)
+					if position = &answer; !maps[lookup.bundle].isOfAnotherRelease {
+						sourceMaps.answers.remember(lookup.key, answer)
+					}
+				}
+			}
+			if position != nil {
 				frame.fileName, frame.line, frame.column = position.source, position.line, position.column
 				if position.name != "" {
 					frame.functionName = position.name

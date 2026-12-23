@@ -214,6 +214,27 @@ func onlyTheFieldsFslWrites(line *object) *object {
 	return kept
 }
 
+func truncatedToWholeLines(text string, maxBytes int) string {
+	cut := truncatedBy(text, maxBytes-bytesOfText("\n"+stackTruncationMarker), bytesOfText)
+	if cut == text {
+		return text
+	}
+	return cut[:max(strings.LastIndexByte(cut, '\n'), 0)] + "\n" + stackTruncationMarker
+}
+
+func withShorterReadableStack(line *object) *object {
+	found, _ := line.value("error").(*object)
+	readable, isText := found.value("readableStack").(string)
+	if !isText {
+		return line
+	}
+	shorter := found.clone()
+	shorter.set("readableStack", truncatedToWholeLines(readable, maxLastResortStackBytes))
+	next := line.clone()
+	next.set("error", shorter)
+	return next
+}
+
 // shrunkReceived is Node's order of shortening: what is least useful goes first. The line
 // given is not changed, since it is also the full copy.
 func shrunkReceived(flagged *object) *object {
@@ -221,6 +242,7 @@ func shrunkReceived(flagged *object) *object {
 		withoutTheIgnoredValues,
 		withFewerBreadcrumbData,
 		withoutOtherPayloadFields,
+		withShorterReadableStack,
 		func(line *object) *object { return withStacksOfOriginal(withShorterTexts(line), flagged, 1<<30) },
 		withShorterLabels,
 		withFewerLabels,

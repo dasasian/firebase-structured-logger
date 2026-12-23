@@ -213,6 +213,18 @@ function withoutOtherPayloadKeys(entry: Entry): Entry {
   return Object.fromEntries(Object.entries(entry).filter(([key]) => PROTECTED_ENTRY_KEYS.has(key)));
 }
 
+function withShorterReadableStack(entry: Entry): Entry {
+  const error = entry.error as Entry | undefined;
+  if (typeof error?.readableStack !== "string") return entry;
+  return { ...entry, error: { ...error, readableStack: truncateToWholeLines(error.readableStack, MAX_STACK_BYTES) } };
+}
+
+function truncateToWholeLines(text: string, maxBytes: number): string {
+  const cut = truncateToBytes(text, maxBytes - bytesInJson(`\n${STACK_TRUNCATION_MARKER}`));
+  if (cut === text) return text;
+  return `${cut.slice(0, Math.max(cut.lastIndexOf("\n"), 0))}\n${STACK_TRUNCATION_MARKER}`;
+}
+
 function withTruncatedTexts(entry: Entry): Entry {
   const next = truncateFields(entry, { message: MAX_FIELD_BYTES });
   if (typeof next.error === "object" && next.error !== null) {
@@ -306,6 +318,7 @@ function shrinkEntry(original: Entry): Entry {
     withoutIgnoredValues,
     shrinkBreadcrumbs,
     withoutOtherPayloadKeys,
+    withShorterReadableStack,
     (entry) => withStacksOf(withTruncatedTexts(entry), original, Infinity),
     withTruncatedLabelValues,
     withoutLabelsOverBudget,

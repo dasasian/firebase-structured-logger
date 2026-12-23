@@ -194,6 +194,11 @@ func readError(value any, leftOut leftOutParts) (any, bool) {
 		leftOut.add("error", value)
 		return nil, false
 	}
+	if readable, there := found.get("readableStack"); there {
+		leftOut.add("error.readableStack", readable)
+		found = found.clone()
+		found.remove("readableStack")
+	}
 	stack := found.value("stack")
 	if _, isText := stack.(string); isText || stack == nil {
 		return found, true

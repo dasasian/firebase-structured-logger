@@ -30,7 +30,7 @@ this folder and `receiver/`, the cases of the receiver of the apps' entries.
 }
 ```
 
-The four top fields above are required, and `files` is the only other. In `setup` only `appId` is required.
+The four top fields above are required, and `files` and `stored` are the only others. In `setup` only `appId` is required.
 Without `minSeverity` the logger's own default holds, which is `WARNING` on a live server.
 
 `setup.traces` holds the limits of the traces, by name, in milliseconds:
@@ -86,6 +86,8 @@ stands for the text.
 ## Files
 
 A case with `files`, also an empty list, gives the receiver a bucket; a case without it has none.
+`stored` is what that bucket holds before the first step, each object's name and its JSON, such as the maps of
+an iOS build: `{"sourcemaps/<UUID>/0.map": {"version": 3, "x_fsl": 1, …}}`. These are not among `files`.
 `setup.saves` is `"fail"` when every save must fail. A save takes a moment, and `files` lists every
 object that was saved by the time of the answers, not one saved after: a receiver answers once its
 files are saved. They are under `logAttachments/<logId>/<name>`:
@@ -107,6 +109,8 @@ files are saved. They are under `logAttachments/<logId>/<name>`:
 | `labels` | `logging.googleapis.com/labels`, all of them |
 | `context?` | `context`, whole. Left out: the line has none. |
 | `error?` | `error.message`, and `error.cause` when named. Left out: the line has no `error`. |
+| `error.stack?`, `error.nativeStack?` | Compared when named. `stack` is the line's `stack_trace` where it has one. |
+| `error.readableStack?` | Whole. Left out: the line has none. |
 | `trace?` | `logging.googleapis.com/trace`. Left out: the line has none. |
 | `reportedAs?` | `serviceContext`; the line must also have a `stack_trace`. Left out: it has neither. |
 | `fields?` | Every other field of the line, whole. Left out: the line has no other. |

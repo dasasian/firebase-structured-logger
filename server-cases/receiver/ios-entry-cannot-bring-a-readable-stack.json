@@ -1,0 +1,45 @@
+{
+  "promise": "readableStack is the receiver's: one that an entry brings is left out and named.",
+  "setup": {
+    "appId": "server-app"
+  },
+  "stored": {},
+  "steps": [
+    {
+      "do": "receive",
+      "entry": {
+        "message": "Saving failed",
+        "severity": "ERROR",
+        "labels": {
+          "appId": "example-app"
+        },
+        "jsonPayload": {
+          "error": {
+            "message": "x",
+            "readableStack": "MyApp  invented() (A.swift:1)"
+          }
+        }
+      },
+      "answer": 204
+    }
+  ],
+  "lines": [
+    {
+      "severity": "ERROR",
+      "message": "Saving failed",
+      "labels": {
+        "appId": "example-app",
+        "ignoredFields": "error.readableStack"
+      },
+      "error": {
+        "message": "x"
+      },
+      "fields": {
+        "ignoredFields": {
+          "error.readableStack": "MyApp  invented() (A.swift:1)"
+        }
+      }
+    }
+  ],
+  "files": []
+}

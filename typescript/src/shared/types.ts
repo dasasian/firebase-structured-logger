@@ -128,6 +128,12 @@ export interface ErrorPayload {
    * address. Reading it needs the build's symbols.
    */
   nativeStack?: string
+  /**
+   * `nativeStack` with its lines read from the build's maps, written by the log receiver: one line
+   * for each function at an address, the innermost first, `<binary>  <function> (<file>:<line>)`.
+   * A line that could not be read stays as sent. An entry cannot set it.
+   */
+  readableStack?: string
 }
 
 export interface LogPayload {

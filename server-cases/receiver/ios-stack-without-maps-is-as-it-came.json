@@ -1,0 +1,51 @@
+{
+  "promise": "With no map of the build, the entry is written as it came.",
+  "setup": {
+    "appId": "server-app"
+  },
+  "stored": {},
+  "steps": [
+    {
+      "do": "receive",
+      "entry": {
+        "message": "The app crashed",
+        "severity": "ERROR",
+        "labels": {
+          "appId": "example-app",
+          "releaseId": "1.4+7",
+          "errorType": "EXC_BREAKPOINT"
+        },
+        "jsonPayload": {
+          "error": {
+            "message": "crash",
+            "name": "EXC_BREAKPOINT",
+            "stack": "EXC_BREAKPOINT: crash\n    at MyApp+0x45dc (MyApp:1:1)",
+            "nativeStack": "libswiftCore.dylib A1B2C3D4-0000-4000-8000-0000000000D1 0x1a2b4 pc\nMyApp A1B2C3D4-0000-4000-8000-000000000001 0x45dc\nMyApp A1B2C3D4-0000-4000-8000-000000000001 0x40010 pc\nUIKitCore A1B2C3D4-0000-4000-8000-0000000000D2 0x5000\nMyApp a1b2c3d4-0000-4000-8000-000000000001 0x100"
+          }
+        }
+      },
+      "answer": 204
+    }
+  ],
+  "lines": [
+    {
+      "severity": "ERROR",
+      "message": "The app crashed",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.4+7",
+        "errorType": "EXC_BREAKPOINT"
+      },
+      "error": {
+        "message": "crash",
+        "stack": "EXC_BREAKPOINT: crash\n    at MyApp+0x45dc (MyApp:1:1)",
+        "nativeStack": "libswiftCore.dylib A1B2C3D4-0000-4000-8000-0000000000D1 0x1a2b4 pc\nMyApp A1B2C3D4-0000-4000-8000-000000000001 0x45dc\nMyApp A1B2C3D4-0000-4000-8000-000000000001 0x40010 pc\nUIKitCore A1B2C3D4-0000-4000-8000-0000000000D2 0x5000\nMyApp a1b2c3d4-0000-4000-8000-000000000001 0x100"
+      },
+      "reportedAs": {
+        "service": "example-app",
+        "version": "1.4+7"
+      }
+    }
+  ],
+  "files": []
+}

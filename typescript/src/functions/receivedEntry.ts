@@ -53,8 +53,10 @@ function isNestedTooDeeply(value: unknown): boolean {
 function readError(error: unknown, leaveOut: LeaveOut): unknown {
   if (error === null) return error
   if (!isObject(error)) return leaveOut('error', error)
-  const { stack, ...withoutStack } = error
-  if (stack === undefined || stack === null || typeof stack === 'string') return error
+  const { readableStack, ...sent } = error
+  if (readableStack !== undefined) leaveOut('error.readableStack', readableStack)
+  const { stack, ...withoutStack } = sent
+  if (stack === undefined || stack === null || typeof stack === 'string') return sent
   leaveOut('error.stack', stack)
   return withoutStack
 }
