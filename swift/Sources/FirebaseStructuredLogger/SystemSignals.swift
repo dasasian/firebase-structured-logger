@@ -1,6 +1,8 @@
 import Network
-import UIKit
 import os
+#if canImport(UIKit)
+import UIKit
+#endif
 
 final class SystemSignals: Sendable {
     private let monitor = NWPathMonitor()
@@ -25,6 +27,7 @@ final class SystemSignals: Sendable {
         timer.setEventHandler { [weak client] in client?.minutePassed() }
         timer.resume()
 
+        #if canImport(UIKit)
         let center = NotificationCenter.default
         _ = center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak client] _ in
             guard let client else { return }
@@ -34,6 +37,7 @@ final class SystemSignals: Sendable {
         _ = center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak client] _ in
             client?.enteredForeground()
         }
+        #endif
     }
 
     deinit {
@@ -41,6 +45,7 @@ final class SystemSignals: Sendable {
         timer.cancel()
     }
 
+    #if canImport(UIKit)
     @MainActor
     private static func keepTheAppRunningUntilSent(_ client: FSLClient) {
         let application = UIApplication.shared
@@ -59,4 +64,5 @@ final class SystemSignals: Sendable {
             end()
         }
     }
+    #endif
 }

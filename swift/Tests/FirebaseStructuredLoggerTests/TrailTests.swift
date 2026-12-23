@@ -1,6 +1,5 @@
 @testable import FirebaseStructuredLogger
 import Foundation
-import UIKit
 import XCTest
 
 final class TrailTests: FSLTestCase {
@@ -71,19 +70,6 @@ final class TrailTests: FSLTestCase {
         client.enteredForeground()
         let later = await trailOfAWarning()
         XCTAssertEqual(later, ["state:connection_back", "state:app_background", "state:app_foreground"])
-    }
-
-    func testTheSystemsOwnNotificationsBecomeSteps() async {
-        client = FSLClient(observesSystem: true)
-        FSLClient.replaceShared(with: client)
-        configure()
-        await MainActor.run {
-            NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: UIApplication.shared)
-            NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: UIApplication.shared)
-        }
-        FSL.warning("look")
-        let trail = await sent().last?.trail
-        XCTAssertEqual(trail, ["state:app_background", "state:app_foreground"])
     }
 
     func testAnErrorIsAStepOfLaterEntriesAndNeverTwiceInARow() async {

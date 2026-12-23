@@ -42,7 +42,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
-      - run: swift/test.sh 'platform=iOS Simulator,name=iPhone 17,OS=27.2'
+      - run: swift/test.sh all 'platform=iOS Simulator,name=iPhone 17,OS=27.2'
 
   go:
     # The Go module in `go/`. It needs no Node and no cloud, and shares nothing with `build`.

@@ -453,7 +453,7 @@ final class CrashReportTests: FSLTestCase {
 
     #if canImport(StateReporting)
     func testReadsWhatMetricKitGivesFromIOS27() throws {
-        guard #available(iOS 27.0, *) else { throw XCTSkip("iOS 27 and later") }
+        guard #available(iOS 27.0, macOS 27.0, *) else { throw XCTSkip("iOS 27 and later") }
         let frame = { (offset: Int, below: String) in
             "{\"binaryUUID\":\"\(appUUID.uuidString)\",\"address\":\(4_294_967_296 + offset),\"offsetIntoBinaryTextSegment\":\(offset),\"sampleCount\":1,\"subFrames\":[\(below)]}"
         }
@@ -488,7 +488,7 @@ final class CrashReportTests: FSLTestCase {
     #endif
 
     func testOnlyOneOfApplesInterfacesIsHeard() {
-        if #available(iOS 27.0, *) {
+        if #available(iOS 27.0, macOS 27.0, *) {
             XCTAssertEqual(CrashReportListener.interfaceOfThisSystem, .metricManager)
         } else {
             XCTAssertEqual(CrashReportListener.interfaceOfThisSystem, .mxMetricManager)

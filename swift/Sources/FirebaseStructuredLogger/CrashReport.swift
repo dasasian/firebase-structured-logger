@@ -183,7 +183,7 @@ extension CrashReport {
 
 #if canImport(StateReporting)
 /// What MetricKit gives from iOS 27: `DiagnosticReport`.
-@available(iOS 27.0, *)
+@available(iOS 27.0, macOS 27.0, *)
 extension CrashReport {
     init?(_ report: DiagnosticReport) {
         let kind: Kind

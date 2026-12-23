@@ -28,20 +28,6 @@ final class PayloadTests: FSLTestCase {
         XCTAssertEqual(labels["userId"], "user-1")
     }
 
-    func testTheLabelsOfAPhone() async throws {
-        configure()
-        FSL.warning("w")
-        let entries = await sent()
-        let labels = try XCTUnwrap(entries.first?.labels)
-        XCTAssertEqual(labels["platform"], "ios")
-        XCTAssertTrue(labels["deviceModel"]?.hasPrefix("iPhone") == true)
-        XCTAssertNotNil(labels["osVersion"]?.wholeMatch(of: /\d+\.\d+(\.\d+)?/))
-        XCTAssertNotNil(labels["clientEntryId"])
-        XCTAssertNil(labels["userId"])
-        XCTAssertEqual(DeviceLabels.osVersion(OperatingSystemVersion(majorVersion: 18, minorVersion: 5, patchVersion: 0)), "18.5")
-        XCTAssertEqual(DeviceLabels.osVersion(OperatingSystemVersion(majorVersion: 17, minorVersion: 0, patchVersion: 3)), "17.0.3")
-    }
-
     func testANilLabelReplacesAndIsNotSent() async throws {
         configure()
         FSL.setUser("user-1")

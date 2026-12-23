@@ -34,6 +34,7 @@ private struct ScreenMark: ViewModifier {
     @State private var id = UUID()
 
     private static var isAFingerMovingOneScreenOffAnother: Bool {
+        #if canImport(UIKit)
         func isUnderway(in controller: UIViewController) -> Bool {
             controller.transitionCoordinator?.initiallyInteractive == true
                 || controller.children.contains(where: isUnderway)
@@ -44,6 +45,9 @@ private struct ScreenMark: ViewModifier {
             .flatMap(\.windows)
             .compactMap(\.rootViewController)
             .contains(where: isUnderway)
+        #else
+        return false
+        #endif
     }
 
     func body(content: Content) -> some View {

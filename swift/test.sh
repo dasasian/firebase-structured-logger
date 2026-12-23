@@ -1,10 +1,21 @@
 #!/bin/sh
-# Runs the Swift tests on a simulator, then holds the public names against public-names.txt.
+# Runs the logic tests on the Mac and the tests of what only iOS has on one simulator, then holds
+# the public names against public-names.txt.
 #
-#   swift/test.sh ['platform=iOS Simulator,name=iPhone 17'] [more xcodebuild options]
+#   swift/test.sh          the everyday check
+#   swift/test.sh all      every test on the simulator, before a release
+#
+# Either takes a destination and more xcodebuild options: 'platform=iOS Simulator,name=iPhone 17'
 set -eu
 cd "$(dirname "$0")/.."
 
+if [ "${1:-}" = all ]; then
+    shift
+    only=
+else
+    only=-only-testing:FirebaseStructuredLoggerTests/IPhoneTests
+    swift test
+fi
 if [ $# -gt 0 ]; then
     destination=$1
     shift
@@ -14,7 +25,7 @@ else
 fi
 derived=${DERIVED_DATA:-.build/xcode}
 
-xcodebuild test -scheme FirebaseStructuredLogger-Package -destination "$destination" -derivedDataPath "$derived" "$@"
+xcodebuild test -scheme FirebaseStructuredLogger-Package -destination "$destination" -derivedDataPath "$derived" $only "$@"
 
 found=$(mktemp)
 trap 'rm -f "$found"' EXIT

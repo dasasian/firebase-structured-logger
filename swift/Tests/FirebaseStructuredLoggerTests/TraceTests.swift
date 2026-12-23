@@ -192,7 +192,7 @@ final class TraceTests: FSLTestCase {
     }
 
     func testTheSharedClientChecksOnItsOwn() async {
-        client = FSLClient(elapsed: { [clock] in clock.elapsed }, observesSystem: true)
+        client = FSLClient(elapsed: { [clock] in clock.elapsed }, observesSystem: true, folder: temporaryFolder())
         FSLClient.replaceShared(with: client)
         configureWithLimits()
         let run = FSL.startTrace("load_menu")

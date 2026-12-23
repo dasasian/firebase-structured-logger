@@ -12,7 +12,7 @@ final class CrashReportListener: NSObject, Sendable {
 
     static var interfaceOfThisSystem: Interface {
         #if canImport(StateReporting)
-        if #available(iOS 27.0, *) { return .metricManager }
+        if #available(iOS 27.0, macOS 27.0, *) { return .metricManager }
         #endif
         return .mxMetricManager
     }
@@ -25,7 +25,7 @@ final class CrashReportListener: NSObject, Sendable {
 
     func start() {
         #if canImport(StateReporting)
-        if #available(iOS 27.0, *), Self.interfaceOfThisSystem == .metricManager {
+        if #available(iOS 27.0, macOS 27.0, *), Self.interfaceOfThisSystem == .metricManager {
             listenToMetricManager()
             return
         }
@@ -35,7 +35,7 @@ final class CrashReportListener: NSObject, Sendable {
     }
 
     #if canImport(StateReporting)
-    @available(iOS 27.0, *)
+    @available(iOS 27.0, macOS 27.0, *)
     private func listenToMetricManager() {
         let receive = receive
         let manager = MetricManager()

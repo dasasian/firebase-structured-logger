@@ -343,6 +343,12 @@ the trail, the counts and the waiting entries, as on the web. What the shared ca
 
 The package's own tests need no phone and no cloud, and the shared cases run among them.
 
+**The logic is tested on the Mac, with `swift test`, in seconds and with no simulator.** What only iOS has,
+its windows, its notifications and its model name, is in `IPhoneTests` and nowhere else, and needs one. So
+the package builds for macOS, where it hears no background and no swipe: that is for its tests, and
+only iOS is supported. `swift/test.sh` runs both parts. `swift/test.sh all` runs every test on a simulator,
+before a release, because iOS can answer otherwise than the Mac.
+
 `swift/smoke/` is a small app for what no test can show: a release build on a real iPhone, a real
 crash, a real log function. It is run by hand before a release that changes the iOS client, and
 is in no test command, as the smoke run of the npm package is not. It sends with `URLSession`,

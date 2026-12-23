@@ -20,8 +20,10 @@ The Go module is in `go/`, with its design in `go/CLAUDE.md`. Run `go test -race
 needs no cloud, no Node and no network. `npm test` needs no Go.
 
 The Swift package is `Package.swift` at the repo root, with its code under `swift/`.
-`swift/test.sh`, from anywhere, runs its tests on an iOS simulator and holds its public
-names against `swift/public-names.txt`; it needs a Mac with Xcode, and `npm test` does not.
+`swift test` runs its logic tests on the Mac, in seconds. `swift/test.sh`, from anywhere, runs those,
+then the few that need an iOS simulator, and holds its public names against
+`swift/public-names.txt`; `swift/test.sh all` runs every test on the simulator, before a release. It
+needs a Mac with Xcode, and `npm test` does not.
 
 **TypeScript 6, not 7, on purpose.** Both were tried against this repo: the emitted `.js`
 is byte-identical across 5.9, 6.0 and 7.0, and 7 changes only quote style in one `.d.ts`.
