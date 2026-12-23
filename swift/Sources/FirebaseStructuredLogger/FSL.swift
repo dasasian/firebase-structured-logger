@@ -134,6 +134,22 @@ public enum FSL {
         FSLClient.shared.sendFeedback(text, labels: labels, attachments: attachments)
     }
 
+    /// Says that the person is now on this screen, for one that SwiftUI does not show: a UIKit
+    /// screen. A screen marked with `.fslScreen` needs no call. It stays beneath a marked screen
+    /// shown over it, such as a sheet, and names the entries again when that closes. The screen named
+    /// last is in front. `path` is `route` with each `:key` replaced, in order, by the next of `ids`.
+    public static func navigatedTo(_ screen: StaticString, route: StaticString? = nil, ids: [String] = []) {
+        FSLClient.shared.navigatedTo(screen.description, route: route?.description, ids: ids)
+    }
+
+    /// The labels of where the person is now: `screen`, `route`, `path` and `view`. A feedback form
+    /// is a screen too, so take them when the form opens and pass them as `labels` to
+    /// `sendFeedback`, where they replace fsl's own. One with no value is there as `nil`, and so
+    /// replaces too.
+    public static func currentPlaceLabels() -> Labels {
+        FSLClient.shared.currentPlaceLabels()
+    }
+
     /// Sends an error, a warning and an info entry labelled `errorType: fsl-verify`, to check a new
     /// setup. The info entry goes only where the severity floor lets it through.
     public static func sendTestLog() {

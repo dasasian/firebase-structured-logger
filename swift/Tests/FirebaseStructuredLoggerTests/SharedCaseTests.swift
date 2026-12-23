@@ -37,18 +37,18 @@ private let casesThatPass = [
     "error-is-a-step-in-later-trails.json",
     "error-step-never-twice-in-a-row.json",
     "feedback-passes-every-limit.json",
+    "feedback-takes-the-place-it-was-opened-from.json",
+    "repeats-become-one-summary.json",
+    "sign-out-forgets-the-person.json",
+    "trail-keeps-five-minutes.json",
+    "two-paths-to-one-error-are-two-errors.json",
     "user-labels-are-on-every-entry.json",
+    "view-is-a-label-and-no-step.json",
 ]
 
 private let casesForALaterPart = [
     "cancelled-step-is-not-a-failure.json": "part 2: traces",
     "failed-step-is-in-the-trail.json": "part 2: traces",
-    "feedback-takes-the-place-it-was-opened-from.json": "part 2: screens, views and currentPlaceLabels",
-    "repeats-become-one-summary.json": "part 2: screens",
-    "sign-out-forgets-the-person.json": "part 2: screens",
-    "trail-keeps-five-minutes.json": "part 2: screens",
-    "two-paths-to-one-error-are-two-errors.json": "part 2: screens",
-    "view-is-a-label-and-no-step.json": "part 2: screens and views",
     "unsent-entry-goes-later-as-written.json": "part 3: waiting on disk",
     "unsent-entry-goes-on-the-next-start.json": "part 3: waiting on disk",
     "waiting-entry-goes-when-the-connection-comes-back.json": "part 3: waiting on disk",
@@ -154,6 +154,8 @@ private final class Session {
     private var releaseId: String
     private var client = FSLClient()
     private var second = 0
+    private var openViews: [(name: String, id: UUID)] = []
+    private var placeLabels: [String: FSL.Labels] = [:]
 
     init(appId: String, releaseId: String) {
         self.appId = appId
@@ -162,6 +164,7 @@ private final class Session {
     }
 
     private func launch() {
+        openViews = []
         client = FSLClient(now: { [clock] in clock.now }, environment: [:])
         FSLClient.replaceShared(with: client)
         client.connectionStartsAs(isOnline: true)
@@ -185,8 +188,22 @@ private final class Session {
         let name = step["do"] as! String
         let labels = FSL.Labels(uniqueKeysWithValues: (step["labels"] as? [String: String] ?? [:]).map { (FSL.LabelKey($0), $1) })
         let times = (step["times"] as? NSNumber)?.intValue ?? 1
-        if step["placeLabels"] != nil { throw CaseFailure(reason: "the runner cannot play placeLabels yet") }
         switch name {
+        case "screen":
+            let ids = step["ids"] as? [String: String] ?? [:]
+            let route = step["route"] as? String
+            let idsInTheRoutesOrder = (route ?? "").split(separator: "/").filter { $0.hasPrefix(":") }.compactMap { ids[String($0.dropFirst())] }
+            client.navigatedTo(step["name"] as! String, route: route, ids: idsInTheRoutesOrder)
+        case "openView":
+            let view = (name: step["name"] as! String, id: UUID())
+            client.viewAppeared(view.id, view.name, enclosing: openViews.map(\.id))
+            openViews.append(view)
+        case "closeView":
+            guard let index = openViews.lastIndex(where: { $0.name == step["name"] as! String }) else {
+                throw CaseFailure(reason: "no view of that name is open")
+            }
+            client.viewDisappeared(openViews.remove(at: index).id)
+        case "takePlaceLabels": placeLabels[step["as"] as! String] = FSL.currentPlaceLabels()
         case "action": client.addStep(action: step["name"] as! String)
         case "setUser": FSL.setUser(step["id"] as! String, labels: labels)
         case "clearUser": FSL.clearUser()
@@ -197,7 +214,13 @@ private final class Session {
         case "warning":
             for _ in 0..<times { FSL.warning(step["message"] as! String, labels: labels) }
         case "feedback":
-            for _ in 0..<times { FSL.sendFeedback(step["text"] as! String, labels: labels) }
+            var withThePlace: FSL.Labels = [:]
+            if let taken = step["placeLabels"] as? String {
+                guard let place = placeLabels[taken] else { throw CaseFailure(reason: "no labels were taken as \(taken)") }
+                withThePlace = place
+            }
+            withThePlace.merge(labels) { _, given in given }
+            for _ in 0..<times { FSL.sendFeedback(step["text"] as! String, labels: withThePlace) }
         case "offline": client.connectionChanged(isOnline: false)
         case "online": client.connectionChanged(isOnline: true)
         case "background": client.enteredBackground()

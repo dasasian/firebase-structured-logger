@@ -389,5 +389,6 @@ Binding.fslAction(_: StaticString)                                   // where Va
 writes: it is what lets their closures use the caller's own state. `path` is `route` with each `:key`
 replaced, in order, by the next of `ids`; the shared cases give ids by key, and their runner puts
 them in the route's order. `initLogger` is declared only to point to `configure`. Public too: `LogPayload` with its
-`jsonObject`, `LogSeverity`, `RateLimitConfig` and
-`TraceLimits`; and in the testing product `captureEntries()`, `settled()` and `resetSession()`.
+`jsonObject` and, to read, its `message`, `severity`, `labels`, `breadcrumbs`, `context`, `error`, `attachments`
+and `timestamp`, with `LogPayload.Breadcrumb` and `LogPayload.ErrorPayload`; `LogSeverity`, `RateLimitConfig` and
+`TraceLimits`; and in the testing product `captureEntries()`, `entries`, `clear()`, `settled()` and `resetSession()`.

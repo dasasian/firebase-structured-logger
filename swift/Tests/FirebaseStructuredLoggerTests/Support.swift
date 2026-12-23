@@ -109,7 +109,7 @@ class FSLTestCase: XCTestCase {
     }
 
     @discardableResult
-    func sent() async -> [LogPayload] {
+    func sent(isolation: isolated (any Actor)? = #isolation) async -> [LogPayload] {
         await client.settled()
         return outbox.delivered
     }

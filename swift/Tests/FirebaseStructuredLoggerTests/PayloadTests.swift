@@ -157,7 +157,7 @@ final class PayloadTests: FSLTestCase {
         XCTAssertEqual(entries.map(\.severity), [.error, .warning])
         #endif
         XCTAssertEqual(Set(entries.map { $0.labels["errorType"] }), ["fsl-verify"])
-        XCTAssertEqual(entries[0].context?["test"]?.foundationValue as? Bool, true)
+        XCTAssertEqual(entries[0].context["test"] as? Bool, true)
     }
 
     func testTheTestingProduct() async {

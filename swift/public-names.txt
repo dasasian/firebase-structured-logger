@@ -1,3 +1,8 @@
+FirebaseStructuredLogger: Binding.fslAction(_:) (swift.method)
+FirebaseStructuredLogger: Button.init(_:image:role:fslAction:action:) (swift.init)
+FirebaseStructuredLogger: Button.init(_:role:fslAction:action:) (swift.init)
+FirebaseStructuredLogger: Button.init(_:systemImage:role:fslAction:action:) (swift.init)
+FirebaseStructuredLogger: Button.init(role:fslAction:action:label:) (swift.init)
 FirebaseStructuredLogger: Consent (swift.enum)
 FirebaseStructuredLogger: Consent conforms to Swift.Equatable
 FirebaseStructuredLogger: Consent conforms to Swift.Hashable
@@ -24,9 +29,11 @@ FirebaseStructuredLogger: FSL.bc.handledError(_:) (swift.type.method)
 FirebaseStructuredLogger: FSL.bc.state(_:) (swift.type.method)
 FirebaseStructuredLogger: FSL.clearUser() (swift.type.method)
 FirebaseStructuredLogger: FSL.configure(appId:releaseId:consent:minSeverity:rateLimitOptions:maxAttachmentBytes:logFunction:) (swift.type.method)
+FirebaseStructuredLogger: FSL.currentPlaceLabels() (swift.type.method)
 FirebaseStructuredLogger: FSL.debug(_:labels:context:attachments:) (swift.type.method)
 FirebaseStructuredLogger: FSL.error(_:_:labels:context:attachments:file:line:function:) (swift.type.method)
 FirebaseStructuredLogger: FSL.info(_:labels:context:attachments:) (swift.type.method)
+FirebaseStructuredLogger: FSL.navigatedTo(_:route:ids:) (swift.type.method)
 FirebaseStructuredLogger: FSL.sendFeedback(_:labels:attachments:) (swift.type.method)
 FirebaseStructuredLogger: FSL.sendTestLog() (swift.type.method)
 FirebaseStructuredLogger: FSL.setConsent(_:) (swift.type.method)
@@ -36,8 +43,42 @@ FirebaseStructuredLogger: LogPayload (swift.struct)
 FirebaseStructuredLogger: LogPayload conforms to Swift.Encodable
 FirebaseStructuredLogger: LogPayload conforms to Swift.Sendable
 FirebaseStructuredLogger: LogPayload conforms to Swift.SendableMetatype
+FirebaseStructuredLogger: LogPayload.Breadcrumb (swift.struct)
+FirebaseStructuredLogger: LogPayload.Breadcrumb conforms to Swift.Sendable
+FirebaseStructuredLogger: LogPayload.Breadcrumb conforms to Swift.SendableMetatype
+FirebaseStructuredLogger: LogPayload.Breadcrumb.Kind (swift.enum)
+FirebaseStructuredLogger: LogPayload.Breadcrumb.Kind conforms to Swift.Equatable
+FirebaseStructuredLogger: LogPayload.Breadcrumb.Kind conforms to Swift.Hashable
+FirebaseStructuredLogger: LogPayload.Breadcrumb.Kind conforms to Swift.RawRepresentable
+FirebaseStructuredLogger: LogPayload.Breadcrumb.Kind conforms to Swift.Sendable
+FirebaseStructuredLogger: LogPayload.Breadcrumb.Kind conforms to Swift.SendableMetatype
+FirebaseStructuredLogger: LogPayload.Breadcrumb.Kind.action (swift.enum.case)
+FirebaseStructuredLogger: LogPayload.Breadcrumb.Kind.error (swift.enum.case)
+FirebaseStructuredLogger: LogPayload.Breadcrumb.Kind.init(rawValue:) (swift.init)
+FirebaseStructuredLogger: LogPayload.Breadcrumb.Kind.nav (swift.enum.case)
+FirebaseStructuredLogger: LogPayload.Breadcrumb.Kind.state (swift.enum.case)
+FirebaseStructuredLogger: LogPayload.Breadcrumb.data (swift.property)
+FirebaseStructuredLogger: LogPayload.Breadcrumb.name (swift.property)
+FirebaseStructuredLogger: LogPayload.Breadcrumb.timestamp (swift.property)
+FirebaseStructuredLogger: LogPayload.Breadcrumb.type (swift.property)
+FirebaseStructuredLogger: LogPayload.ErrorPayload (swift.struct)
+FirebaseStructuredLogger: LogPayload.ErrorPayload conforms to Swift.Sendable
+FirebaseStructuredLogger: LogPayload.ErrorPayload conforms to Swift.SendableMetatype
+FirebaseStructuredLogger: LogPayload.ErrorPayload.cause (swift.property)
+FirebaseStructuredLogger: LogPayload.ErrorPayload.message (swift.property)
+FirebaseStructuredLogger: LogPayload.ErrorPayload.name (swift.property)
+FirebaseStructuredLogger: LogPayload.ErrorPayload.nativeStack (swift.property)
+FirebaseStructuredLogger: LogPayload.ErrorPayload.stack (swift.property)
+FirebaseStructuredLogger: LogPayload.attachments (swift.property)
+FirebaseStructuredLogger: LogPayload.breadcrumbs (swift.property)
+FirebaseStructuredLogger: LogPayload.context (swift.property)
 FirebaseStructuredLogger: LogPayload.encode(to:) (swift.method)
+FirebaseStructuredLogger: LogPayload.error (swift.property)
 FirebaseStructuredLogger: LogPayload.jsonObject (swift.property)
+FirebaseStructuredLogger: LogPayload.labels (swift.property)
+FirebaseStructuredLogger: LogPayload.message (swift.property)
+FirebaseStructuredLogger: LogPayload.severity (swift.property)
+FirebaseStructuredLogger: LogPayload.timestamp (swift.property)
 FirebaseStructuredLogger: LogSeverity (swift.enum)
 FirebaseStructuredLogger: LogSeverity conforms to Swift.Decodable
 FirebaseStructuredLogger: LogSeverity conforms to Swift.Encodable
@@ -56,10 +97,13 @@ FirebaseStructuredLogger: RateLimitConfig (swift.struct)
 FirebaseStructuredLogger: RateLimitConfig conforms to Swift.Sendable
 FirebaseStructuredLogger: RateLimitConfig conforms to Swift.SendableMetatype
 FirebaseStructuredLogger: RateLimitConfig.init(burstLimit:rechargeSecondsPerLog:reservedForErrors:duplicateLimit:summaryIntervalMinutes:) (swift.init)
+FirebaseStructuredLogger: View.fslScreen(_:route:ids:) (swift.method)
+FirebaseStructuredLogger: View.fslView(_:) (swift.method)
 FirebaseStructuredLogger: calling FSL.initLogger: 'initLogger(appId:releaseId:logFunction:minSeverity:)' has been renamed to 'configure(appId:releaseId:consent:logFunction:)'
 FirebaseStructuredLoggerTesting: Capture (swift.class)
 FirebaseStructuredLoggerTesting: Capture conforms to Swift.Sendable
 FirebaseStructuredLoggerTesting: Capture conforms to Swift.SendableMetatype
+FirebaseStructuredLoggerTesting: Capture.clear() (swift.method)
 FirebaseStructuredLoggerTesting: Capture.entries (swift.property)
 FirebaseStructuredLoggerTesting: Capture.logFunction (swift.property)
 FirebaseStructuredLoggerTesting: Capture.settled() (swift.method)

@@ -1,18 +1,34 @@
 import Foundation
 
-struct Breadcrumb: Sendable {
-    enum Kind: String, Sendable {
-        case action
-        case state
-        case error
-    }
+extension LogPayload {
+    /// One step of the trail.
+    public struct Breadcrumb: Sendable {
+        /// What sort of step it is.
+        public enum Kind: String, Sendable {
+            /// A screen came in front.
+            case nav
+            /// The person did something the app marked.
+            case action
+            /// Something became so: the connection lost, the app in the background.
+            case state
+            /// An error that reached the logger, or that the code handled.
+            case error
+        }
 
-    let timestamp: Int64
-    let type: Kind
-    let name: String
+        /// When, in milliseconds since 1970.
+        public let timestamp: Int64
+        /// What sort of step it is.
+        public let type: Kind
+        /// The screen, the action, the state or the error's type.
+        public let name: String
+        /// The `route` and `path` of a `nav` step, where the screen has them. Empty otherwise.
+        public let data: [String: String]
 
-    var json: JSONValue {
-        .object(["timestamp": .integer(timestamp), "type": .string(type.rawValue), "name": .string(name)])
+        var json: JSONValue {
+            var fields: [String: JSONValue] = ["timestamp": .integer(timestamp), "type": .string(type.rawValue), "name": .string(name)]
+            if !data.isEmpty { fields["data"] = .object(data.mapValues(JSONValue.string)) }
+            return .object(fields)
+        }
     }
 }
 
@@ -20,10 +36,10 @@ struct Trail {
     static let stepsKept = 50
     static let stepAge: TimeInterval = 5 * 60
 
-    private var steps: [Breadcrumb] = []
+    private var steps: [LogPayload.Breadcrumb] = []
 
-    mutating func add(_ type: Breadcrumb.Kind, _ name: String, at now: Date) {
-        steps.append(Breadcrumb(timestamp: now.millisecondsSince1970, type: type, name: name))
+    mutating func add(_ type: LogPayload.Breadcrumb.Kind, _ name: String, data: [String: String] = [:], at now: Date) {
+        steps.append(LogPayload.Breadcrumb(timestamp: now.millisecondsSince1970, type: type, name: name, data: data))
         dropExpired(at: now)
         steps = Array(steps.suffix(Self.stepsKept))
     }
@@ -33,13 +49,13 @@ struct Trail {
         add(.error, name, at: now)
     }
 
-    mutating func read(at now: Date) -> [Breadcrumb] {
+    mutating func read(at now: Date) -> [LogPayload.Breadcrumb] {
         dropExpired(at: now)
         return steps
     }
 
-    mutating func lastActionNames(_ count: Int, at now: Date) -> [String] {
-        read(at: now).filter { $0.type == .action }.suffix(count).map(\.name)
+    mutating func namesOfActionsSinceTheLastScreen(_ count: Int, at now: Date) -> [String] {
+        read(at: now).reversed().prefix { $0.type != .nav }.filter { $0.type == .action }.prefix(count).reversed().map(\.name)
     }
 
     mutating func clear() {

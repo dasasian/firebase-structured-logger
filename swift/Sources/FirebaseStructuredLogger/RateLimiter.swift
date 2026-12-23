@@ -7,6 +7,7 @@ struct RateLimiter {
     struct Signature: Hashable {
         let errorType: String
         let message: String
+        let screen: String?
         let actions: [String]
         let releaseId: String
         let userId: String?

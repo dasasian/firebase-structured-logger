@@ -137,7 +137,7 @@ final class LimitTests: FSLTestCase {
     func testOnlyTheLatestTwoHundredSignaturesAreKeptAndOnesWithACountStay() {
         var limiter = RateLimiter(config: RateLimitConfig(burstLimit: 1000, duplicateLimit: 1), now: clock.now)
         func signature(_ message: String) -> RateLimiter.Signature {
-            RateLimiter.Signature(errorType: "E", message: message, actions: [], releaseId: "1", userId: nil)
+            RateLimiter.Signature(errorType: "E", message: message, screen: nil, actions: [], releaseId: "1", userId: nil)
         }
         func allow(_ message: String) -> Bool {
             clock.advance(1)

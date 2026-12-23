@@ -18,6 +18,7 @@ package final class FSLClient: Sendable {
         var userId: String?
         var userLabels: FSL.Labels = [:]
         var trail = Trail()
+        var places = Places()
         var limiter: RateLimiter?
         var waiting = WaitingEntries()
         var isOnline: Bool?
@@ -108,6 +109,7 @@ package final class FSLClient: Sendable {
         state.withLockUnchecked { state in
             state.userId = nil
             state.userLabels = [:]
+            settleScreen(in: &state)
             state.trail.clear()
         }
     }
@@ -124,10 +126,63 @@ package final class FSLClient: Sendable {
         addStep(.error, ErrorDescribing.errorType(of: error))
     }
 
-    private func addStep(_ type: Breadcrumb.Kind, _ name: String) {
+    private func addStep(_ type: LogPayload.Breadcrumb.Kind, _ name: String) {
+        state.withLockUnchecked { addToTrail(type, name, in: &$0) }
+    }
+
+    private func addToTrail(_ type: LogPayload.Breadcrumb.Kind, _ name: String, in state: inout State) {
+        settleScreen(in: &state)
+        if state.recordsTheTrail { state.trail.add(type, name, at: now()) }
+    }
+
+    func navigatedTo(_ screen: String, route: String?, ids: [String]) {
         state.withLockUnchecked { state in
-            if state.recordsTheTrail { state.trail.add(type, name, at: now()) }
+            settleScreen(in: &state)
+            let named = NamedScreen(screen, route: route, ids: ids)
+            state.places.nameByCallAsAlreadyStepped(named)
+            addStep(to: named, at: now(), in: &state)
         }
+    }
+
+    package func screenAppeared(_ id: UUID, _ screen: String, route: String?, ids: [String], enclosing: [UUID], isOnlyPeeking: Bool = false) {
+        changePlaces {
+            $0.showScreen(id, NamedScreen(screen, route: route, ids: ids), enclosing: enclosing, isOnlyPeeking: isOnlyPeeking, at: $1)
+        }
+    }
+
+    package func screenChanged(_ id: UUID, _ screen: String, route: String?, ids: [String]) {
+        changePlaces { $0.changeScreen(id, to: NamedScreen(screen, route: route, ids: ids), at: $1) }
+    }
+
+    package func screenDisappeared(_ id: UUID) {
+        changePlaces { $0.hideScreen(id, at: $1) }
+    }
+
+    package func viewAppeared(_ id: UUID, _ name: String, enclosing: [UUID]) {
+        changePlaces { places, _ in places.showView(id, name, enclosing: enclosing) }
+    }
+
+    package func viewDisappeared(_ id: UUID) {
+        changePlaces { places, _ in places.hideView(id) }
+    }
+
+    func currentPlaceLabels() -> FSL.Labels {
+        state.withLockUnchecked { $0.places.labels }
+    }
+
+    private func changePlaces(_ change: (inout Places, Date) -> Void) {
+        state.withLockUnchecked { change(&$0.places, now()) }
+        RunLoop.main.perform { [self] in state.withLockUnchecked { settleScreen(in: &$0) } }
+    }
+
+    private func settleScreen(in state: inout State) {
+        if let (screen, changedAt) = state.places.takeNewScreenInFront() {
+            addStep(to: screen, at: changedAt, in: &state)
+        }
+    }
+
+    private func addStep(to screen: NamedScreen, at time: Date, in state: inout State) {
+        if state.recordsTheTrail { state.trail.add(.nav, screen.name, data: screen.stepData, at: time) }
     }
 
     func logError(
@@ -143,7 +198,7 @@ package final class FSLClient: Sendable {
     ) {
         let errorType = error.map(ErrorDescribing.errorType) ?? "Error"
         let description = error.map(ErrorDescribing.description) ?? message
-        let payload = ErrorPayload(
+        let payload = LogPayload.ErrorPayload(
             message: description,
             stack: ErrorDescribing.stack(errorType: errorType, description: description, fileID: fileID, line: line, function: function),
             name: errorType,
@@ -167,7 +222,7 @@ package final class FSLClient: Sendable {
         labels callLabels: FSL.Labels,
         context: [String: any Encodable & Sendable],
         attachments: [String: Data],
-        error: ErrorPayload? = nil,
+        error: LogPayload.ErrorPayload? = nil,
         isFeedback: Bool = false
     ) {
         if isPreview { return }
@@ -181,8 +236,10 @@ package final class FSLClient: Sendable {
                 if severity.rank > settings.minSeverity.rank || state.consent == .notGranted { return }
             }
             let writtenAt = now()
+            settleScreen(in: &state)
 
             var labels: FSL.Labels = ["appId": settings.appId, "releaseId": settings.releaseId, "userId": state.userId]
+            labels.merge(state.places.labels) { _, place in place }
             for (name, value) in DeviceLabels.current {
                 labels[FSL.LabelKey(name)] = value
             }
@@ -191,7 +248,8 @@ package final class FSLClient: Sendable {
             var sentLabels = Self.withoutMissingValues(labels)
 
             let trailBeforeThisEntry = state.trail.read(at: writtenAt)
-            let actions = state.trail.lastActionNames(RateLimiter.actionsInSignature, at: writtenAt)
+            let actions = state.trail.namesOfActionsSinceTheLastScreen(RateLimiter.actionsInSignature, at: writtenAt)
+            let screenInFront = state.places.screenInFront?.name
             if error != nil, state.recordsTheTrail {
                 state.trail.addError(sentLabels["errorType"] ?? "UnknownError", at: writtenAt)
             }
@@ -199,7 +257,7 @@ package final class FSLClient: Sendable {
             if !isFeedback {
                 let signature = error.map {
                     RateLimiter.Signature(
-                        errorType: $0.name, message: message, actions: actions,
+                        errorType: $0.name, message: message, screen: screenInFront, actions: actions,
                         releaseId: sentLabels["releaseId"] ?? "", userId: sentLabels["userId"]
                     )
                 }
@@ -232,7 +290,7 @@ package final class FSLClient: Sendable {
             let payload = LogPayload(
                 message: message, severity: severity, labels: sentLabels,
                 breadcrumbs: carriesTheTrail ? trailBeforeThisEntry : nil,
-                context: contextValues, error: error, attachments: fitting
+                contextValues: contextValues, error: error, attachments: fitting
             )
             enqueue(
                 Entry(payload: payload, writtenAt: writtenAt, isFeedback: isFeedback, refusalsBefore: state.refusals, resetsBefore: state.resets),
@@ -249,7 +307,7 @@ package final class FSLClient: Sendable {
         state.withLockUnchecked { state in
             guard state.isOnline != isOnline else { return }
             state.isOnline = isOnline
-            if state.recordsTheTrail { state.trail.add(.state, isOnline ? "connection_back" : "connection_lost", at: now()) }
+            addToTrail(.state, isOnline ? "connection_back" : "connection_lost", in: &state)
         }
     }
 
@@ -283,6 +341,7 @@ package final class FSLClient: Sendable {
     package func resetSession() {
         state.withLockUnchecked { state in
             state.trail.clear()
+            state.places.forgetTheNamedScreen()
             state.limiter = state.limiter.map { RateLimiter(config: $0.config, now: now()) }
             state.waiting.clear()
             state.isOnline = nil
@@ -295,7 +354,7 @@ package final class FSLClient: Sendable {
         state.withLockUnchecked { state in
             guard state.isInBackground != isInBackground else { return }
             state.isInBackground = isInBackground
-            if state.recordsTheTrail { state.trail.add(.state, isInBackground ? "app_background" : "app_foreground", at: now()) }
+            addToTrail(.state, isInBackground ? "app_background" : "app_foreground", in: &state)
         }
     }
 
@@ -309,6 +368,7 @@ package final class FSLClient: Sendable {
                 enqueue(entry.markedAsSentLate(), in: &state)
             }
         case .notGranted:
+            settleScreen(in: &state)
             state.trail.clear()
             state.waiting.clear()
             state.limiter?.forgetRepeatCounts()
@@ -348,6 +408,7 @@ package final class FSLClient: Sendable {
             "screen": summary.place.screen,
             "route": summary.place.route,
             "path": summary.place.path,
+            "view": nil,
             "errorType": signature.errorType,
             "repeatOf": summary.repeatOf,
             "repeatCount": String(summary.repeatCount),
@@ -363,7 +424,7 @@ package final class FSLClient: Sendable {
             message: "Repeated \(summary.repeatCount) more times: \(signature.message)",
             severity: .warning,
             labels: withoutMissingValues(labels),
-            context: ["repeat": repeated],
+            contextValues: ["repeat": repeated],
             timestamp: lastSeen
         )
     }

@@ -4,14 +4,28 @@ import Foundation
 /// app that calls a Firebase callable passes `jsonObject`: the callable accepts this struct when the
 /// app compiles and then refuses it on every send.
 public struct LogPayload: Encodable, Sendable {
-    var message: String
-    var severity: LogSeverity
-    var labels: [String: String]
-    var breadcrumbs: [Breadcrumb]?
-    var context: [String: JSONValue]?
-    var error: ErrorPayload?
-    var attachments: [String: Data] = [:]
-    var timestamp: String?
+    /// The entry's `message`: the sentence of an error, the text of a warning or of feedback.
+    public internal(set) var message: String
+    /// The entry's `severity`.
+    public internal(set) var severity: LogSeverity
+    /// Every label of the entry. A label with no value is not there.
+    public internal(set) var labels: [String: String]
+    /// The trail, oldest step first. `nil` where the entry carries none: a repeat summary, and
+    /// feedback sent without consent.
+    public internal(set) var breadcrumbs: [Breadcrumb]?
+    var contextValues: [String: JSONValue]?
+    /// What the entry says about its error. `nil` for an entry that is not an error.
+    public internal(set) var error: ErrorPayload?
+    /// The attachments that are sent, by name. One too large is not here.
+    public internal(set) var attachments: [String: Data] = [:]
+    /// The time the entry was written, as ISO 8601 in UTC. `nil` on a first attempt, which gets the
+    /// server's time.
+    public internal(set) var timestamp: String?
+
+    /// The values given as `context`, as JSON reads them. Empty where the entry has none.
+    public var context: [String: Any] {
+        (contextValues ?? [:]).mapValues(\.foundationValue)
+    }
 
     /// The same content as the JSON encoding, as dictionaries of strings, numbers and arrays.
     public var jsonObject: [String: Any] {
@@ -27,7 +41,7 @@ public struct LogPayload: Encodable, Sendable {
     private var json: JSONValue {
         var jsonPayload: [String: JSONValue] = [:]
         jsonPayload["breadcrumbs"] = breadcrumbs.map { .array($0.map(\.json)) }
-        jsonPayload["context"] = context.map(JSONValue.object)
+        jsonPayload["context"] = contextValues.map(JSONValue.object)
         jsonPayload["error"] = error?.json
 
         var fields: [String: JSONValue] = [
@@ -44,18 +58,26 @@ public struct LogPayload: Encodable, Sendable {
     }
 }
 
-struct ErrorPayload: Sendable {
-    var message: String
-    var stack: String
-    var name: String
-    var cause: String?
-    var nativeStack: String?
+extension LogPayload {
+    /// An entry's `jsonPayload.error`.
+    public struct ErrorPayload: Sendable {
+        /// The error's own description.
+        public let message: String
+        /// The error and the place that logged it, as JavaScript writes a stack.
+        public let stack: String
+        /// The type and the case, `SaveError.diskFull`.
+        public let name: String
+        /// The underlying error, if there is one.
+        public let cause: String?
+        /// The call stack as binary, build UUID and offset.
+        public let nativeStack: String?
 
-    var json: JSONValue {
-        var fields: [String: JSONValue] = ["message": .string(message), "stack": .string(stack), "name": .string(name)]
-        fields["cause"] = cause.map(JSONValue.string)
-        fields["nativeStack"] = nativeStack.map(JSONValue.string)
-        return .object(fields)
+        var json: JSONValue {
+            var fields: [String: JSONValue] = ["message": .string(message), "stack": .string(stack), "name": .string(name)]
+            fields["cause"] = cause.map(JSONValue.string)
+            fields["nativeStack"] = nativeStack.map(JSONValue.string)
+            return .object(fields)
+        }
     }
 }
 

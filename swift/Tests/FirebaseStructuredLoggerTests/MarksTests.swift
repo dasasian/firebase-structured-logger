@@ -1,0 +1,386 @@
+@testable import FirebaseStructuredLogger
+import Foundation
+import SwiftUI
+import XCTest
+
+final class ScreenTests: FSLTestCase {
+    private func report(_ message: String = "here") async -> LogPayload {
+        FSL.warning(message)
+        return await sent().last!
+    }
+
+    private func steps(_ entry: LogPayload) -> [String] {
+        (entry.breadcrumbs ?? []).filter { $0.type == .nav }.map(\.name)
+    }
+
+    func testClosingASheetPutsTheScreenBeneathInFrontWithOneStep() async {
+        configure()
+        let orders = UUID(), help = UUID()
+        client.screenAppeared(orders, "Orders", route: nil, ids: [], enclosing: [])
+        _ = await report("under")
+        client.screenAppeared(help, "Help", route: nil, ids: [], enclosing: [orders])
+        let over = await report("over")
+        client.screenDisappeared(help)
+        let after = await report("after")
+        XCTAssertEqual(over.labels["screen"], "Help")
+        XCTAssertEqual(after.labels["screen"], "Orders")
+        XCTAssertEqual(steps(after), ["Orders", "Help", "Orders"])
+    }
+
+    func testAScreenInsideAnotherIsInFrontWhicheverAppearsFirst() async {
+        configure()
+        let main = UUID()
+        client.screenAppeared(UUID(), "Home", route: nil, ids: [], enclosing: [main])
+        client.screenAppeared(main, "Main", route: nil, ids: [], enclosing: [])
+        let entry = await report()
+        XCTAssertEqual(entry.labels["screen"], "Home")
+        XCTAssertEqual(steps(entry), ["Home"])
+    }
+
+    func testScreensThatChangePlacesAtOneTimeLeaveOneStep() async {
+        configure()
+        let main = UUID(), home = UUID()
+        client.screenAppeared(main, "Main", route: nil, ids: [], enclosing: [])
+        client.screenAppeared(home, "Home", route: nil, ids: [], enclosing: [main])
+        _ = await report()
+        client.screenDisappeared(home)
+        client.screenAppeared(UUID(), "Cart", route: nil, ids: [], enclosing: [main])
+        let entry = await report("after")
+        XCTAssertEqual(steps(entry), ["Home", "Cart"])
+    }
+
+    func testTheMainThreadsNextTurnRecordsTheStepWithoutAnyLog() async {
+        configure()
+        let changedAt = 5.0
+        clock.set(changedAt)
+        let client = client
+        await MainActor.run { client.screenAppeared(UUID(), "Home", route: nil, ids: [], enclosing: []) }
+        await withCheckedContinuation { continuation in
+            RunLoop.main.perform { continuation.resume() }
+        }
+        clock.set(400)
+        let entry = await report()
+        XCTAssertEqual(steps(entry), [], "the step is as old as the change, and so has left the trail")
+        XCTAssertEqual(entry.labels["screen"], "Home")
+    }
+
+    func testAChangeOfIdsInPlaceIsAStepWithTheNewPath() async {
+        configure()
+        let item = UUID()
+        client.screenAppeared(item, "Item", route: "/shops/:shop/items/:id", ids: ["4", "1"], enclosing: [])
+        _ = await report()
+        client.screenChanged(item, "Item", route: "/shops/:shop/items/:id", ids: ["4", "2"])
+        let entry = await report("after")
+        XCTAssertEqual(entry.labels["route"], "/shops/:shop/items/:id")
+        XCTAssertEqual(entry.labels["path"], "/shops/4/items/2")
+        XCTAssertEqual(entry.breadcrumbs?.filter { $0.type == .nav }.map { $0.data["path"] }, ["/shops/4/items/1", "/shops/4/items/2"])
+    }
+
+    func testASegmentLeftWithoutAnIdStaysAndNoRouteMeansNoPath() async {
+        configure()
+        FSL.navigatedTo("Item", route: "/shops/:shop/items/:id", ids: ["4"])
+        let short = await report()
+        FSL.navigatedTo("Home")
+        let bare = await report("bare")
+        XCTAssertEqual(short.labels["path"], "/shops/4/items/:id")
+        XCTAssertNil(bare.labels["route"])
+        XCTAssertNil(bare.labels["path"])
+        XCTAssertEqual(bare.breadcrumbs?.last?.data, [:])
+    }
+
+    func testAScreenNamedByCallComesBackWhenTheSheetOverItCloses() async {
+        configure()
+        let help = UUID()
+        FSL.navigatedTo("Web")
+        client.screenAppeared(help, "Help", route: nil, ids: [], enclosing: [])
+        let over = await report("over")
+        client.screenDisappeared(help)
+        let after = await report("after")
+        XCTAssertEqual(over.labels["screen"], "Help")
+        XCTAssertEqual(after.labels["screen"], "Web")
+        XCTAssertEqual(steps(after), ["Web", "Help", "Web"])
+    }
+
+    func testTheScreenNamedLastIsInFront() async {
+        configure()
+        client.screenAppeared(UUID(), "Orders", route: nil, ids: [], enclosing: [])
+        FSL.navigatedTo("Scanner")
+        let entry = await report()
+        XCTAssertEqual(entry.labels["screen"], "Scanner")
+        XCTAssertEqual(steps(entry), ["Orders", "Scanner"])
+    }
+
+    func testASwipeBackThatIsTakenBackChangesNothing() async {
+        configure()
+        let menu = UUID(), item = UUID()
+        client.screenAppeared(item, "Item", route: nil, ids: [], enclosing: [])
+        _ = await report()
+        client.screenAppeared(menu, "Menu", route: nil, ids: [], enclosing: [], isOnlyPeeking: true)
+        let during = await report("during")
+        client.screenDisappeared(menu)
+        let after = await report("after")
+        XCTAssertEqual(during.labels["screen"], "Item")
+        XCTAssertEqual(after.labels["screen"], "Item")
+        XCTAssertEqual(steps(after), ["Item"])
+    }
+
+    func testASwipeBackThatIsCompletedPutsTheScreenBeneathInFront() async {
+        configure()
+        let item = UUID()
+        client.screenAppeared(item, "Item", route: nil, ids: [], enclosing: [])
+        _ = await report()
+        client.screenAppeared(UUID(), "Menu", route: nil, ids: [], enclosing: [], isOnlyPeeking: true)
+        client.screenDisappeared(item)
+        let after = await report("after")
+        XCTAssertEqual(after.labels["screen"], "Menu")
+        XCTAssertEqual(steps(after), ["Item", "Menu"])
+    }
+
+    func testWithoutConsentTheScreenIsStillALabelAndNoStep() async {
+        configure(.notGranted)
+        FSL.navigatedTo("Checkout")
+        FSL.sendFeedback("wrong total")
+        let entry = await sent().last!
+        XCTAssertEqual(entry.labels["screen"], "Checkout")
+        XCTAssertNil(entry.breadcrumbs)
+        configure(.granted)
+        let later = await report()
+        XCTAssertEqual(steps(later), [])
+    }
+
+    func testSigningOutKeepsTheScreenAndForgettingTheSessionForgetsIt() async {
+        configure()
+        FSL.navigatedTo("Account")
+        FSL.clearUser()
+        let signedOut = await report()
+        client.resetSession()
+        let reset = await report("reset")
+        XCTAssertEqual(signedOut.labels["screen"], "Account")
+        XCTAssertNil(reset.labels["screen"])
+    }
+
+    func testViewsAreJoinedOutsideInThenInTheOrderTheyAppeared() async {
+        configure()
+        let card = UUID(), payment = UUID(), coupon = UUID()
+        client.viewAppeared(UUID(), "badge", enclosing: [card])
+        client.viewAppeared(card, "card", enclosing: [])
+        client.viewAppeared(coupon, "coupon", enclosing: [payment])
+        client.viewAppeared(payment, "payment", enclosing: [])
+        let all = await report()
+        client.viewDisappeared(coupon)
+        client.viewDisappeared(payment)
+        let without = await report("without")
+        XCTAssertEqual(all.labels["view"], "card › badge › payment › coupon")
+        XCTAssertEqual(without.labels["view"], "card › badge")
+        XCTAssertEqual(steps(without), [])
+    }
+
+    func testThePlaceLabelsReplaceEveryLabelOfWhereTheFormIs() async {
+        configure()
+        FSL.navigatedTo("Home")
+        let home = FSL.currentPlaceLabels()
+        XCTAssertEqual(Set(home.keys), ["screen", "route", "path", "view"])
+        FSL.navigatedTo("Feedback", route: "/feedback")
+        client.viewAppeared(UUID(), "attachment", enclosing: [])
+        FSL.sendFeedback("lost", labels: home)
+        let entry = await sent().last!
+        XCTAssertEqual(entry.labels["screen"], "Home")
+        XCTAssertNil(entry.labels["route"])
+        XCTAssertNil(entry.labels["path"])
+        XCTAssertNil(entry.labels["view"])
+    }
+
+    func testOneErrorOnTwoScreensIsTwoErrorsAndActionsBeforeAScreenDoNotCount() async {
+        struct Broken: Error {}
+        configure()
+        func fail() { FSL.error("broken", Broken()) }
+        FSL.navigatedTo("A")
+        fail()
+        FSL.navigatedTo("B")
+        fail()
+        FSL.bc.action("first")
+        FSL.navigatedTo("C")
+        fail()
+        FSL.bc.action("second")
+        FSL.navigatedTo("C")
+        fail()
+        let keys = await sent().compactMap { $0.labels["repeatKey"] }
+        guard keys.count == 4 else { return XCTFail("\(keys.count) errors were sent in full, not 4") }
+        XCTAssertNotEqual(keys[0], keys[1])
+        XCTAssertEqual(keys[2], keys[3])
+    }
+
+    func testASummaryNamesThePlaceOfTheLastRepeatAndNoView() async {
+        struct Broken: Error {}
+        configure(limits: RateLimitConfig(duplicateLimit: 1))
+        FSL.navigatedTo("Checkout", route: "/orders/:id", ids: ["7"])
+        client.viewAppeared(UUID(), "payment", enclosing: [])
+        for _ in 0..<3 { FSL.error("broken", Broken()) }
+        FSL.navigatedTo("Home")
+        client.enteredBackground()
+        let summary = await sent().last!
+        XCTAssertEqual(summary.labels["screen"], "Checkout")
+        XCTAssertEqual(summary.labels["path"], "/orders/7")
+        XCTAssertNil(summary.labels["view"])
+        XCTAssertNil(summary.breadcrumbs)
+    }
+}
+
+@MainActor
+final class HostedMarkTests: FSLTestCase {
+    @Observable final class Shown {
+        var sheet = false
+        var item = 1
+    }
+
+    private struct Orders: View {
+        @Bindable var shown: Shown
+
+        var body: some View {
+            VStack {
+                Text("orders \(shown.item)")
+                if shown.sheet {
+                    Text("help").fslView("terms").fslScreen("Help")
+                }
+            }
+            .fslView("list")
+                .fslScreen("Orders", route: "/orders/:id", ids: ["\(shown.item)"])
+        }
+    }
+
+    private func waitUntil(_ done: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while !done() {
+            if ContinuousClock.now > deadline { return XCTFail("SwiftUI did not get there", file: file, line: line) }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func testTheModifiersFollowAScreenInsideAnotherAndAChangeOfIds() async throws {
+        configure()
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(true) }
+        let shown = Shown()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        window.rootViewController = UIHostingController(rootView: Orders(shown: shown))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        func place() -> [String?] {
+            let labels = FSL.currentPlaceLabels()
+            return [labels["screen"] ?? nil, labels["path"] ?? nil, labels["view"] ?? nil]
+        }
+
+        await waitUntil { place() == ["Orders", "/orders/1", "list"] }
+        shown.item = 2
+        await waitUntil { place() == ["Orders", "/orders/2", "list"] }
+        shown.sheet = true
+        await waitUntil { place() == ["Help", nil, "list › terms"] }
+        shown.sheet = false
+        await waitUntil { place() == ["Orders", "/orders/2", "list"] }
+
+        FSL.warning("after")
+        let entry = await sent().last!
+        XCTAssertEqual(entry.breadcrumbs?.map(\.name), ["Orders", "Orders", "Help", "Orders"])
+    }
+
+    func testMarksThatAppearTogetherAreReadFromTheOutsideIn() async {
+        configure()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        window.rootViewController = UIHostingController(
+            rootView: VStack {
+                VStack { Text("home").fslView("badge").fslScreen("Home") }.fslView("card").fslScreen("Main")
+            }
+        )
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        await waitUntil { (FSL.currentPlaceLabels()["view"] ?? nil)?.contains("badge") == true }
+        XCTAssertEqual(FSL.currentPlaceLabels()["screen"], "Home")
+        XCTAssertEqual(FSL.currentPlaceLabels()["view"], "card › badge")
+    }
+}
+
+final class ActionMarkTests: FSLTestCase {
+    private final class Value: @unchecked Sendable {
+        var saved = false
+        var animation: Animation?
+    }
+
+    private func binding(_ value: Value) -> Binding<Bool> {
+        Binding(
+            get: { value.saved },
+            set: { new, transaction in
+                value.animation = transaction.animation
+                FSL.warning("set")
+                value.saved = new
+            }
+        )
+    }
+
+    func testAChangeThroughTheBindingIsAStepBeforeTheValueIsSetAndKeepsTheAnimation() async {
+        configure()
+        let value = Value()
+        let marked = binding(value).fslAction("save_card")
+        marked.transaction(Transaction(animation: .easeIn)).wrappedValue = true
+        let entry = await sent().last!
+        XCTAssertTrue(value.saved)
+        XCTAssertTrue(marked.wrappedValue)
+        XCTAssertEqual(value.animation, .easeIn)
+        XCTAssertEqual(entry.trail, ["action:save_card"])
+    }
+
+    func testAChangeTheAppMakesItselfIsNoStep() async {
+        configure()
+        let value = Value()
+        _ = binding(value).fslAction("save_card")
+        value.saved = true
+        FSL.warning("after")
+        let entry = await sent().last!
+        XCTAssertEqual(entry.trail, [])
+    }
+
+    @MainActor
+    func testAButtonsStepComesBeforeItsAction() async {
+        configure()
+        let action = recording("tap_pay") { FSL.warning("in the action") }
+        action()
+        let entry = await sent().last!
+        XCTAssertEqual(entry.trail, ["action:tap_pay"])
+    }
+
+    @MainActor
+    func testATitleLiteralIsTranslatedAndATitleFromAVariableIsNot() throws {
+        func label(of button: Button<Text>) throws -> Text {
+            try XCTUnwrap(Mirror(reflecting: button).descendant("label") as? Text)
+        }
+        let fromALiteral = try label(of: Button("pay.title", fslAction: "tap_pay") {})
+        let title = "pay.title"
+        let fromAVariable = try label(of: Button(title, fslAction: "tap_pay") {})
+        XCTAssertEqual(fromALiteral, Text(LocalizedStringKey("pay.title")))
+        XCTAssertNotEqual(fromALiteral, Text(verbatim: "pay.title"))
+        XCTAssertEqual(fromAVariable, Text(title))
+    }
+
+    @MainActor
+    func testEveryFormOfButtonCompiles() {
+        let title = "Pay"
+        let resource = LocalizedStringResource("pay.title")
+        let image = ImageResource(name: "card", bundle: .main)
+        _ = Button(fslAction: "a") {} label: { Text("x") }
+        _ = Button(role: .destructive, fslAction: "a") {} label: { Image(systemName: "cart") }
+        _ = Button("Pay", fslAction: "a") {}
+        _ = Button("Pay", role: .cancel, fslAction: "a") {}
+        _ = Button(title, fslAction: "a") {}
+        _ = Button(title, role: .cancel, fslAction: "a") {}
+        _ = Button(resource, fslAction: "a") {}
+        _ = Button(resource, role: .cancel, fslAction: "a") {}
+        _ = Button("Pay", systemImage: "cart", fslAction: "a") {}
+        _ = Button("Pay", systemImage: "cart", role: .cancel, fslAction: "a") {}
+        _ = Button(title, systemImage: "cart", fslAction: "a") {}
+        _ = Button(resource, systemImage: "cart", fslAction: "a") {}
+        _ = Button("Pay", image: image, fslAction: "a") {}
+        _ = Button("Pay", image: image, role: .cancel, fslAction: "a") {}
+        _ = Button(title, image: image, fslAction: "a") {}
+        _ = Button(resource, image: image, fslAction: "a") {}
+    }
+}

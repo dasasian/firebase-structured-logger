@@ -15,6 +15,11 @@ public final class Capture: Sendable {
         { [received] payload in received.withLock { $0.append(payload) } }
     }
 
+    /// Empties `entries`. The logger's own state stays; `resetSession()` empties that.
+    public func clear() {
+        received.withLock { $0 = [] }
+    }
+
     /// Returns once every send already started has reached the log function or failed. A log call
     /// returns before its entry is sent, so a test waits here before it reads `entries`.
     public func settled() async {
@@ -27,8 +32,8 @@ public func captureEntries() -> Capture {
     Capture()
 }
 
-/// Empties the trail, the counts and the entries waiting to be sent. The setup, the consent and the
-/// user stay. The next connection or background change adds its step, whatever an earlier test left.
+/// Empties the trail, the counts and the entries waiting to be sent, and forgets the screen named
+/// with `FSL.navigatedTo`. The setup, the consent, the user and the marked screens on show stay. The next connection or background change adds its step, whatever an earlier test left.
 public func resetSession() {
     FSLClient.shared.resetSession()
 }
