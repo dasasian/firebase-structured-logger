@@ -92,6 +92,22 @@ func rotate(folder string) {
 	}
 }
 
+func appendReceivedToLocalFile(folder string, entry receivedEntry) {
+	if !writesLocalFile(folder) {
+		return
+	}
+	encoded := encodeJSON(objectOf(
+		"timestamp", time.Now().UTC().Format(isoMilliseconds),
+		"severity", string(entry.severity),
+		"message", entry.message,
+		"labels", entry.labels,
+		"jsonPayload", entry.payload,
+	))
+	if err := appendLine(folder, encoded); err != nil {
+		notice("Failed to write to log file: %v", err)
+	}
+}
+
 func appendToLocalFile(folder string, line record, labels Labels, context json.RawMessage) {
 	if !writesLocalFile(folder) {
 		return

@@ -4,9 +4,8 @@ Each `.json` file here is what happened on a server and every log line it must w
 server logger has a runner that plays all of them through its public API. `payload-cases/` does the
 same for the clients: what an app sends. This folder is what a server writes.
 
-The Node runner is `typescript/tests/serverCases.ts`. It plays this folder and `receiver/`, the
-cases of the receiver of the apps' entries. The Go runner plays this folder only: it takes
-`receiver/` in with its receiver (#125).
+The Node runner is `typescript/tests/serverCases.ts`, the Go runner `go/cases_test.go`. Each plays
+this folder and `receiver/`, the cases of the receiver of the apps' entries.
 
 ## A case
 

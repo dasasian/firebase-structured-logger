@@ -99,18 +99,37 @@ func labelsOf(ctx context.Context, config Config, line record) Labels {
 	return labels
 }
 
-func write(ctx context.Context, line record) {
-	config := currentSettings()
+func belowFloor(config Config, severity Severity) bool {
 	floor := config.MinSeverity
 	if floor == "" {
 		floor = SeverityWarning
 	}
+	return severityRank[severity] > severityRank[floor]
+}
+
+func write(ctx context.Context, line record) {
+	config := currentSettings()
 	labels := labelsOf(ctx, config, line)
 	isFeedback := labels[feedbackLabel] == "true"
-	if !isFeedback && severityRank[line.severity] > severityRank[floor] {
+	if !isFeedback && belowFloor(config, line.severity) {
 		return
 	}
-	labels["logId"] = newLogID(time.Now())
+	logID := newLogID(time.Now())
+	labels["logId"] = logID
+	var saves *saveList
+	if request := scopeOf(ctx); request != nil {
+		saves = request.saves
+	}
+	if len(line.extras.attachments) > 0 {
+		if to := openBucket(inBucket(config.Bucket, config.Attachments.Bucket)); to != nil {
+			labels["hasAttachments"] = "true"
+			files := map[string][]byte{}
+			for name, content := range line.extras.attachments {
+				files[name] = bytes.Clone(content)
+			}
+			saves.start(func() { saveFiles(to, config.Attachments.Prefix, logID, files) })
+		}
+	}
 	carried := writableContext(line.extras.context)
 	appendToLocalFile(config.LogLocalDir, line, labels, carried)
 
@@ -135,20 +154,21 @@ func write(ctx context.Context, line record) {
 
 	encoded, err := marshal(finished)
 	if err == nil && len(encoded) > maxEntryBytes {
+		full := encoded
+		to, name := overflowPlace(config, logID)
 		finished.Labels = maps.Clone(labels)
 		finished.Labels[truncatedLabel] = "true"
+		if to != nil {
+			finished.Labels["hasAttachments"] = "true"
+		}
 		encoded, err = marshal(shrunk(finished, line.stack))
-		defer warnOverBudget()
+		defer saveOverflow(saves, to, name, full)
 	}
 	if err != nil {
 		notice("A log line was not written: %v", err)
 		return
 	}
-	destination := os.Stdout
-	if severityRank[line.severity] <= severityRank[SeverityWarning] {
-		destination = os.Stderr
-	}
-	writeLine(destination, encoded)
+	writeLine(streamFor(line.severity), encoded)
 }
 
 func marshal(value any) ([]byte, error) {
@@ -161,12 +181,21 @@ func marshal(value any) ([]byte, error) {
 	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n")), nil
 }
 
-var warnOverBudget = sync.OnceFunc(noticeOverBudget)
+var overBudgetWarned = &sync.Once{}
 
-func noticeOverBudget() {
+func warnOverBudget(savedAs string) {
+	overBudgetWarned.Do(func() { noticeOverBudget(savedAs) })
+}
+
+func noticeOverBudget(savedAs string) {
 	notice("A log entry was over %d bytes. Cloud Run cuts a line at 102,400 bytes and it would "+
 		"have arrived broken, so it was shortened before writing.", maxEntryBytes)
-	notice("  The rest was lost: the Go logger saves no copy of the full entry yet.")
+	if savedAs != "" {
+		notice("  The full entry was saved to %s.", savedAs)
+		return
+	}
+	notice("  It was lost: no copy of the full entry could be saved, because there is no Storage. " +
+		"Fix: name a bucket in InitLogger (Config.Bucket).")
 }
 
 func bytesInJSON(text string) int {
@@ -178,7 +207,11 @@ func bytesInJSON(text string) int {
 }
 
 func truncated(text string, maxBytes int) string {
-	if len(text) <= maxBytes && bytesInJSON(text) <= maxBytes {
+	return truncatedBy(text, maxBytes, bytesInJSON)
+}
+
+func truncatedBy(text string, maxBytes int, bytesOf func(string) int) string {
+	if len(text) <= maxBytes && bytesOf(text) <= maxBytes {
 		return text
 	}
 	startOfRune := func(end int) int {
@@ -188,7 +221,7 @@ func truncated(text string, maxBytes int) string {
 		return end
 	}
 	tooLong := sort.Search(min(len(text), maxBytes), func(end int) bool {
-		return bytesInJSON(text[:startOfRune(end+1)]) > maxBytes-len(ellipsis)
+		return bytesOf(text[:startOfRune(end+1)]) > maxBytes-len(ellipsis)
 	})
 	return text[:startOfRune(tooLong)] + ellipsis
 }

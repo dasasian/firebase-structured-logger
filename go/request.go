@@ -34,6 +34,7 @@ type scope struct {
 	logged     *loggedErrors
 	parent     *scope
 	innerPanic any
+	saves      *saveList
 }
 
 type loggedErrors struct {
@@ -68,7 +69,7 @@ func newScope(ctx context.Context, call Call) *scope {
 	labels := Labels{}
 	Labels{"functionName": call.FunctionName, "userId": call.UserID}.copyNonEmptyInto(labels)
 	call.Labels.copyNonEmptyInto(labels)
-	request := &scope{labels: labels, parent: scopeOf(ctx)}
+	request := &scope{labels: labels, parent: scopeOf(ctx), saves: &saveList{}}
 	if request.parent != nil {
 		request.logged = request.parent.logged
 	} else {
@@ -95,6 +96,9 @@ func newScope(ctx context.Context, call Call) *scope {
 // A panic is logged as an ERROR and goes on with the same value. [http.ErrAbortHandler] is
 // not logged. A panic in a goroutine that the handler starts is not seen.
 //
+// It returns, and passes a panic on, once the files that its lines saved are saved, or after
+// 10 seconds, unless [AttachmentConfig].AnswerBeforeSaved. A cancelled ctx stops no save.
+//
 // A call inside a call has its own labels in place of the outer ones. A log call with
 // another context, such as context.Background, writes a line with no request labels.
 func WithLogging(ctx context.Context, call Call, handler func(context.Context) error) error {
@@ -104,6 +108,7 @@ func WithLogging(ctx context.Context, call Call, handler func(context.Context) e
 	request := newScope(ctx, call)
 	inRequest := context.WithValue(ctx, scopeKey{}, request)
 
+	defer request.saves.wait()
 	returned := false
 	defer func() {
 		if returned {

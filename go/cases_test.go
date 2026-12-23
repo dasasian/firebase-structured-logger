@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -36,6 +38,8 @@ var stepFields = map[string][]string{
 	"fails":                {"in", "type", "message"},
 	"failsWithLoggedError": {"in"},
 	"failsWithInnerError":  {"in"},
+	"receive":              {"entry", "body", "headers", "authorized", "answer"},
+	"preflight":            {"asks", "authorized", "answer"},
 }
 
 var endsARequest = []string{"returns", "refuses", "fails", "failsWithLoggedError", "failsWithInnerError"}
@@ -76,6 +80,18 @@ type step struct {
 	Cause        string            `json:"cause"`
 	Code         string            `json:"code"`
 	Status       int               `json:"status"`
+	Entry        any               `json:"entry"`
+	Body         *text             `json:"body"`
+	Authorized   *bool             `json:"authorized"`
+	Answer       int               `json:"answer"`
+	Asks         string            `json:"asks"`
+}
+
+type expectedFile struct {
+	Line   int            `json:"line"`
+	Name   string         `json:"name"`
+	Text   *string        `json:"text"`
+	Fields map[string]any `json:"fields"`
 }
 
 type expectedError struct {
@@ -91,6 +107,7 @@ type expectedLine struct {
 	Error      *expectedError `json:"error"`
 	Trace      any            `json:"trace"`
 	ReportedAs any            `json:"reportedAs"`
+	Fields     map[string]any `json:"fields"`
 }
 
 type serverCase struct {
@@ -99,9 +116,11 @@ type serverCase struct {
 		AppID       string       `json:"appId"`
 		MinSeverity fsl.Severity `json:"minSeverity"`
 		Project     string       `json:"project"`
+		Saves       string       `json:"saves"`
 	} `json:"setup"`
 	Steps []json.RawMessage `json:"steps"`
 	Lines []expectedLine    `json:"lines"`
+	Files *[]expectedFile   `json:"files"`
 }
 
 type PaymentError struct{ said, cause string }
@@ -167,6 +186,10 @@ func stepsOf(found serverCase) ([]step, error) {
 			if field != "do" && !slices.Contains(known, field) {
 				return nil, fmt.Errorf("%s has the unknown field %s", next.Do, field)
 			}
+		}
+		if next.Do == "receive" || next.Do == "preflight" {
+			steps = append(steps, next)
+			continue
 		}
 		if _, isOpen := open[next.In]; next.In != "" && !isOpen {
 			return nil, fmt.Errorf("%s is in the request %s, which is not open", next.Do, next.In)
@@ -263,10 +286,85 @@ func startRequest(t *testing.T, ctx context.Context, request step, requests map[
 	<-open.played
 }
 
-func play(t *testing.T, steps []step) {
+func expandRepeats(value any) any {
+	switch known := value.(type) {
+	case []any:
+		for i, item := range known {
+			known[i] = expandRepeats(item)
+		}
+	case map[string]any:
+		if repeat, isText := known["repeat"].(string); isText {
+			times, _ := known["times"].(float64)
+			then, _ := known["then"].(string)
+			return strings.Repeat(repeat, int(times)) + then
+		}
+		for key, item := range known {
+			known[key] = expandRepeats(item)
+		}
+	}
+	return value
+}
+
+func sendToReceiver(t *testing.T, next step) {
+	t.Helper()
+	authorize := fsl.Unauthenticated
+	if next.Authorized != nil && !*next.Authorized {
+		authorize = func(*http.Request) bool { return false }
+	}
+	server := httptest.NewServer(fsl.NewHTTPLogHandler(authorize, fsl.HTTPLogConfig{}))
+	defer server.Close()
+	method, body := http.MethodPost, ""
+	switch {
+	case next.Do == "preflight":
+		method = http.MethodOptions
+	case next.Body != nil:
+		body = string(*next.Body)
+	default:
+		encoded, err := json.Marshal(expandRepeats(next.Entry))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body = string(encoded)
+	}
+	request, err := http.NewRequest(method, server.URL, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range next.Headers {
+		request.Header.Set(name, value)
+	}
+	if next.Do == "preflight" {
+		request.Header.Set("Access-Control-Request-Headers", next.Asks)
+	}
+	response, err := server.Client().Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	answered, _ := io.ReadAll(response.Body)
+	if response.StatusCode != next.Answer {
+		t.Errorf("answered %d, not %d: %s", response.StatusCode, next.Answer, answered)
+	}
+	if next.Do != "preflight" {
+		return
+	}
+	allowed := strings.Split(strings.ReplaceAll(strings.ToLower(response.Header.Get("Access-Control-Allow-Headers")), " ", ""), ",")
+	for _, asked := range strings.Split(strings.ReplaceAll(strings.ToLower(next.Asks), " ", ""), ",") {
+		if !slices.Contains(allowed, asked) {
+			t.Errorf("the preflight does not allow %s", asked)
+		}
+	}
+}
+
+func play(t *testing.T, steps []step, storage *fakeStorage, savedByAnAnswer map[string]string) {
 	requests := map[string]*openRequest{}
 	for _, next := range steps {
 		switch {
+		case next.Do == "receive" || next.Do == "preflight":
+			sendToReceiver(t, next)
+			if storage != nil {
+				maps.Copy(savedByAnAnswer, storage.objects())
+			}
 		case next.Do == "request" && next.In == "":
 			startRequest(t, context.Background(), next, requests)
 		case next.In == "":
@@ -321,7 +419,44 @@ func comparable(expected expectedLine) map[string]any {
 	if expected.ReportedAs != nil {
 		line["reportedAs"] = expected.ReportedAs
 	}
+	if expected.Fields != nil {
+		line["fields"] = expandRepeats(expected.Fields)
+	}
 	return line
+}
+
+func compareFiles(expected []expectedFile, written []string, saved map[string]string) error {
+	var paths []string
+	for _, file := range expected {
+		var line map[string]any
+		if file.Line > len(written) {
+			return fmt.Errorf("there is no line %d for %s", file.Line, file.Name)
+		}
+		if err := json.Unmarshal([]byte(written[file.Line-1]), &line); err != nil {
+			return err
+		}
+		paths = append(paths, fmt.Sprintf("logAttachments/%s/%s", line[labelsKey].(map[string]any)["logId"], file.Name))
+	}
+	if found := slices.Sorted(maps.Keys(saved)); !slices.Equal(found, slices.Sorted(slices.Values(paths))) {
+		return fmt.Errorf("saved by the answer: %v; expected: %v", found, paths)
+	}
+	for i, file := range expected {
+		if file.Text != nil && saved[paths[i]] != *file.Text {
+			return fmt.Errorf("%s holds something else", file.Name)
+		}
+		var content map[string]any
+		if file.Fields != nil {
+			if err := json.Unmarshal([]byte(saved[paths[i]]), &content); err != nil {
+				return err
+			}
+		}
+		for field, value := range file.Fields {
+			if !reflect.DeepEqual(content[field], expandRepeats(value)) {
+				return fmt.Errorf("%s has another %s", file.Name, field)
+			}
+		}
+	}
+	return nil
 }
 
 func compare(found serverCase, steps []step, written []string) error {
@@ -335,9 +470,10 @@ func compare(found serverCase, steps []step, written []string) error {
 		if err := json.Unmarshal([]byte(raw), &line); err != nil {
 			return fmt.Errorf("line %d is not JSON: %w", i+1, err)
 		}
-		for field := range line {
+		others := map[string]any{}
+		for field, value := range line {
 			if !slices.Contains(writtenFields, field) {
-				return fmt.Errorf("a written line has the unknown field %s", field)
+				others[field] = value
 			}
 		}
 		labels := line[labelsKey].(map[string]any)
@@ -380,6 +516,9 @@ func compare(found serverCase, steps []step, written []string) error {
 		if value, ok := line["serviceContext"]; ok {
 			compared["reportedAs"] = value
 		}
+		if len(others) > 0 {
+			compared["fields"] = others
+		}
 		lines = append(lines, compared)
 	}
 	var expected []map[string]any
@@ -388,6 +527,7 @@ func compare(found serverCase, steps []step, written []string) error {
 	}
 	if !reflect.DeepEqual(lines, expected) {
 		got, _ := json.Marshal(lines)
+
 		want, _ := json.Marshal(expected)
 		return fmt.Errorf("\n written:  %.1500s\n expected: %.1500s", got, want)
 	}
@@ -395,9 +535,13 @@ func compare(found serverCase, steps []step, written []string) error {
 }
 
 func TestServerCases(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join(casesFolder, "*.json"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("there are no server cases to play: %v", err)
+	var files []string
+	for _, folder := range []string{casesFolder, filepath.Join(casesFolder, "receiver")} {
+		found, err := filepath.Glob(filepath.Join(folder, "*.json"))
+		if err != nil || len(found) == 0 {
+			t.Fatalf("there are no server cases to play in %s: %v", folder, err)
+		}
+		files = append(files, found...)
 	}
 	for _, file := range files {
 		t.Run(filepath.Base(file), func(t *testing.T) {
@@ -419,8 +563,20 @@ func TestServerCases(t *testing.T) {
 			t.Setenv("K_SERVICE", "")
 			t.Setenv("GCLOUD_PROJECT", "")
 			t.Setenv("GOOGLE_CLOUD_PROJECT", found.Setup.Project)
-			fsl.InitLogger(fsl.Config{AppID: found.Setup.AppID, MinSeverity: found.Setup.MinSeverity})
-			written := writtenWhile(t, func() { play(t, steps) })
+			config := fsl.Config{AppID: found.Setup.AppID, MinSeverity: found.Setup.MinSeverity}
+			var storage *fakeStorage
+			if found.Files != nil {
+				storage = startFakeStorage(t, found.Setup.Saves == "fail")
+				config.Bucket = "case-bucket"
+			}
+			fsl.InitLogger(config)
+			savedByAnAnswer := map[string]string{}
+			written := writtenWhile(t, func() { play(t, steps, storage, savedByAnAnswer) })
+			if found.Files != nil {
+				if err := compareFiles(*found.Files, written, savedByAnAnswer); err != nil {
+					t.Errorf("%s: %v", found.Promise, err)
+				}
+			}
 			if err := compare(found, steps, written); err != nil {
 				t.Errorf("%s: %v", found.Promise, err)
 			}

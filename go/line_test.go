@@ -194,7 +194,7 @@ func TestTheWorstLineIsStillUnderTheLimit(t *testing.T) {
 	for name, config := range map[string]Config{"reported": {AppID: long}, "not reported": {}} {
 		t.Run(name, func(t *testing.T) {
 			setUp(t, config)
-			warnOverBudget = sync.OnceFunc(noticeOverBudget)
+			overBudgetWarned = &sync.Once{}
 			output := capture(t, func() {
 				for range 2 {
 					deep(150, func() {

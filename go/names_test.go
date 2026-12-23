@@ -73,9 +73,12 @@ func exportedNames(t *testing.T) []string {
 
 func TestThePublicNames(t *testing.T) {
 	want := strings.Fields(`
-		Call Call.FunctionName Call.Labels Call.RefusalOf Call.UserID
-		Config Config.AppID Config.LogLocalDir Config.MinSeverity
-		Context Extra InitLogger Labels LogDebug LogError LogInfo LogWarn
+		AttachmentConfig AttachmentConfig.AnswerBeforeSaved AttachmentConfig.Bucket AttachmentConfig.Prefix
+		Attachments Call Call.FunctionName Call.Labels Call.RefusalOf Call.UserID
+		Config Config.AppID Config.Attachments Config.Bucket Config.LogLocalDir Config.MinSeverity Config.SourceMaps
+		Context Extra HTTPLogConfig HTTPLogConfig.AllowOrigin HTTPLogConfig.MaxBodyBytes InitLogger Labels
+		LogDebug LogError LogInfo LogWarn NewHTTPLogHandler SourceMapConfig SourceMapConfig.Bucket
+		SourceMapConfig.Prefix Unauthenticated
 		Severity SeverityDebug SeverityError SeverityInfo SeverityWarning
 		WithLogging WithRequestTrace WithTraceHeaders`)
 	slices.Sort(want)

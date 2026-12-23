@@ -58,6 +58,7 @@ const metadataTimeout = time.Second
 
 type projectLookup struct {
 	once  sync.Once
+	asked sync.WaitGroup
 	found atomic.Pointer[string]
 }
 
@@ -77,7 +78,10 @@ func startProjectLookup() {
 		return
 	}
 	current := lookup.Load()
-	current.once.Do(func() { go current.askMetadataServer(metadataProjectURL) })
+	current.once.Do(func() {
+		url := metadataProjectURL
+		current.asked.Go(func() { current.askMetadataServer(url) })
+	})
 }
 
 func (p *projectLookup) askMetadataServer(url string) {
@@ -96,6 +100,13 @@ func (p *projectLookup) askMetadataServer(url string) {
 	if project := strings.TrimSpace(string(body)); err == nil && response.StatusCode == http.StatusOK && project != "" {
 		p.found.Store(&project)
 	}
+}
+
+// waitForProject waits for the lookup on the metadata server, a second at most, so that the
+// first entry's trace has the project.
+func waitForProject() {
+	startProjectLookup()
+	lookup.Load().asked.Wait()
 }
 
 func traceName(ctx context.Context) string {

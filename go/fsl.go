@@ -6,8 +6,11 @@
 // Call [InitLogger] once, wrap each request's handler in [WithLogging], and pass the
 // context it gives to every log call.
 //
-// This package is not complete: it does not receive an app's entries, save attachments or
-// trace slow work.
+// [NewHTTPLogHandler] receives the entries of fsl's web and iOS clients. Attachments, the
+// full copy of a line that was too long, and the source maps that make a browser's stack
+// readable are in the Cloud Storage bucket named in [Config].
+//
+// This package is not complete: it does not trace slow work.
 package fsl
 
 import (
@@ -40,6 +43,36 @@ type Config struct {
 	// project root. The file is written only when K_SERVICE is not set and the process is not
 	// a test. A live server outside Cloud Run must leave this empty, or it writes the file too.
 	LogLocalDir string
+	// Bucket is the Cloud Storage bucket for attachments, for the full copy of a line that
+	// was too long, and for source maps. With none, nothing is saved, only the maps in
+	// sourcemaps/current/ under the working directory are read, and fsl says so once.
+	Bucket string
+	// Attachments says where files are saved, when it is not the default.
+	Attachments AttachmentConfig
+	// SourceMaps says where source maps are read from, when it is not the default.
+	SourceMaps SourceMapConfig
+}
+
+// AttachmentConfig is where files are saved, and whether a request waits for them.
+type AttachmentConfig struct {
+	// Bucket holds the files, when not [Config].Bucket.
+	Bucket string
+	// Prefix is their folder, "logAttachments" when empty. A file is at
+	// <Prefix>/<logId>/<name>, where "fsl logs attachments" looks by default.
+	Prefix string
+	// AnswerBeforeSaved makes [WithLogging] return, and the log handler answer, without
+	// waiting for the files. Only for a server whose CPU is allocated after an answer:
+	// without it, a Cloud Run server can lose a file that the line says is there.
+	AnswerBeforeSaved bool
+}
+
+// SourceMapConfig is where source maps are read from. It must match the flags of
+// "fsl upload-sourcemaps"; nothing checks that.
+type SourceMapConfig struct {
+	// Bucket holds the maps, when not [Config].Bucket.
+	Bucket string
+	// Prefix is their folder, "sourcemaps" when empty.
+	Prefix string
 }
 
 // Labels are what a line can be searched by. A label with an empty value is not written,
@@ -52,13 +85,26 @@ type Labels map[string]string
 // encoding/json writes it, which is often {}.
 type Context map[string]any
 
-// Extra is what a log call can carry after its message or error: [Labels] or [Context].
-// Two of one kind are joined, and the later wins.
+// Attachments are files of a log call, by name. Each is saved to the bucket of [Config] under
+// the line's logId; the line has the label "hasAttachments". Inside [WithLogging] the request
+// waits for them. Outside, nothing waits, and a process that ends can lose them.
+type Attachments map[string][]byte
+
+// Extra is what a log call can carry after its message or error: [Labels], [Context] or
+// [Attachments]. Two of one kind are joined, and the later wins.
 type Extra interface{ addTo(*callExtras) }
 
 type callExtras struct {
-	labels  Labels
-	context Context
+	labels      Labels
+	context     Context
+	attachments Attachments
+}
+
+func (a Attachments) addTo(extras *callExtras) {
+	if extras.attachments == nil {
+		extras.attachments = Attachments{}
+	}
+	maps.Copy(extras.attachments, a)
 }
 
 func (l Labels) addTo(extras *callExtras) {
