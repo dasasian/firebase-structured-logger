@@ -471,6 +471,12 @@ dynamic import to `require` anyway.
 Where a peer is missing, say what that costs, once — never fail silently. The Storage
 chain in `sourceMapCache.ts` is the worked example.
 
+**A peer that is installed and not set up counts as missing.** `firebase-admin` can be in the tree because
+another package brought it, and with no `initializeApp()` it has no Storage to give. A named bucket is then
+opened with `@google-cloud/storage`, and with no name one warning says both fixes. It is decided at each
+use, since an app can log before it calls `initializeApp()`. Any other error of the peer is reported as it
+is: hiding it would hide the app's own mistake.
+
 `tests/loadsWithoutOptionalPeers.ts` checks every `src/` file for a top-level value
 import of any peer. `npm run smoke:install` does it for real against the packed tarball.
 
