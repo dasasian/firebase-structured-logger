@@ -50,6 +50,11 @@ trace of the request's headers in the `ctx`; without it the lines are written an
 A label with an empty value is not written. Go cannot tell a value that was never set from an
 empty one, and Node leaves out a label that was never set.
 
+**What belongs to the whole server is `Labels` in `Config`**, Node's `labels` of `initLogger`: on every line the
+server writes of its own, also outside a request, and on none that an app sent. `InitLogger` takes a copy. The
+rule for which label wins is in the root `CLAUDE.md`, "A label belongs to the app, a person, a request or one
+entry". An empty value of a narrower one does not remove it.
+
 **A call takes only what it needs, as on Node.** After the message or the error come `fsl.Labels` and
 `fsl.Context`, each left out when there is none, and `fsl.Attachments`. Go has no optional
 arguments, so these are the types of one last, repeatable parameter; anything else there does not
@@ -176,6 +181,9 @@ most. The error or the panic of a step goes on unchanged, and its time is judged
 `WithTrace` ends the trace however its function ends. A run started with `StartTrace` is ended by the
 app, with `defer trace.End()`. A step after the end runs and is not timed.
 
+A step that begins in one function and ends in another is `step := trace.StartStep("charge_card")` and
+`step.End()`, which takes no error, as on Node.
+
 Steps can run in goroutines beside each other, so a `Trace` is safe for that. As on Node, a run keeps
 a step by its name: of two with one name at once, or one inside the other, only the one that ends first
 is timed, from the later start, so a slow one can go unjudged. Such steps need names of their own. Also
@@ -269,6 +277,7 @@ here is not public, and a test pins the list.
 type Config struct {
     AppID       string
     MinSeverity Severity
+    Labels      Labels
     LogLocalDir string
     Bucket      string
     Attachments AttachmentConfig
@@ -284,6 +293,7 @@ type Context map[string]any
 type Attachments map[string][]byte
 type Extra interface{ … }   // Labels, Context or Attachments
 type Trace struct{ … }
+type TraceStep struct{ … }
 type Call struct {
     FunctionName, UserID string
     Labels    Labels
@@ -299,7 +309,9 @@ func WithLogging(ctx context.Context, call Call, handler func(context.Context) e
 func WithTrace(ctx context.Context, name string, work func(*Trace) error) error
 func StartTrace(ctx context.Context, name string) *Trace
 func (*Trace) Step(name string, work func() error) error
+func (*Trace) StartStep(name string) *TraceStep
 func (*Trace) End()
+func (*TraceStep) End()
 func WithRequestTrace(next http.Handler) http.Handler
 func WithTraceHeaders(ctx context.Context, headers http.Header) context.Context
 

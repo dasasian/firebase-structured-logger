@@ -918,6 +918,30 @@ fsl's own on every call, and that rule does the work. A label with no value is i
 `undefined`, so it replaces too: a form with a view, opened from a page with none, does not
 report its own view as the place.
 
+## A label belongs to the app, a person, a request or one entry
+
+A tablet on a counter belongs to one store. Every entry of it should say `store: main-street`, also before
+anyone signs in and after they sign out. That is no fact about the person, so `setUser` is the wrong place.
+
+| | Everything | A person or a request |
+|---|---|---|
+| Web and iOS | `setLabels`, at any time | `setUser`, until `clearUser` |
+| Node and Go | `labels` of `initLogger`, `Labels` of Go's `Config` | `withLogging` |
+
+**The narrower one wins**: fsl's own, then the app's or the server's, then the person's or the request's, then
+the log call's.
+
+**`setLabels` adds to what is set.** A key with no value (`undefined`, `nil`) is removed. `clearUser` leaves
+these labels alone. They live as long as the page or the run, and the app sets them again at a start. An entry
+has those of the moment it was written, a repeat summary those of the last repeat it counts, and a crash report
+those of the moment of the crash. They are no part of the repeat signature.
+
+**A server has no `setLabels`.** It serves many people at once, and a label set in one request would be on the
+lines of all the others. So its labels are set once, at the start, and a request's are given to `withLogging`.
+
+**An entry that arrives from an app gets none of the server's labels.** `environment: staging` of the receiver
+would read as if the app had said it.
+
 ## The connection and the background are steps in the trail
 
 "The discount didn't apply" reads differently with `connection_lost` just before it. So the
@@ -1150,6 +1174,18 @@ client trace's `step` throws or rejects, the client adds a `state` breadcrumb na
 it, and the trail then says which call broke. The breadcrumb has no data: the error's message
 can hold personal data, and the app logs the error itself. The error goes on unchanged, the
 same object. An `AbortError` is a call the app cancelled, not a failure, and adds nothing.
+
+**A step that begins in one place and ends in another is `startStep`.** A map starts to load when it appears,
+and a callback says much later that it is ready, so there is no one function to wrap. `trace.startStep(name)`
+gives the step and its `end()` ends it, on every platform, as `startTrace` does for a run. `step` stays the
+usual form, because it cannot be left open. It is the pair that Apple's signposts, Sentry and OpenTelemetry have.
+
+There is one way to end a step. On a client `end(error)` takes the error, if there was one, and then does what
+`step` does when its function throws: the `<step> failed` breadcrumb, and nothing for a call the app cancelled.
+With no error it is a plain end, so a callback passes on what it got. On a server `end()` takes nothing: there
+is no trail to note it in. A second `end` does nothing. After the trace has ended, an `end` does nothing on a
+client, and a server still judges the step by its own limit. A step that is never ended goes on: a client finds
+it over its limit, and a server, which judges only at an end, says nothing of it and still judges the run.
 
 It does not depend on time, so a trace with no limits, and one that was hidden or paused, notes
 its failed step too. A step inside a step is two breadcrumbs, the inner one first. A step called

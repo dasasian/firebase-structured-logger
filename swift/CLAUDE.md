@@ -382,6 +382,14 @@ one that appeared meanwhile. An app in the background hides no window, so its ma
 - A window that is let go needs no rule of its own: SwiftUI then calls `onDisappear`. A mark also ends
   when its `@State` storage is released.
 
+**A screen that covers the others says so:** `.fslScreen("Locked", inFront: true)`. An app can draw its lock
+screen over everything, and a list beneath can finish loading after it and appear last. SwiftUI does not say
+what is drawn on top, and the app knows. While such a mark is on show it is in front, whatever appears or is
+named with `navigatedTo` beneath it, and that adds no `nav` step. A screen marked inside it counts with it, so
+the innermost names the entry, as elsewhere. Of two, the one shown last wins. When it goes, the screen that
+would have been in front without it is, with its `nav` step. The web has no such mark: there the address
+or `navigatedTo` names the page, and nothing that loads late can.
+
 **A button's action is named inside the button:** `Button("Pay", fslAction: "tap_pay") { pay() }`.
 fsl adds the `action` step and then runs the app's action, so an error that action throws has the
 step in its trail. Each form of SwiftUI's `Button` has the same form with `fslAction`: a title that
@@ -508,6 +516,7 @@ struct FSL.EntryRefused: Error, Sendable              // init(_ answer: String, 
 FSL.setConsent(_: Consent)
 FSL.setUser(_: String, labels: Labels = [:])
 FSL.clearUser()
+FSL.setLabels(_: Labels)
 
 FSL.error(_ message: String, _ error: (any Error)? = nil, labels: Labels = [:],
           context: [String: any Encodable & Sendable] = [:], attachments: [String: Data] = [:],
@@ -527,9 +536,11 @@ FSL.configureTraces(_: [String: TraceLimits])
 FSL.trace(_ name: StaticString, _ body: (Trace) async throws -> T) async rethrows -> T
 FSL.startTrace(_ name: StaticString) -> Trace
 Trace.step(_ name: StaticString, _ body: () async throws -> T) async rethrows -> T
+Trace.startStep(_ name: StaticString) -> TraceStep
+TraceStep.end(_ error: (any Error)? = nil)
 Trace.end()
 
-View.fslScreen(_: StaticString, route: StaticString? = nil, ids: [String] = [])
+View.fslScreen(_: StaticString, route: StaticString? = nil, ids: [String] = [], inFront: Bool = false)
 View.fslView(_: StaticString)
 Button(…, fslAction: StaticString, …)
 Binding.fslAction(_: StaticString)                                   // where Value: Sendable
