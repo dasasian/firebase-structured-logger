@@ -12,8 +12,7 @@ root `CLAUDE.md`, "One product in several languages". This file holds what is di
 | the severity floor, the size limit, the trace, Error Reporting | attachments and the saved copy of a shortened line |
 | the local log file, traces with limits | |
 
-There is no release tag until both halves are there, because one version number says that every
-language does the same. Until then an app names a commit.
+Both are there from 1.6, because one version number says that every language does the same.
 
 ## The module
 

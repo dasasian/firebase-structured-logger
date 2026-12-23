@@ -1060,7 +1060,12 @@ Full process + gotchas: `../PUBLISHING.md`. The short version:
    Then `npm dist-tag add @dasasian/firebase-structured-logger@X.Y.Z next`, also with your
    OTP. A plain publish moves `latest` only, so `next` stays on the last release candidate,
    and `@next` would install a version older than the release.
-6. `git tag vX.Y.Z && git push origin vX.Y.Z`; `gh release create vX.Y.Z` with the CHANGELOG notes.
+6. Two tags on one commit: `git tag vX.Y.Z && git tag go/vX.Y.Z && git push origin vX.Y.Z go/vX.Y.Z`.
+   The first is also the Swift release, and the second is the Go one, since Go finds a module in a
+   folder only by a tag with the folder's name. Never move or reuse a pushed tag: Go keeps its own
+   copy of a version for ever, so a fault is fixed in the next version. Before tagging, run
+   `swift/test.sh all` and the live test (`npm run smoke`). Then
+   `gh release create vX.Y.Z` with the CHANGELOG notes.
 7. Tell the `dasasian-web` session the version is on npm. It merges its release branch,
    this repo checks the pages again, and the operator deploys the site. Only
    `npm publish` and the release need your credentials; an agent drives the rest.
@@ -1071,4 +1076,5 @@ CHANGELOG lines stay under `[Unreleased]`, and it is published with
 tag, a candidate too, and every new install would then get it. So `prepublishOnly` first
 runs `scripts/refuseCandidateAsLatest.ts`, which stops a candidate that has no other tag. An app
 on `^1.5.0` never gets a candidate; one that tries it names the exact version, in its web
-app and its backend.
+app and its backend. A candidate has the same two tags, `vX.Y.Z-rc.N` and `go/vX.Y.Z-rc.N`; a Swift
+app names it with `exact:`, a Go server with `@vX.Y.Z-rc.N`.
