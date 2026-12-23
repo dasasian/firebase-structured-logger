@@ -1,8 +1,9 @@
 import Foundation
 
 /// fsl's client for an iOS app. Every call works from any thread, returns at once and keeps its
-/// order: an entry is written, with its trail and labels, before the call returns, and only the send
-/// is later. A call before `configure` never fails the app: a step is kept, an entry is dropped.
+/// order: an entry is on disk, with its trail and labels, before the call returns, and only the send
+/// is later. It is removed when its send has succeeded, so one that could not be sent goes later,
+/// after a restart too. A call before `configure` never fails the app: a step is kept, an entry is dropped.
 public enum FSL {
     /// The name of a label. Plain text always works. An app that writes
     /// `extension FSL.LabelKey { static let orderId: Self = "orderId" }` can write `.orderId`, and a
@@ -38,8 +39,11 @@ public enum FSL {
     ///   - rateLimitOptions: How many entries may go, and when repeats are only counted.
     ///   - maxAttachmentBytes: The most one entry's attachments may hold together. One that does not
     ///     fit is left out and named in the label `attachmentsFailed`; the entry is sent.
-    ///   - logFunction: Sends one entry. The send failed when it throws. It is called off the main
-    ///     actor, one entry at a time.
+    ///   - logFunction: Sends one entry. The send failed when it throws, and the entry is then tried
+    ///     again: after `configure`, when the connection comes back, each minute in front and when the
+    ///     app goes to the background, for 7 days. At most 50 entries and 50 MB wait. An entry can
+    ///     arrive twice, with the same `clientEntryId`. It is called off the main actor, one entry at
+    ///     a time.
     public static func configure(
         appId: String,
         releaseId: String,
@@ -59,7 +63,8 @@ public enum FSL {
     @available(*, unavailable, renamed: "configure(appId:releaseId:consent:logFunction:)")
     public static func initLogger(appId: String = "", releaseId: String = "", logFunction: Any? = nil, minSeverity: LogSeverity? = nil) {}
 
-    /// Changes the answer at any time. A send that has already started is not called back.
+    /// Changes the answer at any time. `.granted` sends what waited; `.notGranted` deletes it,
+    /// except feedback, which loses its trail. A send that has already started is not called back.
     public static func setConsent(_ consent: Consent) {
         FSLClient.shared.setConsent(consent)
     }

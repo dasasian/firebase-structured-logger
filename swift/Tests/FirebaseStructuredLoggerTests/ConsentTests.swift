@@ -199,7 +199,7 @@ final class ConsentTests: FSLTestCase {
         }
         FSL.setConsent(.granted)
         let messages = await sent().map(\.message)
-        XCTAssertEqual(messages, ["w3", "w4", "w5", "w6", "w7"])
+        XCTAssertEqual(messages, ["w1", "w2", "w3", "w4", "w5", "w6", "w7"])
     }
 
     func testAnEntryThatWaitedSevenDaysIsDeleted() async {

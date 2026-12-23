@@ -24,6 +24,7 @@ final class Outbox: Sendable {
         var delivered: [LogPayload] = []
         var refused: [LogPayload] = []
         var works = true
+        var alwaysRefused: Set<String> = []
         var holds = false
         var held: [CheckedContinuation<Void, Never>] = []
         var started = 0
@@ -40,6 +41,8 @@ final class Outbox: Sendable {
         get { state.withLock { $0.works } }
         set { state.withLock { $0.works = newValue } }
     }
+
+    func alwaysRefuse(_ message: String) { _ = state.withLock { $0.alwaysRefused.insert(message) } }
 
     func hold() { state.withLock { $0.holds = true } }
 
@@ -66,7 +69,7 @@ final class Outbox: Sendable {
             if goesOn { continuation.resume() }
         }
         try state.withLock { state in
-            if state.works {
+            if state.works, !state.alwaysRefused.contains(payload.message) {
                 state.delivered.append(payload)
             } else {
                 state.refused.append(payload)
@@ -80,21 +83,34 @@ extension LogPayload {
     var trail: [String] { (breadcrumbs ?? []).map { "\($0.type.rawValue):\($0.name)" } }
 }
 
+func temporaryFolder() -> URL {
+    FileManager.default.temporaryDirectory.appending(path: "fsl-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
+}
+
 class FSLTestCase: XCTestCase {
     var clock = TestClock()
     var outbox = Outbox()
-    var client = FSLClient()
+    var folder = temporaryFolder()
+    var client = FSLClient(folder: temporaryFolder())
 
     override func setUp() {
         super.setUp()
         clock = TestClock()
         outbox = Outbox()
+        folder = temporaryFolder()
         startNewClient()
+    }
+
+    override func tearDown() async throws {
+        await client.settled()
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path(percentEncoded: false))
+        try? FileManager.default.removeItem(at: folder)
+        try await super.tearDown()
     }
 
     @discardableResult
     func startNewClient(environment: [String: String] = [:]) -> FSLClient {
-        client = FSLClient(now: { [clock] in clock.now }, elapsed: { [clock] in clock.elapsed }, environment: environment)
+        client = FSLClient(now: { [clock] in clock.now }, elapsed: { [clock] in clock.elapsed }, environment: environment, folder: folder)
         FSLClient.replaceShared(with: client)
         return client
     }

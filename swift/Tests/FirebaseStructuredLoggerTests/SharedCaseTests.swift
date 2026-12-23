@@ -30,30 +30,6 @@ private struct CaseFailure: Error {
 
 private typealias JSON = [String: Any]
 
-private let casesThatPass = [
-    "budget-keeps-a-part-for-errors.json",
-    "cancelled-step-is-not-a-failure.json",
-    "connection-and-background-are-steps.json",
-    "error-counted-as-repeat-is-still-a-step.json",
-    "error-is-a-step-in-later-trails.json",
-    "error-step-never-twice-in-a-row.json",
-    "failed-step-is-in-the-trail.json",
-    "feedback-passes-every-limit.json",
-    "feedback-takes-the-place-it-was-opened-from.json",
-    "repeats-become-one-summary.json",
-    "sign-out-forgets-the-person.json",
-    "trail-keeps-five-minutes.json",
-    "two-paths-to-one-error-are-two-errors.json",
-    "user-labels-are-on-every-entry.json",
-    "view-is-a-label-and-no-step.json",
-]
-
-private let casesForALaterPart = [
-    "unsent-entry-goes-later-as-written.json": "part 3: waiting on disk",
-    "unsent-entry-goes-on-the-next-start.json": "part 3: waiting on disk",
-    "waiting-entry-goes-when-the-connection-comes-back.json": "part 3: waiting on disk",
-]
-
 private let casesFolder = URL(filePath: #filePath)
     .deletingLastPathComponent().appending(path: "../../../payload-cases").standardized
 
@@ -152,7 +128,8 @@ private final class Session {
     let outbox = Outbox()
     private let appId: String
     private var releaseId: String
-    private var client = FSLClient()
+    private let folder = temporaryFolder()
+    private var client: FSLClient!
     private var second = 0
     private var openViews: [(name: String, id: UUID)] = []
     private var placeLabels: [String: FSL.Labels] = [:]
@@ -165,13 +142,17 @@ private final class Session {
 
     private func launch() {
         openViews = []
-        client = FSLClient(now: { [clock] in clock.now }, elapsed: { [clock] in clock.elapsed }, environment: [:])
+        client = FSLClient(now: { [clock] in clock.now }, elapsed: { [clock] in clock.elapsed }, environment: [:], folder: folder)
         FSLClient.replaceShared(with: client)
         client.connectionStartsAs(isOnline: true)
         client.appStartsInFront()
         FSL.configure(appId: appId, releaseId: releaseId, consent: .granted, minSeverity: .warning) { [outbox] in
             try await outbox.send($0)
         }
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: folder)
     }
 
     func moveClock(to target: Double) async {
@@ -394,33 +375,16 @@ final class SharedCaseTests: XCTestCase {
         try CaseFormat.checkCase(JSONSerialization.jsonObject(with: Data(contentsOf: casesFolder.appending(path: file))))
     }
 
-    func testEveryFileIsInExactlyOneList() throws {
+    func testTheSharedCases() async throws {
         let files = try caseFiles()
         XCTAssertFalse(files.isEmpty)
-        XCTAssertEqual(files, (casesThatPass + casesForALaterPart.keys).sorted())
-    }
-
-    func testTheSharedCases() async throws {
-        for file in casesThatPass {
+        for file in files {
             do {
                 let found = try load(file)
                 let wrong = try await mismatches(playing: found)
                 XCTAssertTrue(wrong.isEmpty, "\(file): \(found["promise"]!)\n\(wrong.joined(separator: "\n"))")
             } catch let failure as CaseFailure {
                 XCTFail("\(file): \(failure.reason)")
-            }
-        }
-    }
-
-    func testACaseListedForLaterDoesNotPassYet() async throws {
-        for (file, reason) in casesForALaterPart.sorted(by: { $0.key < $1.key }) {
-            let found = try load(file)
-            do {
-                let wrong = try await mismatches(playing: found)
-                XCTAssertFalse(wrong.isEmpty, "\(file) passes, so it no longer waits for \(reason)")
-                print("later \(file) (\(reason)): \(wrong.first ?? "")")
-            } catch let failure as CaseFailure {
-                print("later \(file) (\(reason)): \(failure.reason)")
             }
         }
     }

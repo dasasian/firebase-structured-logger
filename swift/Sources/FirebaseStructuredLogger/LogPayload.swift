@@ -19,7 +19,8 @@ public struct LogPayload: Encodable, Sendable {
     /// The attachments that are sent, by name. One too large is not here.
     public internal(set) var attachments: [String: Data] = [:]
     /// The time the entry was written, as ISO 8601 in UTC. `nil` on a first attempt, which gets the
-    /// server's time.
+    /// server's time. An entry sent later has it, with the label `sentLate`, and a repeat summary has
+    /// the time of the last repeat it counts.
     public internal(set) var timestamp: String?
 
     /// The values given as `context`, as JSON reads them. Empty where the entry has none.
@@ -81,6 +82,52 @@ extension LogPayload {
     }
 }
 
+extension LogPayload {
+    /// Reads an entry that waited. Only `message` and `severity` have to be there, so that an entry
+    /// saved by another version is still sent; what this version does not know is left out.
+    init?(json: JSONValue) {
+        guard let fields = json.fields, let message = fields["message"]?.text,
+              let severity = fields["severity"]?.text.flatMap(LogSeverity.init)
+        else { return nil }
+        let jsonPayload = fields["jsonPayload"]?.fields ?? [:]
+        self.init(
+            message: message,
+            severity: severity,
+            labels: (fields["labels"]?.fields ?? [:]).compactMapValues(\.text),
+            breadcrumbs: jsonPayload["breadcrumbs"]?.values?.compactMap(Breadcrumb.init),
+            contextValues: jsonPayload["context"]?.fields,
+            error: jsonPayload["error"]?.fields.flatMap(ErrorPayload.init),
+            timestamp: fields["timestamp"]?.text
+        )
+    }
+
+    mutating func markSentLate(writtenAt: Date) {
+        labels["sentLate"] = "true"
+        timestamp = timestamp ?? writtenAt.iso8601WithMilliseconds
+    }
+
+    mutating func nameAsFailed(_ attachmentNames: [String]) {
+        if attachmentNames.isEmpty { return }
+        labels["attachmentsFailed"] = ([labels["attachmentsFailed"]].compactMap { $0 } + attachmentNames).joined(separator: ",")
+    }
+}
+
+private extension LogPayload.Breadcrumb {
+    init?(_ json: JSONValue) {
+        guard let fields = json.fields, case .integer(let timestamp)? = fields["timestamp"],
+              let type = fields["type"]?.text.flatMap(Kind.init), let name = fields["name"]?.text
+        else { return nil }
+        self.init(timestamp: timestamp, type: type, name: name, data: (fields["data"]?.fields ?? [:]).compactMapValues(\.text))
+    }
+}
+
+private extension LogPayload.ErrorPayload {
+    init?(_ fields: [String: JSONValue]) {
+        guard let message = fields["message"]?.text, let stack = fields["stack"]?.text, let name = fields["name"]?.text else { return nil }
+        self.init(message: message, stack: stack, name: name, cause: fields["cause"]?.text, nativeStack: fields["nativeStack"]?.text)
+    }
+}
+
 enum JSONValue: Codable, Sendable {
     case null
     case bool(Bool)
@@ -89,6 +136,18 @@ enum JSONValue: Codable, Sendable {
     case string(String)
     case array([JSONValue])
     case object([String: JSONValue])
+
+    var text: String? {
+        if case .string(let value) = self { value } else { nil }
+    }
+
+    var values: [JSONValue]? {
+        if case .array(let values) = self { values } else { nil }
+    }
+
+    var fields: [String: JSONValue]? {
+        if case .object(let fields) = self { fields } else { nil }
+    }
 
     var foundationValue: Any {
         switch self {
