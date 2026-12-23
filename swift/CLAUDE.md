@@ -354,6 +354,13 @@ the package builds for macOS, where it hears no background and no swipe: that is
 only iOS is supported. `swift/test.sh` runs both parts. `swift/test.sh all` runs every test on a simulator,
 before a release, because iOS can answer otherwise than the Mac.
 
+**The live test runs the real package too.** `swift/live/` is a small program for the Mac, a package of its own
+that names this one by path, so an app never builds it. `npm run smoke` starts it beside the web's
+`realClient.ts`. Each of the two sends through the Firebase function and to the Go server, and one list of
+checks reads what Google stored for all four, so a difference between two clients or two servers fails.
+What only iOS has (`deviceModel`, `osVersion`, `nativeStack`) is checked for it alone. On a machine with no
+Swift the leg is reported as not run, never as passed.
+
 `swift/smoke/` is a small app for what no test can show: a release build on a real iPhone, a real
 crash, a real log function. It is run by hand before a release that changes the iOS client, and
 is in no test command, as the smoke run of the npm package is not. It sends with `URLSession`,
