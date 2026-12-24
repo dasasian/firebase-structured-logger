@@ -526,7 +526,7 @@ A step that begins in one place and ends in another is `startStep`, then `end()`
 
 As on the web: one warning for a slow run, nothing for one in time, and the warning spends the
 budget like any other. Limits are a `Duration`. Time is measured on a clock that a change of the
-phone's date does not move. A run during which the app went to the background is not judged.
+phone's date does not move. A run and its steps are judged each second and when they end. A run during which the app went to the background is not judged.
 
 ## Labels only a phone has
 

@@ -80,7 +80,7 @@ export const checkout = onCall(
 )
 ```
 
-The handler holds no log code. What it throws is logged with `functionName` and the caller's `userId`, and thrown again.
+The handler holds no log code. What it throws is logged with `functionName` and the caller's `userId`, and thrown again. For stacks that name your source, add `fsl()` from `@dasasian/firebase-structured-logger/vite` to the plugins of your Vite config: each production build then sets the release id, uploads its source maps to your bucket and leaves none in the public files.
 
 In an iOS app, once at launch:
 
@@ -144,7 +144,7 @@ The two attributes need `enableActions()` and `enableViews()` once at startup. A
 [fsl.dasasian.com](https://fsl.dasasian.com/) · [Changelog](https://github.com/dasasian/firebase-structured-logger/blob/main/CHANGELOG.md)
 
 - **Start:** [Home](https://fsl.dasasian.com/) · [Get started](https://fsl.dasasian.com/start/) · [How it works](https://fsl.dasasian.com/errors-in-error-reporting/)
-- **Set up:** [Source maps](https://fsl.dasasian.com/source-maps/) · [React](https://fsl.dasasian.com/react/) · [Vue](https://fsl.dasasian.com/vue/) · [Cloud Functions](https://fsl.dasasian.com/cloud-functions/) · [Cloud Run](https://fsl.dasasian.com/cloud-run/) · [iOS](https://github.com/dasasian/firebase-structured-logger/blob/main/swift/CLAUDE.md) · [Go](https://github.com/dasasian/firebase-structured-logger/blob/main/go/CLAUDE.md)
+- **Set up:** [Source maps](https://fsl.dasasian.com/source-maps/) · [React](https://fsl.dasasian.com/react/) · [Vue](https://fsl.dasasian.com/vue/) · [Cloud Functions](https://fsl.dasasian.com/cloud-functions/) · [Cloud Run](https://fsl.dasasian.com/cloud-run/) · [iOS](https://github.com/dasasian/firebase-structured-logger/blob/main/swift/CAPABILITIES.md) · [Go](https://github.com/dasasian/firebase-structured-logger/blob/main/go/CLAUDE.md)
 - **Capture more:** [Breadcrumbs](https://fsl.dasasian.com/breadcrumbs/) · [Clicks and submits](https://fsl.dasasian.com/clicks-and-submits/) · [Tabs and dialogs](https://fsl.dasasian.com/tabs-and-dialogs/) · [Slow screens](https://fsl.dasasian.com/slow-screens/) · [Feedback](https://fsl.dasasian.com/feedback/) · [Attachments](https://fsl.dasasian.com/attachments/)
 - **Find and read:** [Labels](https://fsl.dasasian.com/labels/) · [fsl logs](https://fsl.dasasian.com/fsl-logs/) · [Skills](https://fsl.dasasian.com/skills/)
 - **Check and fix:** [Doctor](https://fsl.dasasian.com/doctor/) · [Troubleshooting](https://fsl.dasasian.com/troubleshooting/) · [Volume](https://fsl.dasasian.com/volume/) · [Local development](https://fsl.dasasian.com/local/) · [Testing](https://fsl.dasasian.com/testing/)
@@ -152,7 +152,7 @@ The two attributes need `enableActions()` and `enableViews()` once at startup. A
 
 ## For coding agents
 
-`backend/node_modules/.bin/fsl install-skills`, run from the project root, adds `/fsl-review` and `/fsl-logs` to your project; use the folder where you installed the package in place of `backend`. Do not use `npx fsl` there: in a folder with no install, it runs another package with the same name. `node_modules/@dasasian/firebase-structured-logger/CAPABILITIES.md` says what an app can add. [`llms.txt`](https://fsl.dasasian.com/llms.txt) lists every page.
+`backend/node_modules/.bin/fsl install-skills`, run from the project root, adds `/fsl-review` and `/fsl-logs` to your project; use the folder where you installed the package in place of `backend`. Do not use `npx fsl` there: in a folder with no install, it runs another package with the same name. `node_modules/@dasasian/firebase-structured-logger/CAPABILITIES.md` says what an app can add, and [`swift/CAPABILITIES.md`](https://github.com/dasasian/firebase-structured-logger/blob/main/swift/CAPABILITIES.md) says it for an iOS app. [`llms.txt`](https://fsl.dasasian.com/llms.txt) lists every page.
 
 ## License
 

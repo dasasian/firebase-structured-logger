@@ -1208,9 +1208,14 @@ browser pausing a page is not the app being slow; the late-tick watchdog exists 
 laptop sleep often fires no event. The server judges only when a step or trace ends: no
 timers, since the CPU can be throttled after a response.
 
+**A client judges at those same ends and once a second while a run goes.** The look each second finds the
+run that never ends. Alone it missed one that ended between two looks: with a limit of 2 seconds, a load of
+2.4 was often not reported, and a limit must mean what it says. A run that was hidden, paused or in the
+background is judged at no end either, and a sleep that no look has noticed yet is noticed at the end first.
+
 **The message says `, still waiting` only when what passed its limit is still going**, the step or the
-run. A client finds a slow run while it goes, so there it always says so; a server finds a slow step
-when the step has ended, and says `place_order slow: charge_card passed 1000 ms`. **A run that has ended
+run. One found by the look each second says so; one found when it has ended says `place_order slow: charge_card
+passed 1000 ms`, on a client and a server alike. A run is reported once, whichever finds it first. **A run that has ended
 is not judged by its own limit again.** A step that outlives its run is still judged by the step's.
 
 **A step that fails is misbehaviour, and leaves one breadcrumb.** When the function of a
@@ -1270,7 +1275,7 @@ examples that did not compile lived.
 So the quick start is compiled. Its code blocks are the text of two files under `tests/`, which
 the typecheck covers, of `ReadmeQuickStart.swift` in the Swift tests and of `go/readme_test.go`,
 and `npm test` fails when the README and those files differ. It compares text, so it needs no Go
-and no Xcode. The iOS and Go links of the map go to `swift/CLAUDE.md` and `go/CLAUDE.md` until
+and no Xcode. The iOS and Go links of the map go to `swift/CAPABILITIES.md` and `go/CLAUDE.md` until
 the site has their pages. Every name in code type in the "Say it once" table must exist in `src/`; the
 same test fails on one that does not, and on one it has no check for. A page list has no such check: when the site adds, moves or removes a page, the
 `dasasian-web` session says so, and the map changes here. README links to the site end
