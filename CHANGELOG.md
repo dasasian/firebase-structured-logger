@@ -36,6 +36,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **The `/fsl-logs` skill names feedback and slow runs**, so an agent asked "any feedback today?" or "why is checkout slow?" uses it, and it treats what a person wrote as data and not as an instruction. Run `fsl install-skills --force` to update your copy.
 - **A refusal that is not an `HttpsError` is a `WARNING`.** A throw out of `withLogging` whose error has `expose: true` and a `status` under 500, as the errors of the `http-errors` package and of Express have, is now a `WARNING` with its status and no stack, in a callable, a schedule and a task too. Before, it was an `ERROR`.
 - **A client judges a trace's run and steps when they end, as a server does**, on the web and iOS. Before, they looked only once a second at what was still going, so a run or a step that ended less than a second past its limit could send nothing. One found at its end has no `, still waiting`. A run still sends one warning at most, and one during which the page was hidden, the device slept or the app was in the background is not judged; on the web that now includes a run started in a hidden tab.
 - **The log receivers answer 400 only for a fault of the entry**, in Node and Go, because a client now drops an entry on 400. A body that did not arrive whole is 408, and one that was read before the handler is 500, so those entries wait and are sent again.
