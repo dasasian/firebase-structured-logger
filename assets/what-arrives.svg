@@ -1,65 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="794" viewBox="0 0 720 794" role="img" aria-label="A user wrote: the discount didn&#x27;t apply. With it came userId u_4821, screen /checkout, releaseId 9f3c2ab, a screenshot, and the breadcrumbs nav /cart, nav /checkout, action apply_discount. The server has its own entry for the same user: coupon lookup timed out. What you wrote for it: data-fsl-action=&quot;apply_discount&quot; on the button, and sendFeedback(text, { attachments: { screenshot } }) in the feedback form.">
-  <style>
-    .bg { fill: #f5f7fa; }
-    .card { fill: #ffffff; stroke: #cfd6e0; stroke-width: 1.5; }
-    .user { stroke: #235a9b; stroke-width: 3; }
-    .code { fill: #eef1f6; }
-    .rule { stroke: #dbe1ea; stroke-width: 1.5; }
-    .trail { stroke: #235a9b; stroke-width: 2; }
-    .dot { fill: #235a9b; }
-    .label { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #5b6472; }
-    .quote { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 700; fill: #15181e; }
-    .message { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 600; fill: #15181e; }
-    .heading { font-family: Georgia, "Times New Roman", serif; font-weight: 700; fill: #15181e; }
-    .m { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; fill: #15181e; }
-    .key, .m .k { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; fill: #5b6472; }
-    .m .a { fill: #235a9b; font-weight: 600; }
-    .m .same { fill: #235a9b; font-weight: 700; }
-    @media (prefers-color-scheme: dark) {
-      .bg { fill: #101318; }
-      .card { fill: #171b22; stroke: #333c48; }
-      .user { stroke: #74a6e2; }
-      .code { fill: #1e232b; }
-      .rule { stroke: #2a313b; }
-      .trail { stroke: #74a6e2; }
-      .dot { fill: #74a6e2; }
-      .label, .key, .m .k { fill: #9aa4b2; }
-      .quote, .message, .heading, .m { fill: #e8ecf2; }
-      .m .a, .m .same { fill: #74a6e2; }
-    }
-  </style>
-  <rect class="bg" width="720" height="794" rx="14"/>
-<rect class="card user" x="16" y="16" width="688" height="324" rx="10"/>
-<text class="label" x="40" y="56" font-size="22">10:42:51 · NOTICE · what the user wrote</text>
-<text class="quote" x="40" y="112" font-size="46">“the discount didn’t apply”</text>
-<line class="rule" x1="40" y1="140" x2="680" y2="140"/>
-<text class="label" x="40" y="180" font-size="22">with it</text>
-<text class="key" x="40" y="216" font-size="22" textLength="79" lengthAdjust="spacingAndGlyphs" xml:space="preserve">userId</text>
-<text class="m" x="186" y="216" font-size="22" textLength="79" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan class="same">u_4821</tspan></text>
-<text class="key" x="40" y="250" font-size="22" textLength="79" lengthAdjust="spacingAndGlyphs" xml:space="preserve">screen</text>
-<text class="m" x="186" y="250" font-size="22" textLength="119" lengthAdjust="spacingAndGlyphs" xml:space="preserve">/checkout</text>
-<text class="key" x="40" y="284" font-size="22" textLength="119" lengthAdjust="spacingAndGlyphs" xml:space="preserve">releaseId</text>
-<text class="m" x="186" y="284" font-size="22" textLength="92" lengthAdjust="spacingAndGlyphs" xml:space="preserve">9f3c2ab</text>
-<text class="key" x="40" y="318" font-size="22" textLength="132" lengthAdjust="spacingAndGlyphs" xml:space="preserve">attachment</text>
-<text class="m" x="186" y="318" font-size="22" textLength="132" lengthAdjust="spacingAndGlyphs" xml:space="preserve">screenshot</text>
-<text class="label" x="384" y="180" font-size="22">breadcrumbs</text>
-<line class="trail" x1="390" y1="209" x2="390" y2="277"/>
-<circle class="dot" cx="390" cy="209" r="6"/>
-<text class="m" x="408" y="216" font-size="21" textLength="113" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan class="k">nav </tspan>/cart</text>
-<circle class="dot" cx="390" cy="243" r="6"/>
-<text class="m" x="408" y="250" font-size="21" textLength="164" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan class="k">nav </tspan>/checkout</text>
-<circle class="dot" cx="390" cy="277" r="6"/>
-<text class="m" x="408" y="284" font-size="21" textLength="265" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan class="k">action </tspan>apply_discount</text>
-<rect class="card" x="16" y="356" width="688" height="148" rx="10"/>
-<text class="label" x="40" y="396" font-size="22">10:42:08 · WARNING · your server, an entry of its own</text>
-<text class="message" x="40" y="442" font-size="32">coupon lookup timed out</text>
-<text class="key" x="40" y="480" font-size="22" textLength="79" lengthAdjust="spacingAndGlyphs" xml:space="preserve">userId</text>
-<text class="m" x="186" y="480" font-size="22" textLength="79" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan class="same">u_4821</tspan></text>
-<text class="heading" x="40" y="552" font-size="28">What you wrote for it</text>
-<rect class="card code" x="16" y="572" width="688" height="96" rx="10"/>
-<text class="label" x="40" y="606" font-size="22">on the button</text>
-<text class="m" x="40" y="644" font-size="20.8" textLength="512" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan class="k">&lt;button </tspan><tspan class="a">data-fsl-action="apply_discount"</tspan><tspan class="k">&gt;</tspan></text>
-<rect class="card code" x="16" y="682" width="688" height="96" rx="10"/>
-<text class="label" x="40" y="716" font-size="22">in the feedback form</text>
-<text class="m" x="40" y="754" font-size="20.8" textLength="636" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan class="a">sendFeedback</tspan>(text, { attachments: { screenshot } })</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 500" width="720" height="500" role="img" aria-label="A user writes: the discount didn’t apply. You see what happened: they opened the cart, went to checkout and tapped Apply. Then the coupon lookup timed out on your server." font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<style>.bg{fill:#f5f7fb}.t{fill:#14171f}.m{fill:#5b6475}.l{stroke:#b9c2d3}.d{fill:#8a95a9}.b{fill:#235a9b}.w{fill:#b45309}.wb{fill:#fdf0dc}
+@media(prefers-color-scheme:dark){.bg{fill:#14161c}.t{fill:#f0f2f7}.m{fill:#9aa3b5}.l{stroke:#3d4557}.d{fill:#7c879c}.b{fill:#2f6db8}.w{fill:#f5b457}.wb{fill:#3a2b12}}</style>
+<rect class="bg" width="720" height="500" rx="16"/>
+<text class="m" x="48" y="56" font-size="22">Your user writes</text>
+<path class="b" d="M64 76H656a16 16 0 0 1 16 16v64a16 16 0 0 1-16 16H112l-28 24v-24H64a16 16 0 0 1-16-16V92a16 16 0 0 1 16-16z"/>
+<text x="76" y="137" font-size="36" font-weight="700" fill="#fff">“the discount didn’t apply”</text>
+<text class="m" x="48" y="246" font-size="22">You see what happened</text>
+<path class="l" d="M64 288V440" stroke-width="3"/>
+<circle class="d" cx="64" cy="288" r="8"/><circle class="d" cx="64" cy="336" r="8"/><circle class="d" cx="64" cy="384" r="8"/>
+<text class="t" x="96" y="297" font-size="28">Opened the cart</text>
+<text class="t" x="96" y="345" font-size="28">Went to checkout</text>
+<text class="t" x="96" y="393" font-size="28">Tapped Apply</text>
+<rect class="wb" x="84" y="412" width="588" height="56" rx="10"/>
+<circle class="w" cx="64" cy="440" r="10"/>
+<text class="w" x="96" y="450" font-size="28" font-weight="700">Coupon lookup timed out</text>
+<text class="w" x="654" y="449" font-size="20" text-anchor="end">on your server</text>
 </svg>

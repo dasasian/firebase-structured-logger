@@ -14,8 +14,10 @@ A crash, a slow screen or a user's “the discount didn't apply” arrives with 
 **Web · iOS · Cloud Functions · Node · Go, in your own Google Cloud project**
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/dasasian/firebase-structured-logger/main/assets/what-arrives.svg" alt="A user wrote: the discount didn't apply. With it came userId u_4821, screen /checkout, releaseId 9f3c2ab, a screenshot, and the breadcrumbs nav /cart, nav /checkout, action apply_discount. The server has its own entry for the same user: coupon lookup timed out. What you wrote for it: data-fsl-action=&quot;apply_discount&quot; on the button, and sendFeedback(text, { attachments: { screenshot } }) in the feedback form." width="720">
+  <img src="https://raw.githubusercontent.com/dasasian/firebase-structured-logger/main/assets/what-arrives.svg" alt="A user writes: the discount didn’t apply. You see what happened: they opened the cart, went to checkout and tapped Apply. Then the coupon lookup timed out on your server." width="720">
 </p>
+
+The server's line is an entry of its own, written where the lookup failed. Filter on the user, and you see both.
 
 ## What you get
 
@@ -166,7 +168,9 @@ You pass no context to a log call.
 | Where the user signs in | `logger.setUser(uid)` | Who it was, on every entry until `clearUser()`. |
 | On the button | `data-fsl-action="apply_discount"` | Each click as a step. Turned on once with `enableActions()`. |
 | On the dialog | `data-fsl-view="Attachment"` | Which dialog was open. Turned on once with `enableViews()`. |
+| In the feedback form | `sendFeedback(text)` | What the user wrote, with the screen, the release and the steps before it. |
 | Around the server's handler | `withLogging({ functionName: 'applyDiscount' }, handler)` | The function name and the signed-in user, and what the handler throws. |
+| Where the server handles a failure itself | `logWarn('coupon lookup timed out')` | A line with the same user. |
 
 On iOS the same facts are `FSL.enableCrashReports()` at launch, `FSL.setUser(uid)`, `fslAction: "apply_discount"` on a button and `.fslScreen("Checkout")` on a screen. [See one function, before and after.](https://fsl.dasasian.com/#logging-stays-out-of-your-business-logic)
 

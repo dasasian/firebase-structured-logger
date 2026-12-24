@@ -1364,8 +1364,8 @@ A link in the README is an absolute address: npm resolves a relative one from
 The README is the front page: the one npm and GitHub show, and the one a visitor judges
 the package by in a few seconds. It tells the story of the site's front page. It holds what
 answers "what is this and why would I click": the site's headline and tagline; the picture of
-what arrives (`assets/what-arrives.svg`, the front page's example, whose `alt` text says the
-same in words); six results, feedback first, each with a link; a quick start in the order of
+what arrives (`assets/what-arrives.svg`, the front page's example as a story, with no field name,
+time or code in it, whose `alt` text says the same in words); six results, feedback first, each with a link; a quick start in the order of
 the site, the server (Cloud Functions open, Node and Go folded) and then a web or iOS app, with
 sending feedback in it; the idea in one table ("Say it once, where it happens": where, what you
 write, what you get); and a map of every page of the site, in the groups of its menu. Then come

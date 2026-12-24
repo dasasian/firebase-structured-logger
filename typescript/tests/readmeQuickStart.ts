@@ -28,6 +28,8 @@ const WHERE_EACH_NAME_IN_THE_SAY_IT_ONCE_TABLE_LIVES: Record<string, { file: str
   setUser: { file: 'src/client/logger.ts', text: '  setUser(' },
   'data-fsl-action': { file: 'src/client/actions.ts', text: "'data-fsl-action'" },
   'data-fsl-view': { file: 'src/client/views.ts', text: "'data-fsl-view'" },
+  sendFeedback: { file: 'src/client/index.ts', text: 'sendFeedback' },
+  logWarn: { file: 'src/functions/index.ts', text: 'logWarn' },
   withLogging: { file: 'src/functions/requestLogger.ts', text: 'export function withLogging<' },
   enableActions: { file: 'src/client/actions.ts', text: 'export function enableActions(' },
   enableViews: { file: 'src/client/views.ts', text: 'export function enableViews(' },
