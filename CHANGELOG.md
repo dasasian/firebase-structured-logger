@@ -46,6 +46,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The types of `/functions` load without `firebase-functions`.** A Node app that had only fsl and `skipLibCheck: false` failed `tsc` with three TS2307 errors. There, only the callable's request and the result of `createClientLogFunction()` are now `any`; an app with Firebase keeps Firebase's types.
+- **`createClientLogFunction()` is typed with `firebase-functions` 6.0 and 6.1.** Its type named a third type argument that came with 6.2, so there it was an error, or silently `any`.
 - **A function with no `initializeApp()` has Storage.** With no app set up and no bucket named, the Node receiver, `withLogging` and the log calls use the `storageBucket` of `FIREBASE_CONFIG`, which Cloud Functions sets: attachments and the full copy of a shortened line are saved, and source maps are read. Before, attachments were dropped and stacks stayed minified. In the Functions emulator this bucket is used only with the Storage emulator on. An app that is set up, or a bucket that is named, comes first.
 - **`fsl doctor`'s fix for `maps-published` also names the Vite plugin**, where Vite is installed.
 - **A source map that could not be fetched is asked for again**, in Node and Go. A receiver treated a map as missing until it restarted, after one timeout or 503, and also when the map was uploaded after the first error of its release. A failed request is now tried again after a minute and a map that is not there after 10 minutes; the list of them holds 1000. A bucket that stays down is one warning an hour for each map.

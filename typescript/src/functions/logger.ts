@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "async_hooks";
 import * as fs from "fs";
 import * as path from "path";
 import { ulid } from "ulid";
+/** @ts-ignore */
 import type { write as FirebaseWrite } from "firebase-functions/logger";
 import type { LogSeverity, LogPayload, BreadcrumbEntry } from "../shared/types";
 import { SEVERITY_ORDER, SEVERITIES, isLogSeverity, isFeedback } from "../shared/severity";

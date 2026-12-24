@@ -1,3 +1,4 @@
+/** @ts-ignore */
 import type * as FirebaseHttps from 'firebase-functions/v2/https'
 import type { LogPayload, ErrorPayload } from '../shared/types'
 import { warnDeprecated } from '../shared/deprecate'
@@ -256,6 +257,8 @@ export function createClientLogHandler(config: ClientLogHandlerConfig = {}) {
   }
 }
 
+type ClientLogFunction = ReturnType<typeof FirebaseHttps.onCall<LogPayload, void>>
+
 /**
  * Convenience factory that wraps createClientLogHandler in onCall.
  * Use when you want a ready-to-export Cloud Function.
@@ -269,7 +272,7 @@ export function createClientLogHandler(config: ClientLogHandlerConfig = {}) {
  */
 export function createClientLogFunction(
   config: ClientLogHandlerConfig & { cors?: boolean | string | string[]; maxInstances?: number } = {},
-) {
+): ClientLogFunction {
   const handler = createClientLogHandler(config)
   const { onCall, HttpsError } = loadFirebaseHttps()
   return onCall<LogPayload, void>(

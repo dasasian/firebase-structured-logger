@@ -686,8 +686,17 @@ Storage: the quick start as written dropped each screenshot and read no source m
 `initializeApp()` fail. A bucket that is named wins, and so does an app that is set up. Outside Firebase the
 variable is not there, and the warning is as before.
 
+**The types load without the peer too.** `import type` erases from the JavaScript and stays in the `.d.ts`,
+where an app without the peer and with `skipLibCheck: false` cannot resolve it. So a type import of a peer
+that reaches a `.d.ts` has `/** @ts-ignore */` above it, in that form because `tsc` drops a `//` comment
+there. With the peer the types are its own. Without it, only the names that are the peer's, the callable's
+request and the result of `createClientLogFunction()`, are `any`. fsl's own types in their place broke apps
+that have Firebase, and a fallback in `package.json` `imports` needed a new export for names that an app
+without Firebase does not use. `/vite` names `vite`, since only a Vite app imports it.
+
 `tests/loadsWithoutOptionalPeers.ts` checks every `src/` file for a top-level value
-import of any peer. `npm run smoke:install` does it for real against the packed tarball.
+import of any peer, and every declaration file for a peer with no comment above it.
+`npm run smoke:install` does both for real against the packed tarball.
 
 ## fsl doctor — facts, not guesses
 

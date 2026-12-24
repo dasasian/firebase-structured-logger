@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'async_hooks'
+/** @ts-ignore */
 import type { CallableRequest } from 'firebase-functions/v2/https'
 import { toError } from '../shared/error'
 import {
