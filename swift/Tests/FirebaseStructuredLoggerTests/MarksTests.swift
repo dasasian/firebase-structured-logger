@@ -40,10 +40,12 @@ final class ScreenTests: FSLTestCase {
     func testScreensThatChangePlacesAtOneTimeLeaveOneStep() async {
         configure()
         let main = UUID(), home = UUID()
-        client.screenAppeared(main, "Main", route: nil, ids: [], enclosing: [])
-        client.screenAppeared(home, "Home", route: nil, ids: [], enclosing: [main])
-        _ = await report()
         let client = client
+        await MainActor.run {
+            client.screenAppeared(main, "Main", route: nil, ids: [], enclosing: [])
+            client.screenAppeared(home, "Home", route: nil, ids: [], enclosing: [main])
+        }
+        _ = await report()
         await MainActor.run {
             client.screenDisappeared(home)
             client.screenAppeared(UUID(), "Cart", route: nil, ids: [], enclosing: [main])
