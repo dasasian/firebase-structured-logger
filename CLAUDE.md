@@ -1112,6 +1112,27 @@ emulator, `WARNING` everywhere else, so the file of a dev server holds warnings 
 until the app passes `minSeverity`. A lower floor would also change what that server
 prints, which is a second change.
 
+**While the file is written, nothing goes to Cloud Storage and nothing is read from it.** A developer who
+sends feedback with a screenshot to try the form would otherwise put it beside the files of real users, or,
+with no bucket, lose it. So an entry's files are saved in `attachments/<logId>/` in the same folder, where
+`fsl logs attachments` puts what it downloads, and the entry has `hasAttachments` as in production. This needs no
+bucket and no sign-in, and is the same in the Functions emulator, also when the Storage emulator runs. There is
+no option: a developer who wants to try a real bucket leaves `logLocalDir` out.
+
+`fsl logs attachments <logId> --local` names the files that are there and asks no cloud.
+
+The name of a file comes from whoever sent the entry. A name can hold `../`, so on disk each character that could
+lead out of the folder becomes `_`, and a file is never written outside its entry's folder.
+
+An entry too long for one printed line is whole in the local file, so no full copy is saved, and the warning says
+where the whole entry is.
+
+The receiver looks for source maps in the app's own folder, `sourcemaps/current/`, and does not ask Storage. A dev
+server's files are not minified and have no maps there, so there is no warning about a missing one either.
+
+When the oldest log file is deleted, the files of its entries go with it. A folder that belongs to no entry of
+that file, such as one that was downloaded, stays.
+
 ## A backend handler's throw is logged by `withLogging`
 
 Logging is an aspect: a handler reads the same with logging or without it. So a handler

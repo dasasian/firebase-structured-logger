@@ -268,6 +268,9 @@ shape, limits and rotation. It is written when `K_SERVICE` is not set and the pr
 which `testing.Testing()` knows. Go has no `NODE_ENV`, so on a live server outside Google Cloud an app
 leaves `LogLocalDir` empty.
 
+While the file is written, an entry's files are saved in `attachments/<logId>/` beside it and Storage is neither
+written nor read, as in Node and for the reasons given in the root `CLAUDE.md`.
+
 ## Every public name
 
 These compile together, with a `net/http` server and an interceptor that use them. A name that is not
