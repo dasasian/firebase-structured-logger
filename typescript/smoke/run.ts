@@ -39,6 +39,7 @@ import {
   type SmokeEntryMeta,
 } from './checks.js'
 import { startClients, type Destination, type StartedClients } from './clientRuns.js'
+import { buildAndRunPage, THROWING_LINE } from './viteBuild.js'
 
 // --- config ---------------------------------------------------------------
 
@@ -632,6 +633,7 @@ async function main(): Promise<void> {
   await bigEntryLeg()
   await repeatSummaryLeg()
   await thrownErrorLeg()
+  await vitePluginLeg()
   await realClientsLeg(await clients)
 }
 
@@ -1141,8 +1143,35 @@ async function thrownErrorLeg(): Promise<void> {
     `fsl entries ${loggedFsl.length}, other entries ${logged.length - loggedFsl.length}, severity ${loggedFsl[0]?.metadata?.severity}`)
 }
 
+/**
+ * A real Vite build with `fsl()` uploads its maps to the real bucket, and the deployed receiver
+ * reads them for an error of the built page. The page has a release of its own, so no map that
+ * another leg uploaded can make its stack readable.
+ */
+async function vitePluginLeg(): Promise<void> {
+  console.log('\n  --- the Vite plugin, from the build to a readable stack ---')
+  const releaseId = `${RELEASE_ID}-vite`
+  const page = await buildAndRunPage(BUCKET, releaseId)
+  const [uploaded] = await storage.bucket(BUCKET).getFiles({ prefix: `sourcemaps/${releaseId}/` })
+  assert('the build uploaded its map to the bucket', uploaded.length === 1, `got ${uploaded.length}`)
+  assert('the output has no map', page.mapsInTheOutput.length === 0, page.mapsInTheOutput.join(', '))
+  assert('the page reads the release id of the upload', page.releaseId === releaseId, `got: ${page.releaseId}`)
+  assert('the stack of the page is minified', page.stack !== '' && !page.stack.includes(THROWING_LINE), page.stack)
+
+  const message = `[fsl-verify] vite page ${RUN_ID}`
+  await callFunction('fslSmokeClient', {
+    message,
+    severity: 'ERROR',
+    labels: { appId: env.FSL_SMOKE_APP_ID ?? 'smoke-app', releaseId: page.releaseId, errorType: 'fsl-verify', smokeRunId: RUN_ID },
+    jsonPayload: { error: { message, name: 'Error', stack: page.stack } },
+  })
+  const entry = await firstEntry(`jsonPayload.message="${message}" AND labels.smokeRunId="${RUN_ID}"`)
+  assert('the entry of the page arrived', entry !== undefined)
+  assert(`its stack names ${THROWING_LINE}`, stackOf(entry?.data).includes(THROWING_LINE), stackOf(entry?.data))
+}
+
 async function cleanup(): Promise<void> {
-  const [files] = await storage.bucket(BUCKET).getFiles({ prefix: `sourcemaps/${RELEASE_ID}/` })
+  const [files] = await storage.bucket(BUCKET).getFiles({ prefix: `sourcemaps/${RELEASE_ID}` })
   for (const f of files) await f.delete().catch(() => {})
   if (files.length) console.log(`\n  cleaned up ${files.length} source map object(s)`)
 }

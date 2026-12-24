@@ -149,6 +149,14 @@ results line counts it. It is never counted as passed.
 What the iOS program does not try: the SwiftUI marks (`.fslScreen`, `.fslView`, `fslAction:`),
 the summaries that go when an app goes to the background, and crash reports.
 
+## The Vite plugin
+
+A small app is built with the working tree's `fsl()` and real Vite, as a CI builds it, so an upload that
+fails ends the run. Its map goes to the real bucket under a release of its own. The built page then
+throws, and its minified stack is sent to the callable, which has to read that map: the entry must name
+`src/checkout.ts:2`. The sign-in is the machine's application-default credentials. The maps are deleted
+at the end of the run.
+
 ## Try the checks without a deploy
 
 ```
