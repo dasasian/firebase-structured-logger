@@ -4,6 +4,10 @@ import Foundation
 /// order: an entry is on disk, with its trail and labels, before the call returns, and only the send
 /// is later. It is removed when its send has succeeded, so one that could not be sent goes later,
 /// after a restart too. A call before `configure` never fails the app: a step is kept, an entry is dropped.
+///
+/// A coding agent reads `swift/CAPABILITIES.md` of this package first: what each part gives, when it
+/// fits, how to add it and the mistakes to avoid. It is in the package's checkout, in an Xcode app under
+/// `SourcePackages/checkouts/firebase-structured-logger/` of its DerivedData folder.
 public enum FSL {
     /// The name of a label. Plain text always works. An app that writes
     /// `extension FSL.LabelKey { static let orderId: Self = "orderId" }` can write `.orderId`, and a
