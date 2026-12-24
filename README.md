@@ -9,7 +9,7 @@
 
 # Know what went wrong, without filling your code with logging
 
-Ask your coding agent what's wrong, or if there's any feedback. A user's “the discount didn't apply” is there with the steps that led to it, who it was, and the release. You name a button or a screen once, and firebase-structured-logger (fsl) adds the rest.
+Ask your coding agent what's wrong, or if there's any feedback. A user's “the discount didn't apply” is there with the steps that led to it, the screen and the release. You name a button or a screen once, and firebase-structured-logger (fsl) adds the rest.
 
 **Web · iOS · Cloud Functions · Node · Go, in your own Google Cloud project**
 
@@ -174,7 +174,7 @@ You pass no context to a log call.
 | Where | You write | You get |
 |---|---|---|
 | At startup | `setupGlobalErrorHandler()` `enableNavigation()` | Uncaught errors, and each page change as a step. [React and Vue](https://fsl.dasasian.com/web/frameworks/) need a line of their own. |
-| Where the user signs in | `logger.setUser(uid)` | Who it was, on every entry until `clearUser()`. |
+| If you want to know who it was | `logger.setUser(uid)` | Who it was, on every entry until `clearUser()`. |
 | On the button | `data-fsl-action="apply_discount"` | Each click as a step. Turned on once with `enableActions()`. |
 | On the dialog | `data-fsl-view="Attachment"` | Which dialog was open. Turned on once with `enableViews()`. |
 | In the feedback form | `sendFeedback(text)` | What the user wrote, with the screen, the release and the steps before it. |
