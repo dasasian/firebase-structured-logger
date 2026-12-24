@@ -176,6 +176,12 @@ lines the servers print. Then each thing the checks look for is broken in turn, 
 has to fail. It needs Go, takes about a minute and a half and sends nothing to Google. It shows
 nothing about what Google does with a line.
 
+It also checks the local log file. Each request a client sends goes to a second callable stand-in
+and Go server too, which have a log folder. Those two are restarted 7 times, one entry logged
+after each start, and then `fsl logs --local` has to find each client's feedback and
+`fsl logs attachments --local` its file, with the bytes the client sent. The stand-in Storage
+must have got nothing from them.
+
 ## The thrown-error leg
 
 `withLogging` logs what a handler throws and throws it again. A unit test drives it with

@@ -6,8 +6,9 @@
  * The real clients send to the Go smoke server and to a stand-in for the callable, `/work` of
  * both Cloud Run servers is called, Storage is a small server here, and the lines the servers
  * print are given to the checks in `checks.ts`. Then each thing the checks look for is broken
- * in turn, and the check that should see it has to fail. Nothing is sent to Google. It needs
- * Go, and on a Mac with Swift it runs the iOS client too.
+ * in turn, and the check that should see it has to fail. The clients' requests also go to a
+ * second set of servers with a local log folder (`localLog.ts`). Nothing is sent to Google. It
+ * needs Go, and on a Mac with Swift it runs the iOS client too.
  */
 
 import fs from 'fs'
@@ -15,6 +16,7 @@ import http from 'http'
 import os from 'os'
 import path from 'path'
 import { spawn, execFile, type ChildProcess } from 'child_process'
+import { once } from 'events'
 import { createHash } from 'crypto'
 import { promisify } from 'util'
 import { fileURLToPath } from 'url'
@@ -30,6 +32,15 @@ import {
   type SmokeEntryData,
 } from './checks.js'
 import { startClients } from './clientRuns.js'
+import {
+  RESTARTS_THAT_EACH_LOG_AN_ENTRY,
+  alsoToTheLocalLogServer,
+  bodyOf,
+  breakLocalLogChecks,
+  checkLocalLog,
+  logOneEntryAgain,
+  type MirroredRequests,
+} from './localLog.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PACKAGE = path.join(HERE, '..')
@@ -62,12 +73,6 @@ async function freePort(): Promise<number> {
   const address = await listen(server)
   await new Promise((resolve) => server.close(resolve))
   return Number(new URL(address).port)
-}
-
-async function bodyOf(req: http.IncomingMessage): Promise<Buffer> {
-  const parts: Buffer[] = []
-  for await (const part of req) parts.push(part as Buffer)
-  return Buffer.concat(parts)
 }
 
 function crc32c(content: Buffer): string {
@@ -272,6 +277,25 @@ async function breakTraceChecks(language: string, runId: string, requestTrace: s
   assert(`${language} /work: each of ${breakages.length} breakages fails a check`, unseen.length === 0, `not seen: ${unseen.join('; ')}`)
 }
 
+interface LocalLogServer {
+  name: 'callable' | 'go'
+  appFolder: string
+  server: Server
+  mirrored: MirroredRequests
+  storageRequests: string[]
+  start(): Promise<Server>
+}
+
+async function restartAndLogEachTime(local: LocalLogServer): Promise<void> {
+  for (let restart = 0; restart < RESTARTS_THAT_EACH_LOG_AN_ENTRY; restart++) {
+    const stopped = local.server.child.exitCode === null ? once(local.server.child, 'exit') : undefined
+    local.server.child.kill()
+    await stopped
+    local.server = await local.start()
+    await logOneEntryAgain(local.server.url, local.mirrored)
+  }
+}
+
 async function main(folder: string, children: ChildProcess[], listening: http.Server[]): Promise<void> {
   const saved = new Map<string, Buffer>()
   const storage = fakeStorage(saved)
@@ -287,17 +311,52 @@ async function main(folder: string, children: ChildProcess[], listening: http.Se
 
   const goBinary = path.join(folder, 'go-server')
   await execFileAsync('go', ['build', '-o', goBinary, '.'], { cwd: path.join(PACKAGE, '../go/smoke') })
-  const serve = async (command: string, args: string[]) => {
-    const server = await startServer(command, args, serverEnv)
+  const serve = async (command: string, args: string[], env: Record<string, string> = serverEnv) => {
+    const server = await startServer(command, args, env)
     children.push(server.child)
     return server
   }
-  const callable = await serve(process.execPath, ['--import', 'tsx', path.join(HERE, 'callableStandIn.ts')])
+  const callableArgs = ['--import', 'tsx', path.join(HERE, 'callableStandIn.ts')]
+  const callable = await serve(process.execPath, callableArgs)
   const go = await serve(goBinary, [])
   const node = await serve(process.execPath, [await prepareNodeService(folder)])
   const gate = identityGate(go.url)
   listening.push(gate)
   const gateUrl = await listen(gate)
+
+  const startWithALogFolder = async (name: LocalLogServer['name'], command: string, args: string[]): Promise<LocalLogServer> => {
+    const appFolder = path.join(folder, `${name}-app`)
+    fs.mkdirSync(appFolder)
+    const storageRequests: string[] = []
+    const ownStorage = fakeStorage(new Map())
+    ownStorage.on('request', (req: http.IncomingMessage) => storageRequests.push(`${req.method} ${req.url}`))
+    listening.push(ownStorage)
+    const env = {
+      ...serverEnv,
+      STORAGE_EMULATOR_HOST: await listen(ownStorage),
+      FSL_SMOKE_LOG_DIR: path.join(appFolder, '.fsl-logs'),
+      K_SERVICE: '',
+      NODE_ENV: '',
+    }
+    const start = () => serve(command, args, env)
+    return { name, appFolder, storageRequests, start, server: await start(), mirrored: { bodies: [], localStatuses: [] } }
+  }
+  const localServers = await Promise.all([
+    startWithALogFolder('callable', process.execPath, callableArgs),
+    startWithALogFolder('go', goBinary, []),
+  ])
+  const inFrontOfBoth = async (answering: Server, local: LocalLogServer) => {
+    const front = alsoToTheLocalLogServer(answering.url, local.server.url, local.mirrored)
+    listening.push(front)
+    return listen(front)
+  }
+  const [callableForClients, goForClients] = await Promise.all([
+    inFrontOfBoth(callable, localServers[0]),
+    inFrontOfBoth(go, localServers[1]),
+  ])
+  const clientGate = identityGate(goForClients)
+  listening.push(clientGate)
+  const clientGateUrl = await listen(clientGate)
 
   console.log('\n  --- /work: one trace with a slow step ---')
   const works = [
@@ -321,8 +380,8 @@ async function main(folder: string, children: ChildProcess[], listening: http.Se
   console.log('\n  --- the real clients ---')
   const clients = await startClients(
     [
-      { receiver: 'callable', url: callable.url },
-      { receiver: 'go', url: `${gateUrl}/fsl-client-logs`, token: IDENTITY_TOKEN },
+      { receiver: 'callable', url: callableForClients },
+      { receiver: 'go', url: `${clientGateUrl}/fsl-client-logs`, token: IDENTITY_TOKEN },
     ],
     { base: ulid(), appId: APP_ID, releaseId: RELEASE_ID },
   )
@@ -344,6 +403,21 @@ async function main(folder: string, children: ChildProcess[], listening: http.Se
     const entries = server.entries.filter((e) => e.metadata?.labels?.smokeRunId === run.runId)
     await checkClientRun(run, entries, facts, assert)
     await breakClientChecks(run, entries, facts)
+  }
+
+  console.log('\n  --- the local log file, read back after restarts ---')
+  if (clients.iosNotRun) console.log(`  NOT RUN: the iOS client's feedback in the local log, because ${clients.iosNotRun}`)
+  await Promise.all(localServers.map(restartAndLogEachTime))
+  for (const local of localServers) {
+    const left = {
+      server: local.name,
+      appFolder: local.appFolder,
+      runs: finished.map(({ run }) => run).filter((run) => run.receiver === local.name),
+      localStatuses: local.mirrored.localStatuses,
+      storageRequests: local.storageRequests,
+    }
+    await checkLocalLog(left, assert)
+    await breakLocalLogChecks(left, assert)
   }
 }
 

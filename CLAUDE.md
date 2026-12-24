@@ -128,8 +128,8 @@ nothing else. Run it before a release — it is how the `firebase-admin` import 
 `sourceMapCache.ts` was found, after a require hook that blocked only `firebase-functions`
 had passed.
 
-**`npm run smoke:local`** plays the live test's clients and checks against servers on this machine, in
-about a minute, with no cloud. Run it before the merge of a change to `smoke/`, `swift/live/` or
+**`npm run smoke:local`** plays the live test's clients and checks against servers on this machine, and
+reads the clients' feedback back from a local log file after restarts, in about a minute, with no cloud. Run it before the merge of a change to `smoke/`, `swift/live/` or
 `go/smoke/`: no other test runs those programs.
 
 Support modules, not suites themselves, besides `typeScriptProcess` above:

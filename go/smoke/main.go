@@ -37,6 +37,7 @@ func main() {
 		AppID:       cmp.Or(os.Getenv("FSL_SMOKE_APP_ID"), "smoke-app"),
 		MinSeverity: fsl.SeverityDebug,
 		Bucket:      os.Getenv("FSL_SMOKE_BUCKET"),
+		LogLocalDir: os.Getenv("FSL_SMOKE_LOG_DIR"),
 		Traces: map[string]fsl.TraceLimits{
 			"fsl_smoke_work": {Steps: map[string]time.Duration{"slow_step": 50 * time.Millisecond}},
 		},

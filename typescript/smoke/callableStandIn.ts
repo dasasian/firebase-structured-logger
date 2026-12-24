@@ -9,7 +9,7 @@ import { initLogger } from '../src/functions/logger.js'
 import { createClientLogHandler } from '../src/functions/logHandler.js'
 
 initializeApp({ projectId: 'demo-fsl-smoke', storageBucket: process.env.FSL_SMOKE_BUCKET })
-initLogger({ appId: process.env.FSL_SMOKE_APP_ID ?? 'smoke-app', minSeverity: 'DEBUG' })
+initLogger({ appId: process.env.FSL_SMOKE_APP_ID ?? 'smoke-app', minSeverity: 'DEBUG', logLocalDir: process.env.FSL_SMOKE_LOG_DIR })
 const handle = createClientLogHandler()
 
 async function answer(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
