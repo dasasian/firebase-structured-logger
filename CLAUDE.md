@@ -1210,8 +1210,8 @@ laptop sleep often fires no event. The server judges only when a step or trace e
 timers, since the CPU can be throttled after a response.
 
 **A client judges at those same ends and once a second while a run goes.** The look each second finds the
-run that never ends. Alone it missed one that ended between two looks: with a limit of 2 seconds, a load of
-2.4 was often not reported, and a limit must mean what it says. A run that was hidden, paused or in the
+run that never ends. Alone it missed one that ended between two looks: with a limit of 1.5 seconds, a load of
+1.9 was not reported, and a limit must mean what it says. A run that was hidden, paused or in the
 background is judged at no end either, and a sleep that no look has noticed yet is noticed at the end first.
 At the end of a step a client judges that step only, unlike a server, which judges the run there too: the
 client has its own look for a run that goes on, and a load that ends right after its last step is then not
