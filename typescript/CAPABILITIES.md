@@ -317,14 +317,12 @@ initLogger({ appId: 'my-app', labels: { environment: 'staging' } })
 - `releaseId` on every entry, tied to the source maps uploaded for that build, so a minified stack resolves to `Checkout.tsx:42`.
 - With Vite, the plugin `fsl()` of `/vite` does it all in the build: a production build takes the release id from `VITE_RELEASE_ID`, else the short git commit (with the time of the build when changes are not committed), gives it to the app as `import.meta.env.VITE_RELEASE_ID`, uploads the maps to Cloud Storage and leaves no map in the output. A dev server, a preview, a Vitest run and `build --watch` are untouched. Its options are `bucket` and `prefix`. A build that cannot upload (no bucket, no sign-in, refused) warns, and fails where `CI` is set; `FSL_UPLOAD_MAPS=off` uploads nothing.
 - For any other build tool, `fsl upload-sourcemaps` uploads the `.map` files to Cloud Storage, can embed the current release's maps into the backend deploy, and deletes the maps from `dist/`.
-- On iOS, one Xcode build step, `swift/upload-symbols` of the Swift package, uploads each archive's symbols, so a crash or an error names function, file and line.
 
 ### Fits when
 - `vite.config.ts` or `vite.config.js` present.
 - `package.json` has a `deploy` script that runs `firebase deploy`, with no `fsl()` in the Vite config and no `fsl upload-sourcemaps`.
 - `initLogger(` with `releaseId` missing or a literal string.
 - A Vite config whose `plugins` have no `fsl(`.
-- An `.xcodeproj` whose app imports `FirebaseStructuredLogger` and has no build phase that runs `upload-symbols`.
 
 ### Add
 ```ts
@@ -351,17 +349,6 @@ export VITE_RELEASE_ID=$(git rev-parse --short HEAD) && npm run build && npx fsl
 ```
 The build must write source maps; in Vite that is `build: { sourcemap: true }`, with the command only.
 
-On iOS, in the app target's Build Phases add a Run Script phase, keep it the last one, and uncheck "Based on dependency analysis". Its script, for a package added by its address (for a local package, the path to it):
-```bash
-"${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-structured-logger/swift/upload-symbols"
-```
-Its Input Files, the second only in an app with a `GoogleService-Info.plist`; add the file inside the dSYM of each extension and framework of the app too:
-```text
-$(DWARF_DSYM_FOLDER_PATH)/$(DWARF_DSYM_FILE_NAME)/Contents/Resources/DWARF/$(PRODUCT_NAME)
-$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleService-Info.plist
-```
-Only an archive uploads. It needs `gcloud` on the Mac or CI, signed in or with `GOOGLE_APPLICATION_CREDENTIALS`, and the role `roles/storage.objectUser` on the bucket. The bucket is the `STORAGE_BUCKET` of the plist, or the build setting `FIREBASE_STORAGE_BUCKET`, and the receiving handler reads the same one. `FSL_UPLOAD_MAPS=off` builds without maps. A finished archive is uploaded with `upload-symbols MyApp.xcarchive`.
-
 ### Mistakes
 - `.map` files left in the folder hosting serves → the source code is public → add `fsl()` to the Vite config, or run `fsl upload-sourcemaps` before deploy; `fsl doctor` reports `maps-published`.
 - `fsl upload-sourcemaps` still run after a Vite build with `fsl()` → there are no maps left, and with no `VITE_RELEASE_ID` set the command exits 1 and stops the deploy → remove the command.
@@ -374,9 +361,6 @@ Only an archive uploads. It needs `gcloud` on the Mac or CI, signed in or with `
 - `--functions=<dir>` on `upload-sourcemaps` → deprecated, removed in 2.0 → `--backend=<dir>`.
 - `FIREBASE_SERVICE_ACCOUNT_PATH` in a script or CI file → deprecated, removed in 2.0 → `GOOGLE_APPLICATION_CREDENTIALS`, with the same path.
 - `releaseId` hard-coded to a constant → a build is no longer tied to its own source maps → pass the git SHA.
-- The `.dSYM` folder as the input file of `upload-symbols` → Xcode's sandbox still refuses to read it → name the file inside, `.dSYM/Contents/Resources/DWARF/<name>`.
-- `ENABLE_USER_SCRIPT_SANDBOXING = NO` for the upload step → it is not needed → keep the sandbox and list the input files.
-- Debug Information Format `DWARF` for the configuration that is archived → there is no dSYM and the archive stops → `DWARF with dSYM File`.
 
 ## Attachments
 
