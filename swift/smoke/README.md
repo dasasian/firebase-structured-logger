@@ -49,7 +49,7 @@ Every entry given to the log function is in the list at the bottom, with what be
 | Press "Crash", note the time, open the app again | a crash entry, at this launch or a later one |
 | Open the camera, a mail and a message for a moment | for each, a warning with that `screen`, then one with `Trials`; a mail needs an account in Mail |
 | Open an entry of the list, swipe back, log an error | its `screen` is `Trials`, though the screen you left has no mark |
-| Press "Warn in 20 seconds", lock the phone, unlock it after half a minute | a warning that says the protected files were closed |
+| Turn "Refuse every send" on, press "Warn in 20 seconds", lock the phone, unlock it after half a minute, close the app, open it and turn it off | the warning, with `sentLate` and the time it was written, says the protected files were closed |
 | After "Crash" | the crash entry has `log.txt`, and the name in the file is its `logFile` label |
 | "Crash", then open the app twice with `-crashInFiles YES` | the first time it closes at once; the second time it stays open, and both crashes arrive with no file |
 
