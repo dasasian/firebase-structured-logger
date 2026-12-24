@@ -2,10 +2,9 @@
  * The pure bookkeeping behind `/client/timing` and `/functions`' `trace`/`startTrace` —
  * which steps are finished (with their ms) and which are still running, checked
  * against configured limits through an injected monotonic clock so tests never wait
- * for real time. The two entry points differ only in how often they call `check()`
- * (a watchdog tick in the browser, a step/trace boundary on the server, per
- * CLAUDE.md "Traces report misbehaviour, nothing else") and in what they do with
- * the `TraceReport` it returns.
+ * for real time. Both judge at the end of a step and of a run; the browser also
+ * calls `check()` from a watchdog tick, for what never ends. They differ too in what
+ * they do with the `TraceReport`.
  */
 export interface TraceLimits {
   warnAfterMs?: number
@@ -118,11 +117,8 @@ export class TraceRun {
   }
 
   /**
-   * The server's counterpart to `check()`'s step loop: a step that has already
-   * been moved into `finishedSteps` (so `endStep` has already run for it) is no
-   * longer in `runningSteps` for `check()` to see, yet the instant it finished
-   * is the only one the server — with no timer — gets to judge it against its
-   * own limit. `ms` is the duration `endStep` just returned for it.
+   * Judges a step at its end. `endStep` has moved it out of the running steps, so `check()`
+   * no longer sees it. `ms` is what `endStep` returned for it.
    */
   checkFinishedStep(name: string, ms: number): TraceReport | undefined {
     if (this.reported || !this.limits) return undefined

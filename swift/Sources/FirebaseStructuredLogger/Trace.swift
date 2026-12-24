@@ -15,9 +15,9 @@ public struct TraceLimits: Sendable {
     }
 }
 
-/// One run of a trace. A run sends one warning, the first time it is found over a limit while it is
-/// still going; one in time sends nothing, and neither does a run during which the app was in the
-/// background. Limits are checked once a second.
+/// One run of a trace. A run sends one warning at most, the first time it is found over a limit: by the
+/// look taken once a second at what is still going, or when a step or the run ends. One in time sends
+/// nothing, and neither does a run during which the app was in the background.
 public final class Trace: Sendable {
     struct Slow {
         struct Timing: Encodable, Sendable {
@@ -29,10 +29,12 @@ public final class Trace: Sendable {
 
         let step: String?
         let timing: Timing
+        let isStillGoing: Bool
 
         func message(of traceName: String) -> String {
             let subject = step.map { "\($0) " } ?? ""
-            return "\(traceName) slow: \(subject)passed \(timing.limitMs) ms, still waiting"
+            let stillWaiting = isStillGoing ? ", still waiting" : ""
+            return "\(traceName) slow: \(subject)passed \(timing.limitMs) ms\(stillWaiting)"
         }
 
         func labels(of run: Trace) -> FSL.Labels {
@@ -107,28 +109,42 @@ public final class Trace: Sendable {
 
     /// Ends the run. A second call does nothing.
     public func end() {
-        progress.withLock { $0.hasEnded = true }
-        client.stopJudging(self)
+        let moment = elapsed()
+        let slow: Slow? = progress.withLock { progress in
+            if progress.hasEnded { return nil }
+            progress.hasEnded = true
+            return slowRun(in: progress, at: moment, isStillGoing: false) ?? slowRunningStep(in: progress, at: moment)
+        }
+        if client.takeFromJudgedRuns(self), let slow { client.write(slow, of: self) }
     }
 
     func slowNow() -> Slow? {
-        guard let limits else { return nil }
         let moment = elapsed()
         return progress.withLock { progress in
-            func slow(_ step: String?, since: Duration, limit: Duration?) -> Slow? {
-                guard let limit, moment - since >= limit else { return nil }
-                return Slow(step: step, timing: Slow.Timing(
-                    elapsedMs: Self.milliseconds(moment - since), limitMs: Self.milliseconds(limit),
-                    steps: progress.finished, waiting: progress.running.map(\.name)
-                ))
-            }
             if progress.hasEnded { return nil }
-            if let wholeRun = slow(nil, since: startedAt, limit: limits.warnAfter) { return wholeRun }
-            for step in progress.running {
-                if let slowStep = slow(step.name, since: step.since, limit: limits.steps[step.name]) { return slowStep }
-            }
-            return nil
+            return slowRun(in: progress, at: moment, isStillGoing: true) ?? slowRunningStep(in: progress, at: moment)
         }
+    }
+
+    private func slowRun(in progress: Progress, at moment: Duration, isStillGoing: Bool) -> Slow? {
+        slow(nil, taking: moment - startedAt, over: limits?.warnAfter, in: progress, isStillGoing: isStillGoing)
+    }
+
+    private func slowRunningStep(in progress: Progress, at moment: Duration) -> Slow? {
+        for step in progress.running {
+            let found = slow(step.name, taking: moment - step.since, over: limits?.steps[step.name], in: progress, isStillGoing: true)
+            if let found { return found }
+        }
+        return nil
+    }
+
+    private func slow(_ step: String?, taking time: Duration, over limit: Duration?, in progress: Progress, isStillGoing: Bool) -> Slow? {
+        guard let limit, time >= limit else { return nil }
+        let timing = Slow.Timing(
+            elapsedMs: Self.milliseconds(time), limitMs: Self.milliseconds(limit),
+            steps: progress.finished, waiting: progress.running.map(\.name)
+        )
+        return Slow(step: step, timing: timing, isStillGoing: isStillGoing)
     }
 
     private func start(_ step: String) -> Bool {
@@ -151,11 +167,13 @@ public final class Trace: Sendable {
     fileprivate func finish(_ step: String, failedWith error: (any Error)?) {
         if let error, !Self.isCancellation(error) { client.addStep(state: "\(step) failed") }
         let moment = elapsed()
-        progress.withLock { progress in
-            guard !progress.hasEnded, let index = progress.running.firstIndex(where: { $0.name == step }) else { return }
-            progress.finished[step] = Self.milliseconds(moment - progress.running[index].since)
-            progress.running.remove(at: index)
+        let slowStep: Slow? = progress.withLock { progress in
+            guard !progress.hasEnded, let index = progress.running.firstIndex(where: { $0.name == step }) else { return nil }
+            let time = moment - progress.running.remove(at: index).since
+            progress.finished[step] = Self.milliseconds(time)
+            return slow(step, taking: time, over: limits?.steps[step], in: progress, isStillGoing: false)
         }
+        if let slowStep, client.takeFromJudgedRuns(self) { client.write(slowStep, of: self) }
     }
 
     private static func isCancellation(_ error: any Error) -> Bool {

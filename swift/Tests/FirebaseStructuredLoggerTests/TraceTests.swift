@@ -236,6 +236,136 @@ final class TraceTests: FSLTestCase {
         XCTAssertEqual(uploaded, 1)
     }
 
+    func testARunJustOverItsLimitIsReportedAtItsEndAndOneJustUnderIsNot() async {
+        configureWithLimits()
+        let over = FSL.startTrace("load_menu")
+        clock.advance(3.4)
+        over.end()
+        over.end()
+        client.checkTraces()
+        let under = FSL.startTrace("load_menu")
+        clock.advance(2.999)
+        under.end()
+
+        let all = await sent()
+        XCTAssertEqual(all.map(\.message), ["load_menu slow: passed 3000 ms"])
+        XCTAssertEqual(all.first?.labels["slow"], "trace")
+        XCTAssertNil(all.first?.labels["step"])
+        XCTAssertEqual((all.first?.context["timing"] as? [String: Any])?["elapsedMs"] as? Int64, 3400)
+    }
+
+    func testAStepJustOverItsLimitIsReportedAtItsEndAndNotAgainAtTheRuns() async {
+        configureWithLimits()
+        let under = FSL.startTrace("load_menu")
+        await under.step("fetch") { clock.advance(0.999) }
+        under.end()
+        let wrapped = FSL.startTrace("load_menu")
+        await wrapped.step("fetch") { clock.advance(1.1) }
+        let whileTheRunGoes = await sent()
+        XCTAssertEqual(whileTheRunGoes.map(\.message), ["load_menu slow: fetch passed 1000 ms"])
+        XCTAssertEqual(whileTheRunGoes.first?.labels["step"], "fetch")
+        let timing = whileTheRunGoes.first?.context["timing"] as? [String: Any]
+        XCTAssertEqual(timing?["steps"] as? [String: Int64], ["fetch": 1100])
+        XCTAssertEqual(timing?["waiting"] as? [String], [])
+        clock.advance(10)
+        wrapped.end()
+        let halves = FSL.startTrace("load_menu")
+        let fetching = halves.startStep("fetch")
+        clock.advance(1.1)
+        fetching.end()
+        halves.end()
+
+        let all = await sent()
+        XCTAssertEqual(all.map(\.message), Array(repeating: "load_menu slow: fetch passed 1000 ms", count: 2))
+    }
+
+    func testWhatALookReportedIsNotReportedAtItsEnd() async {
+        configureWithLimits()
+        let run = FSL.startTrace("load_menu")
+        await run.step("fetch") {
+            clock.advance(5)
+            client.checkTraces()
+        }
+        run.end()
+
+        let all = await sent()
+        XCTAssertEqual(all.map(\.message), ["load_menu slow: passed 3000 ms, still waiting"])
+    }
+
+    func testAStepEndingBesideOthersIsTheRunsOneWarningAndOneStillGoingAtTheEndSaysSo() async {
+        configureWithLimits()
+        let beside = FSL.startTrace("load_menu")
+        let other = beside.startStep("places")
+        let fetching = beside.startStep("fetch")
+        clock.advance(1.5)
+        fetching.end()
+        let first = await sent()
+        XCTAssertEqual(first.map(\.message), ["load_menu slow: fetch passed 1000 ms"])
+        XCTAssertEqual((first.first?.context["timing"] as? [String: Any])?["waiting"] as? [String], ["places"])
+        clock.advance(10)
+        other.end()
+        beside.end()
+        let left = FSL.startTrace("load_menu")
+        _ = left.startStep("fetch")
+        clock.advance(1.5)
+        left.end()
+
+        let all = await sent()
+        XCTAssertEqual(all.map(\.message), [
+            "load_menu slow: fetch passed 1000 ms",
+            "load_menu slow: fetch passed 1000 ms, still waiting",
+        ])
+    }
+
+    func testAStepThatFailsOverItsLimitIsInTheTrailOfItsWarning() async {
+        configureWithLimits()
+        let run = FSL.startTrace("load_menu")
+        try? await run.step("fetch") {
+            clock.advance(2)
+            throw Refusal()
+        }
+        run.end()
+
+        let all = await sent()
+        XCTAssertEqual(all.map(\.trail), [["state:fetch failed"]])
+    }
+
+    func testARunThatWasInTheBackgroundIsNotJudgedAtAnEnd() async {
+        configureWithLimits()
+        let wentAway = FSL.startTrace("load_menu")
+        let fetching = wentAway.startStep("fetch")
+        client.enteredBackground()
+        let startedAway = FSL.startTrace("load_menu")
+        let fetchingAway = startedAway.startStep("fetch")
+        clock.advance(600)
+        client.enteredForeground()
+        fetching.end()
+        fetchingAway.end()
+        wentAway.end()
+        startedAway.end()
+
+        let all = await sent()
+        XCTAssertEqual(all.count, 0)
+    }
+
+    func testEndsFromManyThreadsBesideTheLookMakeOneWarningForARun() async {
+        configureWithLimits(limits: RateLimitConfig(burstLimit: 1000, duplicateLimit: 1000))
+        let runs = (0..<20).map { _ in FSL.startTrace("load_menu") }
+        let steps = runs.map { $0.startStep("fetch") }
+        clock.advance(5)
+        await withTaskGroup(of: Void.self) { group in
+            for (run, step) in zip(runs, steps) {
+                group.addTask { step.end() }
+                group.addTask { run.end() }
+                group.addTask { [client] in _ = client.checkTraces() }
+            }
+        }
+
+        let all = await sent()
+        XCTAssertEqual(all.count, runs.count)
+        XCTAssertEqual(Set(all.compactMap { $0.labels["run"] }).count, runs.count)
+    }
+
     func testTheSharedClientChecksOnItsOwn() async {
         client = FSLClient(elapsed: { [clock] in clock.elapsed }, observesSystem: true, folder: temporaryFolder())
         FSLClient.replaceShared(with: client)

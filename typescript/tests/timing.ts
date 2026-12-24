@@ -340,6 +340,17 @@ async function testFailedStepBeforeInitLogger() {
     startTrace('early_demo').step('boot', () => Promise.reject(own)),
   )
 
+  configureTraces({ early_slow_demo: { warnAfterMs: 0 } })
+  const warned: string[] = []
+  const realWarn = console.warn
+  console.warn = (...parts: unknown[]) => void warned.push(parts.join(' '))
+  try {
+    startTrace('early_slow_demo').end()
+  } finally {
+    console.warn = realWarn
+  }
+  assert('a slow run ended before initLogger() throws nothing and says so', warned.join().includes('early_slow_demo'), warned.join())
+
   assert('the caller got its own error', caught === own, String(caught))
   assert('the breadcrumb is there', trailAtCatch.join() === 'boot failed', JSON.stringify(trailAtCatch))
 }
@@ -560,6 +571,197 @@ async function testWarningPassesTheProductionFloor() {
   }
 }
 
+// --- Judged at an end ---
+
+interface TimingOfEntry {
+  elapsedMs: number
+  limitMs: number
+  steps: Record<string, number>
+  waiting: string[]
+}
+
+const messages = () => sent.map((entry) => entry.message).join(' | ')
+const timingOf = (entry: LogPayload | undefined) => entry?.jsonPayload?.context?.timing as TimingOfEntry | undefined
+
+async function onFakeClock(run: () => void | Promise<void>): Promise<void> {
+  installFakeClock()
+  try {
+    resetSent()
+    clearBreadcrumbs()
+    await run()
+  } finally {
+    setVisibility('visible')
+    uninstallFakeClock()
+  }
+}
+
+async function testARunJustOverItsLimitIsReportedAtItsEnd() {
+  console.log('\nTest: a run that ends just over its limit, between two looks, is one warning; just under, none')
+  await onFakeClock(() => {
+    configureTraces({ load_repairs: { warnAfterMs: 2100 } })
+    const over = startTrace('load_repairs')
+    advanceFakeTime(2400)
+    assert('no look found it', sent.length === 0, messages())
+    over.end()
+    over.end()
+    advanceFakeTime(3000)
+    assert('one warning, not still waiting', messages() === 'load_repairs slow: passed 2100 ms', messages())
+    assert('its labels', sent[0]?.labels.slow === 'trace' && sent[0].labels.step === undefined && sent[0].labels.trace === 'load_repairs', JSON.stringify(sent[0]?.labels))
+    assert('its timing', timingOf(sent[0])?.elapsedMs === 2400 && timingOf(sent[0])?.limitMs === 2100, JSON.stringify(timingOf(sent[0])))
+
+    resetSent()
+    const under = startTrace('load_repairs')
+    advanceFakeTime(2050)
+    under.end()
+    assert('just under: nothing', sent.length === 0, messages())
+  })
+}
+
+async function testAStepJustOverItsLimitIsReportedAtItsEnd() {
+  console.log('\nTest: a step that ends just over its limit is one warning, with step and startStep alike')
+  await onFakeClock(async () => {
+    configureTraces({ sync: { steps: { fetch: 1500 } } })
+
+    const under = startTrace('sync')
+    await under.step('fetch', async () => advanceFakeTime(1499))
+    under.end()
+    assert('just under: nothing', sent.length === 0, messages())
+
+    const wrapped = startTrace('sync')
+    await wrapped.step('fetch', async () => advanceFakeTime(1600))
+    assert('reported at the end of the step, while the run goes', messages() === 'sync slow: fetch passed 1500 ms', messages())
+    assert('its labels', sent[0]?.labels.slow === 'step' && sent[0].labels.step === 'fetch', JSON.stringify(sent[0]?.labels))
+    assert('its timing', timingOf(sent[0])?.steps.fetch === 1600 && timingOf(sent[0])?.waiting.length === 0, JSON.stringify(timingOf(sent[0])))
+    wrapped.end()
+    assert('and not again at the end of the run', sent.length === 1, messages())
+
+    resetSent()
+    const halves = startTrace('sync')
+    const fetching = halves.startStep('fetch')
+    advanceFakeTime(1600)
+    fetching.end()
+    halves.end()
+    assert('startStep: one warning', messages() === 'sync slow: fetch passed 1500 ms', messages())
+  })
+}
+
+async function testWhatALookReportedIsNotReportedAtItsEnd() {
+  console.log('\nTest: what a look has reported is not reported again when its step or run ends')
+  await onFakeClock(async () => {
+    configureTraces({ seen: { warnAfterMs: 1500, steps: { fetch: 500 } } })
+    const t = startTrace('seen')
+    await t.step('fetch', async () => advanceFakeTime(3000))
+    t.end()
+    assert('one warning, the look\'s', messages() === 'seen slow: fetch passed 500 ms, still waiting', messages())
+  })
+}
+
+async function testAStepBesideOthersIsReportedWhileTheRunGoes() {
+  console.log('\nTest: a step that ends over its limit beside others is the run\'s one warning')
+  await onFakeClock(async () => {
+    configureTraces({ boot: { warnAfterMs: 5000, steps: { products: 500 } } })
+    const t = startTrace('boot')
+    const places = t.startStep('places')
+    const products = t.startStep('products')
+    advanceFakeTime(600)
+    products.end()
+    assert('reported', messages() === 'boot slow: products passed 500 ms', messages())
+    assert('the other is waiting', timingOf(sent[0])?.waiting.join() === 'places', JSON.stringify(timingOf(sent[0])))
+    advanceFakeTime(9000)
+    places.end()
+    t.end()
+    assert('the run is reported no more', sent.length === 1, messages())
+  })
+}
+
+async function testAStepStillGoingWhenItsRunEnds() {
+  console.log('\nTest: a step still going over its limit when the run ends says still waiting')
+  await onFakeClock(() => {
+    configureTraces({ left: { steps: { fetch: 100 } } })
+    const t = startTrace('left')
+    t.startStep('fetch')
+    advanceFakeTime(200)
+    t.end()
+    assert('still waiting', messages() === 'left slow: fetch passed 100 ms, still waiting', messages())
+  })
+}
+
+async function testAFailedStepIsInTheTrailOfItsOwnWarning() {
+  console.log('\nTest: a step that fails over its limit is in the trail of its warning; a cancelled one is still slow')
+  await onFakeClock(async () => {
+    configureTraces({ failing: { steps: { call: 100 } } })
+    const t = startTrace('failing')
+    await t.step('call', async () => {
+      advanceFakeTime(200)
+      throw new Error('no')
+    }).catch(() => {})
+    t.end()
+    const trail = (sent[0]?.jsonPayload?.breadcrumbs ?? []) as BreadcrumbEntry[]
+    assert('the warning has the breadcrumb', trail.map((crumb) => crumb.name).join() === 'call failed', JSON.stringify(trail))
+
+    resetSent()
+    clearBreadcrumbs()
+    const cancelled = startTrace('failing')
+    await cancelled.step('call', async () => {
+      advanceFakeTime(200)
+      throw Object.assign(new Error('stop'), { name: 'AbortError' })
+    }).catch(() => {})
+    cancelled.end()
+    assert('the time was still spent', messages() === 'failing slow: call passed 100 ms', messages())
+  })
+}
+
+async function testAHiddenRunIsNotJudgedAtAnEnd() {
+  console.log('\nTest: a run that was hidden, or that started hidden, is not judged at an end')
+  await onFakeClock(() => {
+    configureTraces({ away: { warnAfterMs: 100, steps: { fetch: 100 } } })
+    const hidden = startTrace('away')
+    const step = hidden.startStep('fetch')
+    setVisibility('hidden')
+    setVisibility('visible')
+    advanceFakeTime(500)
+    step.end()
+    hidden.end()
+    assert('hidden once: nothing', sent.length === 0, messages())
+
+    setVisibility('hidden')
+    const startedHidden = startTrace('away')
+    const lateStep = startedHidden.startStep('fetch')
+    setVisibility('visible')
+    advanceFakeTime(500)
+    lateStep.end()
+    startedHidden.end()
+    assert('started hidden: nothing', sent.length === 0, messages())
+  })
+}
+
+async function testASleepNoLookHasNoticedIsNoticedAtAnEnd() {
+  console.log('\nTest: a sleep that no look has noticed yet is noticed at the end, before judging')
+  await onFakeClock(() => {
+    configureTraces({ asleep: { warnAfterMs: 1500, steps: { fetch: 1500 } } })
+
+    const run = startTrace('asleep')
+    setFakeNow(60_000)
+    run.end()
+    assert('at the end of a run: nothing', sent.length === 0, messages())
+
+    const stepped = startTrace('asleep')
+    const fetching = stepped.startStep('fetch')
+    setFakeNow(120_000)
+    fetching.end()
+    stepped.end()
+    assert('at the end of a step, and then of its run: nothing', sent.length === 0, messages())
+
+    const before = startTrace('asleep')
+    setFakeNow(180_000)
+    const after = startTrace('asleep')
+    advanceFakeTime(1600)
+    after.end()
+    before.end()
+    assert('a run started after the sleep is judged, the one that slept is not', sent.length === 1 && timingOf(sent[0])?.elapsedMs === 1600, JSON.stringify(sent.map(timingOf)))
+  })
+}
+
 // --- Not in the core bundle ---
 
 function stepsNotedAsFailed(): string[] {
@@ -666,6 +868,14 @@ async function run() {
   await testStepInTwoHalvesEndsOnce()
   await testEndOfAStepAfterTheTraceDoesNothing()
   await testStepNeverEndedIsReportedAsSlow()
+  await testARunJustOverItsLimitIsReportedAtItsEnd()
+  await testAStepJustOverItsLimitIsReportedAtItsEnd()
+  await testWhatALookReportedIsNotReportedAtItsEnd()
+  await testAStepBesideOthersIsReportedWhileTheRunGoes()
+  await testAStepStillGoingWhenItsRunEnds()
+  await testAFailedStepIsInTheTrailOfItsOwnWarning()
+  await testAHiddenRunIsNotJudgedAtAnEnd()
+  await testASleepNoLookHasNoticedIsNoticedAtAnEnd()
   await testTimingCodeIsNotInTheCoreBundle()
   reportResults()
 }

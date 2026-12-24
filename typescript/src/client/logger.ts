@@ -667,6 +667,11 @@ export function getLoggerForFrameworkHook(): Logger<Record<string, string | unde
   return undefined
 }
 
+/** For code that may run before `initLogger()` and must not throw into the app. Not exported from any entry point. */
+export function getLoggerIfInitialised(): Logger<Record<string, string | undefined>> | undefined {
+  return instance ?? undefined
+}
+
 export function getClientLogger<
   AppLabels extends Record<string, string | undefined> = Record<string, string | undefined>,
 >(): Logger<AppLabels> {

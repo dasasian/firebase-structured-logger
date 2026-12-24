@@ -35,6 +35,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **A client judges a trace's run and steps when they end, as a server does**, on the web and iOS. Before, they looked only once a second at what was still going, so a run or a step that ended less than a second past its limit could send nothing. One found at its end has no `, still waiting`. A run still sends one warning at most, and one during which the page was hidden, the device slept or the app was in the background is not judged; on the web that now includes a run started in a hidden tab.
 - **The log receivers answer 400 only for a fault of the entry**, in Node and Go, because a client now drops an entry on 400. A body that did not arrive whole is 408, and one that was read before the handler is 500, so those entries wait and are sent again.
 - **An entry that failed waits longer each time**: 1, 2, 4, 8, 16 and 32 minutes, then an hour. A start of the app and a connection that is back end every wait; a hidden tab or an app in the background does not. One entry that fails for 8 hours is sent 13 times, not 481.
 - **`sentLate` is on every kind of entry that was sent from the waiting list**, and means "arrived later than it was written", in the same visit or a later one. The backend keeps the client's `timestamp` for such an entry as it does for a repeat summary, from 8 days back to 5 minutes ahead; upgrade the backend with the client, or a late entry gets the time it arrived.

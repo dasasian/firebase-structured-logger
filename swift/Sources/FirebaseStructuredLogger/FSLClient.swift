@@ -344,8 +344,19 @@ package final class FSLClient: Sendable {
         }
     }
 
-    func stopJudging(_ run: Trace) {
-        state.withLockUnchecked { $0.judgedRuns.removeAll { $0 === run } }
+    func takeFromJudgedRuns(_ run: Trace) -> Bool {
+        state.withLockUnchecked { state in
+            guard let index = state.judgedRuns.firstIndex(where: { $0 === run }) else { return false }
+            state.judgedRuns.remove(at: index)
+            return true
+        }
+    }
+
+    func write(_ slow: Trace.Slow, of run: Trace) {
+        write(
+            slow.message(of: run.name), .warning, labels: slow.labels(of: run),
+            context: ["timing": slow.timing], attachments: [:]
+        )
     }
 
     @discardableResult
@@ -357,10 +368,7 @@ package final class FSLClient: Sendable {
             return (slow, !state.judgedRuns.isEmpty)
         }
         for (run, report) in slow {
-            write(
-                report.message(of: run.name), .warning, labels: report.labels(of: run),
-                context: ["timing": report.timing], attachments: [:]
-            )
+            write(report, of: run)
         }
         return areRunsLeft
     }

@@ -440,7 +440,7 @@ sendFeedback(text, { labels: { ...openedFrom, orderId } })
 ## Timing traces
 
 ### Gives
-- A `WARNING` when a named run or one of its steps passes its limit. In the browser that includes one that never finishes, and a hidden or paused run is never judged; a server judges only when a step or the run ends. A run inside its limits sends nothing.
+- A `WARNING` when a named run or one of its steps passes its limit, one for a run at most. A step and a run are judged when they end. The browser also looks once a second at what is still going, so it finds one that never finishes, and it never judges a run during which the page was hidden or the device slept. The message ends in `, still waiting` when what passed its limit has not finished. A run inside its limits sends nothing.
 - In the browser, a step that throws or rejects adds a `state` breadcrumb `<step> failed`, with or without limits, so the next entry's trail names the call that broke. The error reaches the caller unchanged; logging it stays the app's job. A thrown value named `AbortError` is a cancelled call and adds nothing.
 - Labels `trace`, `run`, `slow` (`trace` or `step`), `step`, plus `timing` in the body.
 - Same API on the client and on the server.

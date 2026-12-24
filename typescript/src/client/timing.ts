@@ -1,5 +1,5 @@
 import { addBreadcrumb } from './breadcrumbs'
-import { getClientLogger } from './logger'
+import { getLoggerIfInitialised } from './logger'
 import { TraceRun, traceMessage, traceLabels, traceContext, type TraceConfig, type TraceReport } from '../shared/trace'
 
 export type { TraceConfig, TraceLimits } from '../shared/trace'
@@ -14,6 +14,11 @@ function newPageLocalRunId(): string {
  * that never imports it ships none of this. Touches no browser global at module
  * load — `performance`, `document` and the timers below are only read once a
  * trace actually starts.
+ */
+/**
+ * One run of a trace sends one warning at most, the first time it is found over a limit: by the
+ * look taken once a second at what is still going, or when a step or the run ends. A run during
+ * which the page was hidden, or the device slept, is not judged.
  */
 export interface Trace {
   /**
@@ -61,7 +66,7 @@ const LATE_THRESHOLD_MS = 5000
 const activeRuns = new Set<ActiveRun>()
 let watchdogId: ReturnType<typeof setInterval> | undefined
 let visibilityWired = false
-let lastTickAt: number | undefined
+let tickCountedFrom: number | undefined
 
 function now(): number {
   return performance.now()
@@ -87,29 +92,32 @@ function wireVisibility(): void {
   document.addEventListener('visibilitychange', onVisibilityChange)
 }
 
-function reportRun(run: TraceRun, report: TraceReport): void {
-  getClientLogger().warning(traceMessage(run.name, report), traceLabels(run.name, run.run, report), traceContext(report))
+function reportUnlessDisqualified(active: ActiveRun, report: TraceReport | undefined): void {
+  if (!report || active.disqualified) return
+  const { run } = active
+  run.markReported()
+  const logger = getLoggerIfInitialised()
+  if (!logger) return console.warn(`[fsl] Slow trace "${run.name}" not logged: initLogger() has not run`)
+  logger.warning(traceMessage(run.name, report), traceLabels(run.name, run.run, report), traceContext(report))
+}
+
+function disqualifyRunsIfTheTickIsOverdue(): void {
+  const nowMs = Date.now()
+  if (tickCountedFrom === undefined || nowMs - tickCountedFrom - WATCHDOG_INTERVAL_MS < LATE_THRESHOLD_MS) return
+  tickCountedFrom = nowMs
+  disqualifyActiveRuns()
 }
 
 function tick(): void {
-  const nowMs = Date.now()
-  const late = lastTickAt !== undefined && nowMs - lastTickAt - WATCHDOG_INTERVAL_MS >= LATE_THRESHOLD_MS
-  lastTickAt = nowMs
-  if (late) disqualifyActiveRuns()
-
-  for (const active of activeRuns) {
-    if (active.disqualified || active.run.hasReported) continue
-    const report = active.run.check()
-    if (!report) continue
-    active.run.markReported()
-    reportRun(active.run, report)
-  }
+  disqualifyRunsIfTheTickIsOverdue()
+  tickCountedFrom = Date.now()
+  for (const active of activeRuns) reportUnlessDisqualified(active, active.run.check())
 }
 
 function ensureWatchdog(): void {
   wireVisibility()
   if (watchdogId !== undefined) return
-  lastTickAt = Date.now()
+  tickCountedFrom = Date.now()
   watchdogId = setInterval(tick, WATCHDOG_INTERVAL_MS)
 }
 
@@ -139,9 +147,11 @@ function beginStep(run: TraceRun, active: ActiveRun, name: string): FinishStep {
   return (failure) => {
     if (failure && !isCancellation(failure.thrown)) addBreadcrumb('state', `${name} failed`)
     if (run.isEnded) return
-    run.endStep(name)
+    const ms = run.endStep(name)
     performance.mark(endMark)
     performance.measure(measureName, startMark, endMark)
+    disqualifyRunsIfTheTickIsOverdue()
+    if (ms !== undefined) reportUnlessDisqualified(active, run.checkFinishedStep(name, ms))
   }
 }
 
@@ -172,7 +182,8 @@ function stepEndedByTheApp(run: TraceRun, active: ActiveRun, name: string): Trac
 
 function endRun(run: TraceRun, active: ActiveRun): void {
   if (run.isEnded) return
-  run.end()
+  disqualifyRunsIfTheTickIsOverdue()
+  reportUnlessDisqualified(active, run.end())
   for (const mark of active.marks) performance.clearMarks(mark)
   for (const measure of active.measures) performance.clearMeasures(measure)
   activeRuns.delete(active)
@@ -181,9 +192,11 @@ function endRun(run: TraceRun, active: ActiveRun): void {
 
 function startRun(name: string): Trace {
   const run = new TraceRun(name, config[name], now, newPageLocalRunId())
-  const active: ActiveRun = { run, disqualified: false, marks: [], measures: [] }
+  const startsOutOfSight = typeof document !== 'undefined' && document.visibilityState === 'hidden'
+  const active: ActiveRun = { run, disqualified: startsOutOfSight, marks: [], measures: [] }
 
   if (config[name]) {
+    disqualifyRunsIfTheTickIsOverdue()
     activeRuns.add(active)
     ensureWatchdog()
   }

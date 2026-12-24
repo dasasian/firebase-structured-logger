@@ -482,7 +482,7 @@ Only an archive uploads. It needs `gcloud` on the Mac or CI, signed in or with `
 ## Timing traces
 
 ### Gives
-- A `WARNING` when a named run or one of its steps passes its limit while it is still going; one in time sends nothing, and a run during which the app was in the background is not judged. Limits are checked once a second, so one that ends less than a second past its limit can go unreported.
+- A `WARNING` when a named run or one of its steps passes its limit, one for a run at most. A step and a run are judged when they end, and once a second while they go, so one that never finishes is found. The message ends in `, still waiting` when what passed its limit has not finished. One in time sends nothing, and a run during which the app was in the background is not judged.
 - `FSL.trace(name) { trace in … }` with `trace.step(name) { … }` passes on the result and the error. `FSL.startTrace(name)` gives a `Trace`, ended by `trace.end()`, for a run that ends elsewhere; `trace.startStep(name)` gives a `TraceStep` with `end()` or `end(error)`, callable from any thread.
 - A step that throws, or `end(error)`, adds the step `<name> failed` to the trail; a cancelled call adds nothing.
 - Labels `trace`, `run`, `slow` (`trace` or `step`), `step`, and `context.timing`.
