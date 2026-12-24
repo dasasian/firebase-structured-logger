@@ -15,7 +15,7 @@
  */
 
 import { onCall, HttpsError } from 'firebase-functions/v2/https'
-import { initializeApp } from 'firebase-admin/app'
+import { getApps, initializeApp } from 'firebase-admin/app'
 import {
   initLogger,
   createClientLogFunction,
@@ -27,7 +27,9 @@ import {
   type LogPayload,
 } from '@dasasian/firebase-structured-logger/functions'
 
-initializeApp()
+const FUNCTION_WITHOUT_AN_APP = 'fslSmokeNoApp'
+
+if (process.env.FUNCTION_TARGET !== FUNCTION_WITHOUT_AN_APP) initializeApp()
 
 const APP_ID = process.env.FSL_SMOKE_APP_ID ?? 'smoke-app'
 const BUCKET = process.env.FSL_SMOKE_BUCKET
@@ -95,6 +97,18 @@ export const fslSmokeBackend = onCall(
  */
 export const fslSmokeFeedback = onCall<LogPayload, void>(OPTS, async (request) => {
   initLogger({ appId: APP_ID, minSeverity: 'WARNING' })
+  return createClientLogHandler({})(request)
+})
+
+/**
+ * A receiver in a process that never calls `initializeApp()`, so its attachment reaches the
+ * default bucket through `FIREBASE_CONFIG` or not at all. It refuses to answer where a
+ * default app is there, which would prove nothing.
+ */
+export const fslSmokeNoApp = onCall<LogPayload, void>(OPTS, async (request) => {
+  if (getApps().some((app) => app.name === '[DEFAULT]')) {
+    throw new HttpsError('failed-precondition', 'initializeApp() was called in this process')
+  }
   return createClientLogHandler({})(request)
 })
 

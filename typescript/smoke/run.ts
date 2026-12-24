@@ -632,6 +632,7 @@ async function main(): Promise<void> {
   for (const service of CLOUD_RUN_SERVICES) await cloudRunLeg(service)
   await bigEntryLeg()
   await repeatSummaryLeg()
+  await noInitializeAppLeg()
   await thrownErrorLeg()
   await vitePluginLeg()
   await realClientsLeg(await clients)
@@ -1044,6 +1045,22 @@ async function realClientsLeg(clients: StartedClients): Promise<void> {
 
   const facts = { appId: env.FSL_SMOKE_APP_ID ?? 'smoke-app', releaseId: RELEASE_ID, savedFile: savedContent }
   for (const { run } of finished) await checkClientRun(run, entriesOf(entries, run.runId), facts, assert)
+}
+
+// --- A function that never calls initializeApp() (#153) ---
+
+/** The callable has answered when its file is saved, so no wait for Google is needed. */
+async function noInitializeAppLeg(): Promise<void> {
+  console.log('\n  --- an attachment through a function with no initializeApp() ---')
+  const fileName = `no-app-${RUN_ID}`
+  await callFunction('fslSmokeNoApp', {
+    message: `[fsl-verify] no initializeApp ${RUN_ID}`,
+    severity: 'WARNING',
+    labels: { appId: env.FSL_SMOKE_APP_ID ?? 'smoke-app', releaseId: RELEASE_ID },
+    attachments: { [fileName]: Buffer.from(RUN_ID).toString('base64') },
+  })
+  const [files] = await storage.bucket(BUCKET).getFiles({ matchGlob: `logAttachments/*/${fileName}` })
+  assert('the file is in the default bucket', files.length === 1, `got ${files.length}`)
 }
 
 // --- What withLogging does with a throw, next to Firebase's own wrapper (#84) ---

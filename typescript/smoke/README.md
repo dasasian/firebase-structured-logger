@@ -83,6 +83,12 @@ repository and runs Cloud Build, both inside the free tier at this size. A deplo
 can fail once with "Resource readiness deadline exceeded" and no container logs;
 that is on Google's side, and deploying again worked.
 
+## The function with no `initializeApp()`
+
+`fslSmokeNoApp` runs in a process that never calls `initializeApp()`, and fails the call if a
+default app is there. An attachment sent through it must be in the project's default bucket,
+which `FSL_SMOKE_BUCKET` names.
+
 ## The big-entry and repeat-summary legs
 
 **A 300 KB entry** goes through the callable. Cloud Functions and Cloud Run cut a log
