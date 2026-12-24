@@ -1134,6 +1134,12 @@ where the whole entry is.
 The receiver looks for source maps in the app's own folder, `sourcemaps/current/`, and does not ask Storage. A dev
 server's files are not minified and have no maps there, so there is no warning about a missing one either.
 
+**A new log file begins when the last one is full, and not when the server starts.** A server under
+`tsx watch` starts again each time a file is saved, and the emulator does too. With a new file for each start
+and five old ones kept, a person's feedback was gone after six starts, while their agent was still at work on
+it. So a start goes on with the file that is there. Whether it is full is read from the file and not from a
+count in the process, since the emulator runs several workers that write to one file.
+
 When the oldest log file is deleted, the files of its entries go with it. A folder that belongs to no entry of
 that file, such as one that was downloaded, stays.
 
