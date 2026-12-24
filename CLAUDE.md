@@ -678,6 +678,14 @@ opened with `@google-cloud/storage`, and with no name one warning says both fixe
 use, since an app can log before it calls `initializeApp()`. Any other error of the peer is reported as it
 is: hiding it would hide the app's own mistake.
 
+**With no bucket named and no app set up, fsl reads the default bucket from `FIREBASE_CONFIG`.** Firebase
+gives each function its project's settings in that variable, and `initializeApp()` reads them from there too.
+`firebase-functions` sets up only an app of its own, so a function that never calls `initializeApp()` had no
+Storage: the quick start as written dropped each screenshot and read no source map. fsl opens the bucket with
+`@google-cloud/storage` and sets up no app: a default app that fsl made would make the app's own
+`initializeApp()` fail. A bucket that is named wins, and so does an app that is set up. Outside Firebase the
+variable is not there, and the warning is as before.
+
 `tests/loadsWithoutOptionalPeers.ts` checks every `src/` file for a top-level value
 import of any peer. `npm run smoke:install` does it for real against the packed tarball.
 
