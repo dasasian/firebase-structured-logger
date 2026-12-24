@@ -14,7 +14,7 @@ import { addBreadcrumb, resetBreadcrumbSession, setNavigationEnabled, setCurrent
 import { resetSession } from '../src/testing.js'
 import { resetDeprecationWarnings } from '../src/shared/deprecate.js'
 import type { LogPayload } from '../src/shared/types.js'
-import { assert, reportResults } from './testHelpers.js'
+import { assert, reportResults, until } from './testHelpers.js'
 
 const globals = globalThis as Record<string, unknown>
 const LIST_KEY = 'fsl_waiting_entries'
@@ -82,8 +82,8 @@ function listText(): string {
   return localStorageStub.peek(LIST_KEY) ?? '[]'
 }
 
-function waiting(): { id: string; payload: LogPayload }[] {
-  return JSON.parse(listText()) as { id: string; payload: LogPayload }[]
+function waiting(): { id: string; payload: LogPayload; failedSends?: number }[] {
+  return JSON.parse(listText()) as { id: string; payload: LogPayload; failedSends?: number }[]
 }
 
 function inDatabase<T>(mode: IDBTransactionMode, use: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
@@ -105,6 +105,12 @@ function inDatabase<T>(mode: IDBTransactionMode, use: (store: IDBObjectStore) =>
 const fileKeys = () => inDatabase('readonly', (store) => store.getAllKeys())
 
 const screenshot = () => new Blob(['a screenshot'], { type: 'image/png' })
+
+const filesStored = (count: number) => until(async () => (await fileKeys()).length === count)
+const everySendFailed = (entries: number) =>
+  until(() => waiting().length === entries && waiting().every((entry) => entry.failedSends))
+const sentAndGone = (to: Sender, delivered: number) =>
+  until(() => to.delivered.length >= delivered && waiting().length === 0)
 
 async function testEveryKindArrivesAtTheNextVisitAsItWasWritten() {
   console.log('\nTest: an error, a warning, feedback and a summary that failed arrive next visit as written')
@@ -170,13 +176,16 @@ async function testASuccessfulSendLeavesNothing() {
   console.log('\nTest: a successful send leaves nothing in either store')
   freshBrowser()
   let finish: () => void = () => {}
-  await visit(() => new Promise<void>((resolve) => { finish = resolve }))
+  let isSending = false
+  await visit(() => new Promise<void>((resolve) => { finish = resolve; isSending = true }))
   sendFeedback('with a file', { attachments: { screenshot: screenshot() } })
-  await wait()
+  await until(() => isSending)
+  await filesStored(1)
   assert('the entry waits while its send runs', waiting().length === 1)
   assert('and its file is stored', (await fileKeys()).length === 1)
   finish()
-  await wait()
+  await until(() => waiting().length === 0)
+  await filesStored(0)
   assert('the list is empty', waiting().length === 0, listText())
   assert('no file is left', (await fileKeys()).length === 0)
 }
@@ -184,26 +193,29 @@ async function testASuccessfulSendLeavesNothing() {
 async function feedbackThenNextVisit(between: () => Promise<unknown> = async () => {}) {
   await visit(offline().logFunction)
   sendFeedback('look', { attachments: { screenshot: screenshot() } })
-  await wait()
+  await everySendFailed(1)
   await between()
   newTab()
   const second = sender()
   await visit(second.logFunction)
-  await wait()
+  await sentAndGone(second, 1)
   return second.delivered
 }
 
 async function testFeedbackWithAScreenshot() {
   console.log('\nTest: feedback with a screenshot arrives whole, or names what is missing')
   freshBrowser()
-  const whole = await feedbackThenNextVisit()
+  const whole = await feedbackThenNextVisit(() => filesStored(1))
   assert('it arrives once, with the screenshot', whole.length === 1 && whole[0].attachments?.screenshot === PNG_BASE64, JSON.stringify(whole))
   assert('and names nothing as failed', whole[0]?.labels.attachmentsFailed === undefined)
-  await wait()
+  await filesStored(0)
   assert('its file is deleted with it', (await fileKeys()).length === 0)
 
   freshBrowser()
-  const gone = await feedbackThenNextVisit(() => inDatabase('readwrite', (store) => store.clear()))
+  const gone = await feedbackThenNextVisit(async () => {
+    await filesStored(1)
+    await inDatabase('readwrite', (store) => store.clear())
+  })
   assert('file gone: it arrives without the screenshot', gone.length === 1 && gone[0].attachments === undefined, JSON.stringify(gone))
   assert('file gone: and names it', gone[0]?.labels.attachmentsFailed === 'screenshot', gone[0]?.labels.attachmentsFailed)
 
@@ -225,13 +237,14 @@ async function testTheFiftyFirstDropsTheOldestAndItsFile() {
   await visit(offline().logFunction)
   const start = Date.now()
   withFrozenTime(start - 1000, () => sendFeedback('oldest', { attachments: { screenshot: screenshot() } }))
-  await wait()
+  await filesStored(1)
   for (let i = 0; i < 49; i++) withFrozenTime(start + i, () => sendFeedback(`entry ${i}`))
-  await wait()
+  await everySendFailed(50)
   assert('50 wait, the oldest among them', waiting().length === 50 && listText().includes('oldest'))
   assert('its file is stored', (await fileKeys()).length === 1)
   withFrozenTime(start + 100, () => sendFeedback('entry 49'))
-  await wait()
+  await everySendFailed(50)
+  await filesStored(0)
   assert('still 50', waiting().length === 50, String(waiting().length))
   assert('the oldest was dropped', !listText().includes('oldest') && listText().includes('entry 49'))
   assert('and its file with it', (await fileKeys()).length === 0)
@@ -240,14 +253,16 @@ async function testTheFiftyFirstDropsTheOldestAndItsFile() {
 async function testAnEntryPastSevenDaysIsDeletedNotSent() {
   console.log('\nTest: an entry past 7 days is deleted and not sent, with its file')
   freshBrowser()
-  await visit(offline().logFunction)
+  const first = offline()
+  await visit(first.logFunction)
   withFrozenTime(Date.now() - 8 * DAY, () => sendFeedback('ancient', { attachments: { screenshot: screenshot() } }))
   withFrozenTime(Date.now() - 6 * DAY, () => sendFeedback('recent'))
-  await wait()
+  await until(() => first.attempts.length === 2)
+  await everySendFailed(1)
   newTab()
   const second = sender()
   await visit(second.logFunction)
-  await wait()
+  await until(() => second.attempts.length === 2 && waiting().length === 0)
   assert('only the 6-day entry is sent, then the count of the other', second.attempts.map((p) => p.message).join() === 'recent,fsl dropped 1 entry', second.attempts.map((p) => p.message).join())
   assert('nothing is left', waiting().length === 0, listText())
   assert('no file is left', (await fileKeys()).length === 0)
@@ -260,13 +275,13 @@ async function testAFileTooLargeIsNamedAtTheFirstSendAndLater() {
   await visit(first.logFunction, { maxAttachmentBytes: 20 })
   sendFeedback('look', { attachments: { recording: new Blob(['x'.repeat(21)]), screenshot: screenshot() } })
   const savedBeforeTheNextLine = waiting()[0]?.payload.labels.attachmentsFailed
-  await wait()
+  await everySendFailed(1)
   assert('saved with the label before the next line runs', savedBeforeTheNextLine === 'recording', savedBeforeTheNextLine)
   assert('the first send names it', first.attempts[0]?.labels.attachmentsFailed === 'recording', first.attempts[0]?.labels.attachmentsFailed)
   newTab()
   const second = sender()
   await visit(second.logFunction)
-  await wait()
+  await sentAndGone(second, 1)
   const later = second.delivered[0]
   assert('the later send has the file that fitted', later?.attachments?.screenshot === PNG_BASE64, JSON.stringify(later))
   assert('and only that one', Object.keys(later?.attachments ?? {}).join(',') === 'screenshot')
@@ -279,11 +294,11 @@ async function testTooLargeAndNotKeptAreBothNamed() {
   globals.indexedDB = { open: () => { throw new Error('broken') }, databases: async () => [] }
   await visit(offline().logFunction, { maxAttachmentBytes: 20 })
   sendFeedback('look', { attachments: { recording: new Blob(['x'.repeat(21)]), screenshot: screenshot() } })
-  await wait()
+  await everySendFailed(1)
   newTab()
   const second = sender()
   await visit(second.logFunction)
-  await wait()
+  await sentAndGone(second, 1)
   const later = second.delivered[0]
   assert('the entry arrives without files', second.delivered.length === 1 && later.attachments === undefined, JSON.stringify(later))
   assert('naming both', later?.labels.attachmentsFailed === 'recording,screenshot', later?.labels.attachmentsFailed)
@@ -294,7 +309,7 @@ async function testAFileWithNoEntryIsDeletedAtTheStart() {
   freshBrowser()
   await inDatabase('readwrite', (store) => store.put({ a: 'b' }, 'no-such-entry'))
   await visit(sender().logFunction)
-  await wait()
+  await filesStored(0)
   assert('the orphan is gone', (await fileKeys()).length === 0)
 }
 
@@ -313,10 +328,11 @@ async function testAnEntryWithNoAttachmentNeverOpensIndexedDB() {
   logger.error(new Error('no files'))
   sendFeedback('no files either')
   logger.info('every file left out', undefined, undefined, { big: new Blob(['x'.repeat(8_000_000)]) })
-  await wait()
+  await everySendFailed(3)
   newTab()
-  await visit(sender().logFunction)
-  await wait()
+  const second = sender()
+  await visit(second.logFunction)
+  await sentAndGone(second, 3)
   assert('open was never called', opens === 0, String(opens))
 }
 
@@ -327,11 +343,11 @@ async function testTextGoesLaterAsTheSameText() {
   const first = offline()
   await visit(first.logFunction)
   sendFeedback('with text', { attachments: { state: text } })
-  await wait()
+  await everySendFailed(1)
   newTab()
   const second = sender()
   await visit(second.logFunction)
-  await wait()
+  await sentAndGone(second, 1)
   const later = second.delivered[0]?.attachments?.state
   assert('it arrives once', second.delivered.length === 1, JSON.stringify(second.attempts))
   assert('decoding it once gives the text', Buffer.from(later ?? '', 'base64').toString('utf-8') === text, later)
@@ -345,13 +361,13 @@ async function testTheSendNeverWaitsForIndexedDB() {
   const first = sender()
   await visit(first.logFunction)
   sendFeedback('goes out', { attachments: { screenshot: screenshot() } })
-  await wait()
+  await sentAndGone(first, 1)
   assert('the first attempt went out, with its file', first.delivered[0]?.attachments?.screenshot === PNG_BASE64, JSON.stringify(first.attempts))
   assert('and left the list', waiting().length === 0)
 
   await visit(offline().logFunction)
   sendFeedback('goes out later', { attachments: { screenshot: screenshot() } })
-  await wait()
+  await everySendFailed(1)
   newTab()
   const second = sender()
   installFakeClock(Date.now())
@@ -467,6 +483,7 @@ async function testARunningFirstSendIsNotSentAgain() {
   })
   sendFeedback('slow', { attachments: { screenshot: screenshot() } })
   sendFeedback('also slow')
+  await until(() => calls === 2)
   await hideTab()
   await hideTab()
   assert('each was sent once', calls === 2, String(calls))
@@ -752,10 +769,11 @@ async function testResetSessionEmptiesBothStores() {
   freshBrowser()
   await visit(offline().logFunction)
   sendFeedback('waits', { attachments: { screenshot: screenshot() } })
-  await wait()
+  await everySendFailed(1)
+  await filesStored(1)
   assert('an entry and a file wait', waiting().length === 1 && (await fileKeys()).length === 1)
   resetSession()
-  await wait()
+  await filesStored(0)
   assert('the list is empty', waiting().length === 0, listText())
   assert('no file is left', (await fileKeys()).length === 0)
   const to = sender()

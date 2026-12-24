@@ -135,7 +135,8 @@ about a minute, with no cloud. Run it before the merge of a change to `smoke/`, 
 Support modules, not suites themselves, besides `typeScriptProcess` above:
 
 - `tests/testHelpers.ts` — `assert`, `reportResults`, `readLastEntry(dir)`, `clearLog(dir)`,
-  `makeRequest(payload)`. Every suite uses these; don't re-roll them per file.
+  `makeRequest(payload)`, `until(isSo)` for a write that ends when it ends, not after a set time.
+  Every suite uses these; don't re-roll them per file.
 - `tests/fakeBucket.ts` — Storage on a local port for saving and reading maps; `vitePlugin` builds
   a small app with each Vite major against it, each build in a process (`viteBuildProcess`) with an empty
   home and no metadata server, so no build can find the machine's sign-in.

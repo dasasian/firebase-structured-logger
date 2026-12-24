@@ -9,7 +9,7 @@ import { installFakeClock, advanceFakeTime, setFakeNow, localStorageStub, setOnl
 import { IDBFactory } from 'fake-indexeddb'
 import type { InitLoggerConfig } from '../src/client/logger.js'
 import type { LogPayload } from '../src/shared/types.js'
-import { assert, reportResults } from './testHelpers.js'
+import { assert, reportResults, until } from './testHelpers.js'
 
 const START = Date.UTC(2030, 0, 1)
 const MINUTE = 60_000
@@ -92,7 +92,7 @@ async function fresh(): Promise<void> {
   await drain()
 }
 
-const waiting = () => JSON.parse(localStorageStub.peek(LIST_KEY) ?? '[]') as { id: string; payload: LogPayload; attachmentNames?: string[] }[]
+const waiting = () => JSON.parse(localStorageStub.peek(LIST_KEY) ?? '[]') as { id: string; payload: LogPayload; attachmentNames?: string[]; failedSends?: number }[]
 const reportedCounts = (payload: LogPayload | undefined) => (payload?.jsonPayload as Record<string, unknown> | undefined)?.droppedEntries
 const lastAnswer = (payload: LogPayload | undefined) => (payload?.jsonPayload as Record<string, unknown> | undefined)?.lastAnswer
 const counts = (refusedCount: number, expired = 0, noRoom = 0) => JSON.stringify({ refused: refusedCount, expired, noRoom })
@@ -240,7 +240,7 @@ async function testTooLargeGoesOnceMoreWithoutItsFiles() {
   }
   await start(client.httpsLogFunction('/logs'))
   client.sendFeedback('look', { attachments: screenshot() })
-  await drain()
+  await until(async () => posted.length === 2 && waiting().length === 0 && (await storedFiles()).length === 0)
   assert('two sends, at once', posted.length === 2, String(posted.length))
   assert('the second has no files', posted[1] !== undefined && posted[1].attachments === undefined)
   assert('and names them', posted[1]?.labels.attachmentsFailed === 'screenshot', posted[1]?.labels.attachmentsFailed)
@@ -255,7 +255,7 @@ async function testTooLargeThenOfflineWaitsWithoutItsFiles() {
   const to = server((payload) => (payload.attachments ? refused('413', true) : offline()))
   await start(to.logFunction)
   client.sendFeedback('look', { attachments: screenshot() })
-  await drain()
+  await until(async () => !!waiting()[0]?.failedSends && (await storedFiles()).length === 0)
   assert('it waits without the files', waiting().length === 1 && waiting()[0].attachmentNames === undefined, JSON.stringify(waiting()))
   assert('the stored files are deleted', (await storedFiles()).length === 0)
   to.state.answer = () => undefined
@@ -277,7 +277,7 @@ async function testRefusedAgainOrTooLargeWithNoFilesIsDropped() {
   const twice = server(only('look', () => refused('413', true)))
   logger = await start(twice.logFunction)
   client.sendFeedback('look', { attachments: screenshot() })
-  await drain()
+  await until(() => twice.sendsOf('look').length === 2 && waiting().length === 0)
   await minutes(3)
   assert('refused again: two sends and gone', twice.sendsOf('look').length === 2 && waiting().length === 0, String(twice.sendsOf('look').length))
   logger.warning('next')

@@ -74,3 +74,14 @@ export function clearLog(logDir: string): void {
 export function makeRequest(data: LogPayload): CallableRequest<LogPayload> {
   return { data, auth: undefined, rawRequest: {} } as unknown as CallableRequest<LogPayload>
 }
+
+/**
+ * Turns the event loop until `isSo` holds, for at most 5 seconds of real time, which a fake clock
+ * does not change. It fails nothing: the caller asserts what it waited for.
+ */
+export async function until(isSo: () => boolean | Promise<boolean>): Promise<void> {
+  const giveUpAtUptime = process.uptime() + 5
+  while (!(await isSo()) && process.uptime() < giveUpAtUptime) {
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+}
