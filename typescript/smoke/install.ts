@@ -11,6 +11,9 @@
  * are not installed, so `firebase-functions` is absent), then loads `/functions` from
  * both CommonJS and ESM and sends one ERROR through `createHttpLogHandler`.
  *
+ * It also type-checks strict apps with `skipLibCheck: false`: one with no optional peer, and
+ * one with each end of the `firebase-functions` peer range.
+ *
  * Needs the npm registry for the package's own dependencies, nothing else — no cloud,
  * no credentials.
  *
@@ -20,7 +23,8 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { execFileSync, spawnSync } from 'child_process'
+import { execFile, execFileSync, spawnSync } from 'child_process'
+import { promisify } from 'util'
 import { assert, reportResults } from '../tests/testHelpers.js'
 import { findPackageCopies } from '../src/shared/nodeModules.js'
 
@@ -127,6 +131,144 @@ import { fsl } from '@dasasian/firebase-structured-logger/vite'
 export default defineConfig({ plugins: [fsl({ bucket: 'install-smoke-bucket', prefix: 'maps' })] })
 `
 
+const APP_WITHOUT_PEERS = `
+import { initLogger, sendFeedback, httpsLogFunction } from '@dasasian/firebase-structured-logger/client'
+import { captureEntries, resetSession } from '@dasasian/firebase-structured-logger/testing'
+import {
+  initLogger as initServerLogger,
+  withLogging,
+  createClientLogFunction,
+  createHttpLogHandler,
+  configureAttachments,
+  logError,
+  logInfo,
+} from '@dasasian/firebase-structured-logger/functions'
+
+const capture = captureEntries()
+initLogger({ appId: 'install-smoke', releaseId: 'r1', logFunction: capture.logFunction })
+initLogger({ appId: 'install-smoke', releaseId: 'r1', logFunction: httpsLogFunction('/fsl-client-logs') })
+sendFeedback('text')
+resetSession()
+initServerLogger({ appId: 'install-smoke' })
+logError(new Error('boom'))
+configureAttachments({ bucket: 'b' })
+createHttpLogHandler({ authorize: (request) => !!request.headers.authorization })
+
+export const handler = withLogging({ functionName: 'a' }, async (request) => {
+  logInfo(String(request.auth?.uid))
+  return [request.data, request.rawRequest]
+})
+export const logs = createClientLogFunction()
+
+// @ts-expect-error
+initLogger({ appId: 'install-smoke', logFunction: capture.logFunction })
+// @ts-expect-error
+initServerLogger({ appId: 1 })
+// @ts-expect-error
+logError(new Error('boom'), 'not labels')
+// @ts-expect-error
+configureAttachments({ answerBeforeSaved: 'yes' })
+// @ts-expect-error
+createHttpLogHandler({})
+// @ts-expect-error
+export const entries: number = capture.entries
+`
+
+const APP_WITH_FIREBASE_FUNCTIONS = `
+import { onCall, onRequest, type CallableRequest, type CallableFunction, type HttpsFunction, type Request } from 'firebase-functions/v2/https'
+import { onSchedule, type ScheduledEvent } from 'firebase-functions/v2/scheduler'
+import {
+  withLogging,
+  createClientLogFunction,
+  createClientLogHandler,
+  logInfo,
+  type LogPayload,
+} from '@dasasian/firebase-structured-logger/functions'
+
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
+type Labels = { orgId?: string }
+
+export const untyped = onCall(
+  withLogging<Labels>({ functionName: 'a' }, async (request) => {
+    const isFirebaseRequest: Same<typeof request, CallableRequest> = true
+    const email: string | undefined = request.auth?.token.email
+    const body: Buffer = request.rawRequest.rawBody
+    // @ts-expect-error
+    const wrongBody: number = request.rawRequest.rawBody
+    logInfo(String(email), { bytes: String(body.length) })
+    return [isFirebaseRequest, wrongBody, request.data.orderId]
+  }),
+)
+
+export const typed = onCall(
+  withLogging({ functionName: 'b' }, async (request: CallableRequest<{ id: string }>) => {
+    // @ts-expect-error
+    const wrongId: number = request.data.id
+    return wrongId
+  }),
+)
+
+export const computed = onCall(withLogging<Labels>((request) => ({ labels: { orgId: request.data.orgId } }), async () => 1))
+
+export const nightly = onSchedule(
+  'every day 00:00',
+  withLogging<Labels, ScheduledEvent>({ functionName: 'c' }, async (event) => logInfo(event.scheduleTime)),
+)
+
+export const web = onRequest(withLogging<Labels, Request, void>({ functionName: 'd' }, (request) => logInfo(request.path)))
+
+export const logs = createClientLogFunction()
+export const bare = onCall(createClientLogHandler({ bucket: 'b' }))
+export const asHttps: HttpsFunction = logs
+export const asCallable: CallableFunction<LogPayload, Promise<void>> = logs
+// @ts-expect-error
+export const notAFunction: number = logs
+declare const call: CallableRequest<LogPayload>
+void logs.run(call)
+// @ts-expect-error
+void logs.run({ ...call, data: 1 })
+`
+
+const FIREBASE_FUNCTIONS_PEER_ENDS = ['6.0.0', '7']
+
+type Resolution = [module: string, moduleResolution: string, extraFlags?: string[]]
+
+const RESOLUTIONS: Resolution[] = [
+  ['nodenext', 'nodenext'],
+  ['preserve', 'bundler'],
+]
+const DEPRECATED_RESOLUTION_OF_OLDER_NODE_APPS: Resolution = ['commonjs', 'node10', ['--ignoreDeprecations', '6.0']]
+
+const runAsync = promisify(execFile)
+
+async function assertTypeChecks(label: string, cwd: string, source: string, resolutions: Resolution[]): Promise<void> {
+  fs.writeFileSync(path.join(cwd, 'app.ts'), source)
+  fs.writeFileSync(path.join(cwd, 'app.mts'), source)
+  const checks = resolutions.flatMap((resolution) =>
+    (resolution[1] === 'nodenext' ? ['app.ts', 'app.mts'] : ['app.ts']).map(async (file) => {
+      const [module, moduleResolution, extraFlags = []] = resolution
+      const flags = ['--noEmit', '--strict', '--skipLibCheck', 'false', '--types', 'node', '--target', 'es2022', '--lib', 'es2022,dom', '--esModuleInterop', '--module', module, '--moduleResolution', moduleResolution]
+      const errors = await runAsync(path.join('node_modules', '.bin', 'tsc'), [...flags, ...extraFlags, file], { cwd })
+        .then(() => '')
+        .catch((failed: { stdout: string }) => failed.stdout)
+      assert(`${label}: ${file} type-checks with moduleResolution ${moduleResolution}`, errors === '', errors.slice(0, 900))
+    }),
+  )
+  await Promise.all(checks)
+}
+
+async function assertAppsWithFirebaseFunctionsTypeCheck(tarball: string): Promise<void> {
+  await Promise.all(
+    FIREBASE_FUNCTIONS_PEER_ENDS.map(async (version) => {
+      const app = path.join(work, `with-firebase-functions-${version}`)
+      fs.mkdirSync(app)
+      fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ private: true }))
+      await runAsync('npm', ['install', '--no-audit', '--no-fund', tarball, `firebase-functions@${version}`, 'firebase-admin@12', 'typescript@6', '@types/node@22'], { cwd: app })
+      await assertTypeChecks(`firebase-functions ${version}`, app, APP_WITH_FIREBASE_FUNCTIONS, [...RESOLUTIONS, DEPRECATED_RESOLUTION_OF_OLDER_NODE_APPS])
+    }),
+  )
+}
+
 /** Every installed copy of @google-cloud/storage under `dir`, by version. */
 function storageCopies(dir: string): string[] {
   return findPackageCopies(dir, '@google-cloud/storage').map((c) => c.version)
@@ -164,19 +306,25 @@ interface EmittedEntry {
   'logging.googleapis.com/trace'?: string
 }
 
-function run() {
+async function run() {
   try {
     console.log('\nSetup: build, pack, install into an empty directory')
     npm(['run', 'clean'], repo)
     npm(['run', 'build'], repo)
     const tarball = npm(['pack', '--pack-destination', work, '--silent'], repo).trim().split('\n').pop()!
     fs.writeFileSync(path.join(work, 'package.json'), JSON.stringify({ private: true }))
-    npm(['install', '--no-audit', '--no-fund', path.join(work, tarball)], work)
+    npm(['install', '--no-audit', '--no-fund', path.join(work, tarball), 'typescript@6', '@types/node@22'], work)
 
     assert(
       'firebase-functions is not installed',
       !fs.existsSync(path.join(work, 'node_modules', 'firebase-functions')),
     )
+
+    console.log('\nTest: a strict app with no optional peer type-checks, and one with firebase-functions')
+    await Promise.all([
+      assertTypeChecks('no optional peer', work, APP_WITHOUT_PEERS, [...RESOLUTIONS, DEPRECATED_RESOLUTION_OF_OLDER_NODE_APPS]),
+      assertAppsWithFirebaseFunctionsTypeCheck(path.join(work, tarball)),
+    ])
 
     for (const [file, source] of Object.entries(PROBES)) {
       console.log(`\nTest: ${file} loads /functions and logs through createHttpLogHandler`)
@@ -239,7 +387,7 @@ function run() {
       assert('it loads', out.status === 0 && out.stdout.includes('ok'), out.stderr.slice(0, 500))
     }
 
-    npm(['install', '--no-audit', '--no-fund', 'vite@8', 'typescript@6', '@types/node@22'], work)
+    npm(['install', '--no-audit', '--no-fund', 'vite@8'], work)
     fs.writeFileSync(path.join(work, 'index.html'), '<!doctype html><script type="module" src="/main.js"></script>')
     fs.writeFileSync(path.join(work, 'main.js'), 'console.log(import.meta.env.VITE_RELEASE_ID)')
     for (const config of ['vite.config.ts', 'vite.config.mts']) {
