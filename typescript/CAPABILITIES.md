@@ -134,7 +134,7 @@ enableReactRouterNavigation(router)
 ```
 `screen` comes from `handle: { screen: 'OrderItems' }` on a route; without it `screen` is the route pattern.
 
-Vue Router 4:
+Vue Router 4 or 5:
 ```ts
 import { enableVueRouterNavigation } from '@dasasian/firebase-structured-logger/client/navigation/vue-router'
 

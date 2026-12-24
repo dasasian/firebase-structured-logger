@@ -44,12 +44,15 @@ let createApp: typeof import('vue').createApp
 let createRouter: typeof import('vue-router').createRouter
 let createMemoryHistory: typeof import('vue-router').createMemoryHistory
 
+async function useRouterMajor(installedAs: 'vue-router' | 'vue-router-4'): Promise<void> {
+  const vueRouter = (await import(installedAs)) as typeof import('vue-router')
+  createRouter = vueRouter.createRouter
+  createMemoryHistory = vueRouter.createMemoryHistory
+}
+
 async function loadModulesAfterGlobals(): Promise<void> {
   const vue = await import('vue')
   createApp = vue.createApp
-  const vueRouter = await import('vue-router')
-  createRouter = vueRouter.createRouter
-  createMemoryHistory = vueRouter.createMemoryHistory
   const errorHandler = await import('../src/client/errorHandler.js')
   handleVueError = errorHandler.handleVueError
   enableVueRouterNavigation = (await import('../src/client/navigation/vue-router.js')).enableVueRouterNavigation
@@ -188,9 +191,13 @@ async function testAStoppedAdapterLogsNothing() {
 async function main(): Promise<void> {
   await loadModulesAfterGlobals()
   await testComponentErrorReachesTheHandlerOnce()
-  await testRouterErrors()
-  await testCallingTheAdapterAgainLogsOnce()
-  await testAStoppedAdapterLogsNothing()
+  for (const installedAs of ['vue-router-4', 'vue-router'] as const) {
+    console.log(`\n=== ${installedAs} ===`)
+    await useRouterMajor(installedAs)
+    await testRouterErrors()
+    await testCallingTheAdapterAgainLogsOnce()
+    await testAStoppedAdapterLogsNothing()
+  }
   reportResults()
 }
 

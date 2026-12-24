@@ -53,7 +53,7 @@ its source was removed. `prepublishOnly` runs `clean && build` for that reason. 
 `npm pack --dry-run` after deleting any source file.
 
 `.nvmrc` pins **22** for local work — `nvm use` picks it up in this directory. Keep the
-installed 22 current (`nvm install 22`): jsdom 30, a test dependency, needs 22.22.2 or
+installed 22 current (`nvm install 22`): jsdom 31, a test dependency, needs 22.22.2 or
 later. Node 20 fails in ways that look like code problems: `firebase-functions` pulls in
 `jwks-rsa` → `jose` 6, which is ESM-only, so `firebase deploy` dies during codebase
 analysis with `ERR_REQUIRE_ESM` and a plain `require()` of the built `/functions` entry
@@ -600,7 +600,8 @@ route to it: `firebase-admin` brings it as an optional dependency (13.x → `^7`
 of `firebase-admin`: npm reuses whichever copy is already there. Widening a range is
 not a breaking change. `npm run smoke:install` installs each major and pushes an
 attachment through it, so both keep working rather than merely loading. Keep the
-range covering every major a supported `firebase-admin` uses.
+range covering every major a supported `firebase-admin` uses. A major that no `firebase-admin` brings
+yet is left out: 9 is, whose types do not fit the `Bucket` of 8 and whose HTTP layer is another one.
 
 ## One product in several languages
 
@@ -928,7 +929,7 @@ over `enableNavigation()` with one warning, and a second adapter call stops the 
 
 The adapters type the router structurally and have no peer dependency: they read
 `router.subscribe` / `state.matches` (React Router data router, 6.4+ and 7) and
-`afterEach` / `currentRoute` (Vue Router 4). The rules that keep one change one crumb:
+`afterEach` / `currentRoute` (Vue Router 4 and 5). The rules that keep one change one crumb:
 React records the first page only once `router.state.initialized` is true — before
 that, matches exist but loaders have not run, so a first-load redirect would record a
 page nobody saw — and after that only when `location.key` changes, so a loader
@@ -937,7 +938,7 @@ that renders it and the page it ends on; `route` is joined from the route config
 `path` (`location.pathname`) does; Vue skips a navigation with a `failure` and
 anything before the first real match (`START_LOCATION`), and uses `to.path`, never
 `fullPath`. Tests drive real routers in memory — `createMemoryRouter`, and
-`createRouter` with `createMemoryHistory` — with both React Router majors installed
+`createRouter` with `createMemoryHistory` — with two majors of each router installed
 through npm aliases.
 
 **`currentPlaceLabels()` returns the labels that say where the user is now**: `screen`,

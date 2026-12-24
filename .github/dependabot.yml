@@ -25,6 +25,10 @@ updates:
       # own issue — a one-line bump, since the config already uses node16.
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
+      # A major of Storage follows the one firebase-admin brings, so that an app has one copy
+      # (CLAUDE.md, "Shared SDKs"). Storage 9 also changes its types and its HTTP layer.
+      - dependency-name: "@google-cloud/storage"
+        update-types: ["version-update:semver-major"]
 
   # These workflows publish to npm, so a stale action here is a supply-chain
   # concern rather than a convenience one.

@@ -7,15 +7,28 @@
  * is attached either before that first push (exercising "wait for the first afterEach") or
  * after it (exercising "record the current route once at start").
  *
+ * Runs against Vue Router 4 and 5, both installed.
+ *
  * Run: npx tsx tests/vueRouterNavigation.ts
  */
 
 import '../tests/browserStubs.js'
-import { createRouter, createMemoryHistory, type Router } from 'vue-router'
+import type { Router } from 'vue-router'
 import { assert, reportResults } from './testHelpers.js'
 import { enableVueRouterNavigation } from '../src/client/navigation/vue-router.js'
 import { enableNavigation } from '../src/client/navigation.js'
 import { getCurrentRoute, getLastBreadcrumbs, bc } from '../src/client/breadcrumbs.js'
+
+type VueRouterModule = typeof import('vue-router')
+
+let createRouter: VueRouterModule['createRouter']
+let createMemoryHistory: VueRouterModule['createMemoryHistory']
+
+async function useMajor(installedAs: 'vue-router' | 'vue-router-4'): Promise<void> {
+  const module = (await import(installedAs)) as VueRouterModule
+  createRouter = module.createRouter
+  createMemoryHistory = module.createMemoryHistory
+}
 
 function crumbCount(): number {
   return getLastBreadcrumbs(1000).length
@@ -278,8 +291,7 @@ async function runTestsThatRequireEnableNavigationNeverHavingRunYet(): Promise<v
   await testAdapterStopDoesNotReenableLegacyBcNav()
 }
 
-async function run() {
-  await runTestsThatRequireEnableNavigationNeverHavingRunYet()
+async function runPerMajorCases(): Promise<void> {
   await testFirstRealMatchGivesOneCrumbWithTheRightLabels()
   await testNestedRouteWalksUpToTheDeepestNamedAncestor()
   await testNestedRouteWithNoNameAnywhereFallsBackToTheRoute()
@@ -288,6 +300,16 @@ async function run() {
   await testAdjustMasksAnEmail()
   await testThrowingAdjustWarnsOnceAndKeepsTheRoutersLabels()
   await testSecondAdapterCallStopsTheFirst()
+}
+
+async function run() {
+  await useMajor('vue-router-4')
+  await runTestsThatRequireEnableNavigationNeverHavingRunYet()
+  for (const installedAs of ['vue-router-4', 'vue-router'] as const) {
+    console.log(`\n=== ${installedAs} ===`)
+    await useMajor(installedAs)
+    await runPerMajorCases()
+  }
   await testAdapterWinsOverEnableNavigation()
   await testStopGivesNoMoreCrumbs()
   reportResults()
