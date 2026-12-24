@@ -540,13 +540,21 @@ second place where a map can be the wrong one. An app with no bucket has no othe
 an app that is already installed gets readable stacks when its build's maps are uploaded and the
 receiver is new enough. The converter is in `swift/CLAUDE.md`, "A dSYM becomes a source map".
 
-**A build that cannot upload says so.** On iOS a release is an archive, for TestFlight and the App Store
-alike, and Xcode says which build is one (`ACTION` is `install`). So only an archive uploads, and one that
-cannot stops, on any machine. On the web nothing tells a release from a check. There a build that cannot
-upload is a warning on a person's machine, where most builds are not released, and stops where `CI` is
-set, or a release goes out whose stacks nobody can read. `FSL_UPLOAD_MAPS=off` uploads nothing, on both: a CI
-job that builds only to check, as for a pull request, sets it, so the job that forgets is the one that is
-told.
+**A release uploads its maps, a check does not, and a release that cannot upload stops.** Only the maps of
+a released build are ever read. On iOS a release is an archive, for TestFlight and the App Store alike, and
+Xcode says which build is one (`ACTION` is `install`). So only an archive uploads, on any machine.
+
+On the web a build cannot tell. A commit hook runs the same `npm run build` as a deploy from the same laptop,
+and it would upload maps at every commit that no stack asks for. The deploy script knows, so it says so:
+`FSL_UPLOAD_MAPS=on`. With `CI` set and nothing said, a build counts as a release, because that is where most
+are made; a CI job that only checks sets `off`, and the one that forgets fails and is told. Any other build
+uploads nothing and says in one line how a release does. It still has the release id and leaves no map in the
+output. There is no build that tries to upload, fails and goes on: such a release has stacks nobody can read.
+
+`FSL_UPLOAD_MAPS` is `on` or `off`, and another value stops the build, since a typo would look like a choice.
+`on` in an env file that every build reads makes every build a release, so it belongs in the deploy script. A
+script that forgets it is found by the line in the build's output and by the receiver's warning (below).
+`off` holds on iOS too.
 
 **A map that is not found is said once.** The receiver warns with the build and the address in the bucket
 where it looked. A wrong bucket and an upload that was forgotten look the same as no fault at all otherwise.
