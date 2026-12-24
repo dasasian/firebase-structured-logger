@@ -754,6 +754,13 @@ the Mistakes line about it stays true. And `createHttpLogHandler` is mounted wit
 the handler answers the browser's `OPTIONS` request itself, and under `app.post` Express
 answers it first, with no CORS headers, so the browser blocks every log from another origin.
 
+**The iOS client has a guide of its own, `swift/CAPABILITIES.md`.** An iOS app has no npm package, so the
+web's file does not reach it; the Swift package is checked out whole, so this one does, at the version the
+app uses. It has the same shape and the same reader. What is for iOS alone, such as the Xcode build step, is
+only there. What an app's server must do is in both, since an agent has one of the two files open. The doc
+comment of `FSL` names it, which is where an agent begins. Its examples are the text of a file in the Swift tests,
+so each one compiles, and a test holds that every public name is in the guide.
+
 **Every deprecated name is a Mistakes line.** The review knows a deprecated name only
 through `CAPABILITIES.md`; the run-time warning and the `@deprecated` tag need a person at
 a console or an editor. So each name has a line with its replacement, in the section a
