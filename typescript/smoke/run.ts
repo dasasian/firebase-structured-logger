@@ -1149,7 +1149,7 @@ async function cleanup(): Promise<void> {
 
 main()
   .catch((err) => {
-    console.error('\nFatal:', err instanceof Error ? err.message : err)
+    console.error('\nFatal:', err)
     failed++
   })
   .then(cleanup)

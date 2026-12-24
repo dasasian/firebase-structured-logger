@@ -25,22 +25,32 @@ func requireAHomeOfItsOwn(_ environment: [String: String]) {
     if !support.hasPrefix(given) { stop("the Library folder is not under CFFIXED_USER_HOME, so nothing is logged") }
 }
 
-/// A screen is named by a mark on what is shown, so the program shows one, in a window of its own
-/// that nobody sees.
+/// A screen is named by a mark on what is shown, so the program shows its screens, in a window of
+/// its own that nobody sees.
 @MainActor
-func showCheckout() async -> NSWindow {
+func makeWindowNobodySees() -> NSWindow {
     _ = NSApplication.shared
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [], backing: .buffered, defer: false)
-    window.contentView = NSHostingView(rootView: Text("checkout").fslScreen("Checkout"))
     window.orderBack(nil)
-    for _ in 0..<100 where (FSL.currentPlaceLabels()["screen"] ?? nil) == nil {
-        try? await Task.sleep(for: .milliseconds(50))
-    }
-    if (FSL.currentPlaceLabels()["screen"] ?? nil) == nil { stop("the screen Checkout did not appear") }
     return window
 }
 
-func arriveAtCheckout(thenDo firstAction: StaticString, errorMessage: String) {
+@MainActor
+func show(_ screen: StaticString, in window: NSWindow) async {
+    window.contentView = NSHostingView(rootView: Text("\(screen)").fslScreen(screen))
+    for _ in 0..<500 {
+        if FSL.currentPlaceLabels()["screen"] == "\(screen)" { return }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    stop("the screen \(screen) did not appear")
+}
+
+/// Every attempt starts by arriving at the screen, as a user's does: only the actions since the
+/// last `nav` step tell one repeat from another.
+@MainActor
+func arriveAtCheckout(in window: NSWindow, thenDo firstAction: StaticString, errorMessage: String) async {
+    await show("Cart", in: window)
+    await show("Checkout", in: window)
     FSL.bc.action(firstAction)
     FSL.bc.action("tap_place_order")
     FSL.error(errorMessage, CheckoutError.declined)
@@ -66,10 +76,10 @@ FSL.configure(
 )
 FSL.setUser("smoke-user", labels: ["smokeRunId": settings.runId])
 
-let checkout = await showCheckout()
+let window = makeWindowNobodySees()
 for firstAction: StaticString in ["apply_discount", "edit_quantity"] {
     for _ in 0..<attemptsPerPath {
-        arriveAtCheckout(thenDo: firstAction, errorMessage: settings.errorMessage)
+        await arriveAtCheckout(in: window, thenDo: firstAction, errorMessage: settings.errorMessage)
     }
 }
 FSL.sendFeedback(settings.feedbackText, attachments: [settings.fileName: Data(settings.feedbackText.utf8)])
