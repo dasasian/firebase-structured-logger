@@ -357,7 +357,7 @@ tried for 7 days and then deleted, and the person's words with it. `maxAttachmen
 `initLogger` is the most that the attachments of one entry may hold together, counted before
 base64. The default is 7 MB, which is under 10 MB when it is encoded, the smallest limit a Google
 function has. Only the app knows what its server takes, so it can change it. They are taken in the
-order given; one that does not fit is named in `attachmentsFailed`, with one warning, and a smaller
+order given, on iOS in the order of their names, since a dictionary has none; one that does not fit is named in `attachmentsFailed`, with one warning, and a smaller
 one after it still goes. It is decided when the entry is written.
 
 **A repeat summary describes its own error, not the moment it is written.** It is written when

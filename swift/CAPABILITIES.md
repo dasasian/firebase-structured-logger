@@ -9,7 +9,7 @@ Each section below has the same four headings: Gives, Fits when, Add, Mistakes. 
 ### Gives
 - `FSL.configure(appId:releaseId:consent:logFunction:)`, once, at launch. Every call of fsl then works from any thread, returns at once and keeps its order.
 - `logFunction` is `@Sendable (LogPayload) async throws -> Void`. The send failed when it throws.
-- `FSL.httpsLogFunction(url, token:, headers:)` is the ready `logFunction` for a receiver at an address. `token` is sent as `Authorization: Bearer …` and `headers` adds more, such as App Check's `X-Firebase-AppCheck`; both can be left out and both are asked for each send. It throws for every answer outside 200 to 299, for a redirect and when nothing has moved for a minute.
+- `FSL.httpsLogFunction(url, token:, headers:)` is the ready `logFunction` for a receiver at an address. `token` is sent as `Authorization: Bearer …` and `headers` adds more, such as App Check's `X-Firebase-AppCheck`; both can be left out and both are asked for each send. They are closures, `@Sendable () async throws -> String?` and `-> [String: String]?`: `token: { try await session.currentToken() }`. A `nil` token sends no `Authorization` header, and when one of them throws the entry waits. It throws for every answer outside 200 to 299, for a redirect and when nothing has moved for a minute.
 - With a Firebase callable: `{ _ = try await Functions.functions().httpsCallable("logFrontendEvent").call($0.jsonObject) }`.
 - The server receives with `createClientLogFunction` (a Firebase callable) or `createHttpLogHandler` of the npm package `@dasasian/firebase-structured-logger/functions`, or with `NewHTTPLogHandler` of the Go module, each at version 1.6.0 or later.
 - Labels on every entry: `appId`, `releaseId`, `platform` (`ios`), `deviceModel`, `osVersion`.
@@ -183,7 +183,7 @@ func restoreDraft(from saved: Data) -> Draft? {
 
 ### Gives
 - `.fslScreen(name, route:, ids:)` marks a place the person is in: the labels `screen`, `route` and `path` and one `nav` step. `path` is `route` with each `:key` replaced, in order, by the next of `ids`. The innermost mark names the entry, else the one shown last.
-- `controller.fslScreen("Camera")` is the same mark on a `UIViewController`, called once where the app makes it. When the controller goes, the screen beneath is in front again. It works on Apple's own controllers.
+- `controller.fslScreen("Camera")` is the same mark on a `UIViewController`, called once where the app makes it. When the controller goes, the screen beneath is in front again. It works on Apple's own controllers, and one that SwiftUI shows through a `UIViewControllerRepresentable` is marked in `makeUIViewController`; its sheet or cover then needs no mark of its own.
 - `.fslScreen("Locked", inFront: true)` is for a screen the app draws over all the others: nothing that appears beneath it changes the screen.
 - `.fslView(name)` marks a part of a screen: the label `view`, joined with ` › `. It adds no step. A view under a sheet stays in it.
 - A mark in a hidden `UIWindow` does not count until the window is shown again.
@@ -242,7 +242,7 @@ func showTerms(from presenter: UIViewController) {
 ```
 
 ### Mistakes
-- `.sheet(` or `.fullScreenCover(` whose content has no `.fslScreen` → its entries do not name it and the trail has no step for it → mark the content.
+- `.sheet(` or `.fullScreenCover(` whose content has no mark → its entries do not name it and the trail has no step for it → mark the content.
 - One mark on the `NavigationStack` or the `TabView` only → every screen inside has that name → mark each destination and each tab's content.
 - `.fslScreen("Order \(order.id)")` → does not compile, a name is fixed in the code → `.fslScreen("Order", route: "/orders/:id", ids: [order.id])`.
 - `ids:` with no `route:` → there is no `path` to put them in → give the route with one `:key` for each id.
@@ -256,8 +256,9 @@ func showTerms(from presenter: UIViewController) {
 ## Actions
 
 ### Gives
-- `Button(…, fslAction: "tap_pay") { pay() }` adds the `action` step and then runs the action, so an error the action throws has the step in its trail. Every form of SwiftUI's `Button` has it: a title, `systemImage:`, `image:`, `role:` and a `label:` closure. A disabled button adds nothing.
+- `Button(…, fslAction: "tap_pay") { pay() }` adds the `action` step and then runs the action, so an error the action throws has the step in its trail. Every form of SwiftUI's `Button` has it, after its other arguments: a title, `systemImage:`, `image:`, `role:` (`Button("Sign out", role: .destructive, fslAction: "sign_out")`) and a `label:` closure. A disabled button adds nothing.
 - `$value.fslAction("save_card")` on a `Binding` adds the step when the control sets the value: a `Toggle`, a `Picker` or a control of the app's own. A change the app makes itself adds nothing, and the value is not recorded.
+- A `NavigationLink` or a tab needs no action: the marked screen it shows is a step.
 - The last 3 action names tell two repeats of one error apart.
 
 ### Fits when
@@ -408,7 +409,7 @@ struct ReportProblemButton: View {
 - `FSL.enableCrashReports()` sends crashes and freezes that MetricKit reports, at a later launch. fsl installs no crash handler, so another crash reporter works beside it.
 - A crash is an `ERROR`, `The app crashed`, with `errorCategory="crash"` and the trail, screen, labels and release of the run it happened in.
 - A freeze the app came back from is a `WARNING`, `The app froze for 6.2 s`; `hangSeverity: .error` changes that. It has the labels and release of its run, and no trail and no screen or view.
-- `attachments:` is asked once for each report, off the main thread and never under `.notGranted`, for files to send with it. It gets the report as a `LogPayload` with the labels of the run that crashed. A report waits a minute for it at most, and then goes without files.
+- `attachments:` is asked once for each report, of a crash or a freeze, off the main thread and never under `.notGranted`, for files to send with it. It gets the report as a `LogPayload` with the labels of the run that crashed. A report waits a minute for it at most, and then goes without files.
 
 ### Fits when
 - `fatalError(`, `try!`, `as!`, force unwraps in code that runs for users.
@@ -481,7 +482,7 @@ Only an archive uploads. It needs `gcloud` on the Mac or CI, signed in or with `
 ## Timing traces
 
 ### Gives
-- A `WARNING` when a named run or one of its steps passes its limit while it is still going; one in time sends nothing, and a run during which the app was in the background is not judged. Limits are checked once a second.
+- A `WARNING` when a named run or one of its steps passes its limit while it is still going; one in time sends nothing, and a run during which the app was in the background is not judged. Limits are checked once a second, so one that ends less than a second past its limit can go unreported.
 - `FSL.trace(name) { trace in … }` with `trace.step(name) { … }` passes on the result and the error. `FSL.startTrace(name)` gives a `Trace`, ended by `trace.end()`, for a run that ends elsewhere; `trace.startStep(name)` gives a `TraceStep` with `end()` or `end(error)`, callable from any thread.
 - A step that throws, or `end(error)`, adds the step `<name> failed` to the trail; a cancelled call adds nothing.
 - Labels `trace`, `run`, `slow` (`trace` or `step`), `step`, and `context.timing`.
