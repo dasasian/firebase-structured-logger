@@ -1361,26 +1361,27 @@ npm takes the README and the licence from the package folder, so `prepack` copie
 A link in the README is an absolute address: npm resolves a relative one from
 `typescript/`.
 
-The README is the front page: the one npm and GitHub show, and the one a visitor judges
-the package by in a few seconds. It tells the story of the site's front page. It holds what
-answers "what is this and why would I click": the site's headline and tagline; the picture of
-what arrives (`assets/what-arrives.svg`, the front page's example as a story, with no field name,
-time or code in it, whose `alt` text says the same in words); six results, feedback first, each with a link; a quick start in the order of
-the site, the server (Cloud Functions open, Node and Go folded) and then a web or iOS app, with
-sending feedback in it; the idea in one table ("Say it once, where it happens": where, what you
-write, what you get); and a map of every page of the site, in the groups of its menu. Then come
-a few lines for coding agents and the licence. It explains nothing more, and a new part needs a
-reason this paragraph can state: the long README grew one good section at a time. Two copies of
-one explanation drift, and the long README was where 1.4.0's examples that did not compile lived.
+The README is the front page: the one npm and GitHub show, and the one a visitor judges the package
+by in a few seconds. It tells the story of the site's front page. It holds what answers "what is
+this and why would I click": the site's headline and tagline; the picture of what arrives
+(`assets/what-arrives.svg`, the front page's example as a story, with no field name, time or code in
+it, whose `alt` text says the same in words); six results, feedback first, each with a link; a quick
+start in the order of the site, the server (Cloud Functions open, Node and Go folded) and then a web
+or iOS app, with sending feedback in it; the idea in one table ("Say it once, where it happens":
+where, what you write, what you get); and four links into the site. Then come a few lines for coding
+agents and the licence. It has no list of the site's pages: the site has its menu, an agent has
+`llms.txt`, and a list here has to change with each page. It explains nothing more, and a new part
+needs a reason this paragraph can state: the long README grew one good section at a time. Two copies
+of one explanation drift, and the long README was where 1.4.0's examples that did not compile lived.
 
 So the quick start is compiled. Its code blocks are the text of three files under
 `tests/readmeQuickStart/`, which the typecheck covers, of `ReadmeQuickStart.swift` in the Swift
 tests and of `go/readme_test.go`, and `npm test` fails when the README and those files differ. It
-compares text, so it needs no Go and no Xcode. Every name in code type in the "Say it once"
-section must exist in `src/`, or in `swift/Sources/` for an iOS name; the same test fails on one
-that does not, and on one it has no check for. A page list has no such check: when the site adds,
-moves or removes a page, the `dasasian-web` session says so, and the map changes here. README
-links to the site end with a slash, because the site redirects an address without one.
+compares text, so it needs no Go and no Xcode. Every name in code type in the "Say it once" section
+must exist in `src/`, or in `swift/Sources/` for an iOS name; the same test fails on one that does
+not, and on one it has no check for. When the site moves or removes a page that the README links to,
+the `dasasian-web` session says so. README links to the site end with a slash, because the site
+redirects an address without one.
 
 `assets/share.svg` is the picture for a shared link to the site. `assets/hero.svg` and
 `assets/how-it-works.svg` stay where they are, because the pages of older versions on npm load
@@ -1402,7 +1403,7 @@ Full process + gotchas: `../PUBLISHING.md`. The short version:
    before 1.5.0 a check found 3 stale lines and 6 missing facts, each one a small fact
    that was never sent or never applied. So hold every line of `[Unreleased]` against the
    site's release branch, as the files are on disk (its work can be uncommitted), and
-   send the list of what is stale or missing to that session. Check the README map
+   send the list of what is stale or missing to that session. Check the README's links
    against the site's pages in the same pass. The release does not wait for the site;
    the site is deployed after the publish, because its pages describe the new version.
 1. Update `CHANGELOG.md` ([Keep a Changelog](https://keepachangelog.com) format): rename

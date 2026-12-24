@@ -176,17 +176,7 @@ On iOS the same facts are `FSL.enableCrashReports()` at launch, `FSL.setUser(uid
 
 ## Docs
 
-[fsl.dasasian.com](https://fsl.dasasian.com/) · [Changelog](https://github.com/dasasian/firebase-structured-logger/blob/main/CHANGELOG.md)
-
-- **Start:** [Overview](https://fsl.dasasian.com/) · [Get started](https://fsl.dasasian.com/start/) · [How it works](https://fsl.dasasian.com/errors-in-error-reporting/)
-- **Your app, web:** [Set up](https://fsl.dasasian.com/web/) · [Framework errors and routes](https://fsl.dasasian.com/web/frameworks/)
-- **Your app, iOS:** [Set up](https://fsl.dasasian.com/ios/) · [Consent and privacy](https://fsl.dasasian.com/ios/consent/) · [Crash reports](https://fsl.dasasian.com/ios/crash-reports/)
-- **Your app, web or iOS:** [Headers and your own log function](https://fsl.dasasian.com/sending/)
-- **Your server:** [Set up](https://fsl.dasasian.com/server/) · [Requests and handlers](https://fsl.dasasian.com/server/requests/)
-- **Capture more:** [User feedback](https://fsl.dasasian.com/feedback/) · [Breadcrumbs](https://fsl.dasasian.com/breadcrumbs/) · [Clicks and submits](https://fsl.dasasian.com/clicks-and-submits/) · [Tabs and dialogs](https://fsl.dasasian.com/tabs-and-dialogs/) · [Slow screens](https://fsl.dasasian.com/slow-screens/) · [Screenshots and files](https://fsl.dasasian.com/attachments/)
-- **Find and read:** [Source maps](https://fsl.dasasian.com/source-maps/) · [Labels and filters](https://fsl.dasasian.com/labels/) · [Read logs in the terminal](https://fsl.dasasian.com/fsl-logs/) · [Skills for coding agents](https://fsl.dasasian.com/skills/)
-- **Check and fix:** [Check your setup](https://fsl.dasasian.com/doctor/) · [Troubleshooting](https://fsl.dasasian.com/troubleshooting/) · [Rate limits and missing logs](https://fsl.dasasian.com/volume/) · [Local development](https://fsl.dasasian.com/local/) · [Test your logs](https://fsl.dasasian.com/testing/) · [Upgrade to 1.6](https://fsl.dasasian.com/upgrade-1-6/)
-- **Reference:** [Browser API](https://fsl.dasasian.com/reference/client/) · [iOS API](https://fsl.dasasian.com/reference/ios/) · [Node and Cloud Functions API](https://fsl.dasasian.com/reference/functions/) · [Go API](https://fsl.dasasian.com/reference/go/) · [CLI](https://fsl.dasasian.com/reference/cli/)
+[Get started](https://fsl.dasasian.com/start/) · [User feedback](https://fsl.dasasian.com/feedback/) · [Troubleshooting](https://fsl.dasasian.com/troubleshooting/) · [Reference](https://fsl.dasasian.com/reference/client/) · [Changelog](https://github.com/dasasian/firebase-structured-logger/blob/main/CHANGELOG.md)
 
 ## For coding agents
 
