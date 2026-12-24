@@ -104,7 +104,7 @@ the other's lookup.
 
 `storageChain` also runs with the flag unset. `firebase-admin` is an optional peer, so
 Storage resolves down a chain (firebase-admin, when set up → a named bucket via
-`@google-cloud/storage` → none); the suite stages "not installed" with a `Module._load` hook, because the package
+`@google-cloud/storage` → the `storageBucket` of `FIREBASE_CONFIG` → none); the suite stages "not installed" with a `Module._load` hook, because the package
 is always present in this repo. `STORAGE_EMULATOR_HOST` points at a fake Storage on a local
 port in it, which records where each file went, and at a closed local port in
 `productionOutput`, so no attachment upload can reach real Storage with this machine's

@@ -84,6 +84,7 @@ const SUITES: Suite[] = [
   { name: 'cliHelp' },
   { name: 'capabilities', emulator: true },
   { name: 'readmeQuickStart' },
+  { name: 'readmeQuickStartBackend' },
   { name: 'reactRouterNavigateElement' },
   { name: 'frameworkErrorsReact' },
   { name: 'frameworkErrorsVue' },

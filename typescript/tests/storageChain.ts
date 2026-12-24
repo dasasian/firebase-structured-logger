@@ -1,8 +1,9 @@
 /**
- * The Storage chain: firebase-admin when it is set up, then a named bucket, then nothing.
+ * The Storage chain: firebase-admin when it is set up, then a named bucket, then the
+ * storageBucket of FIREBASE_CONFIG, then nothing.
  *
  * firebase-admin is an optional peer, and `/functions` has to work on a backend
- * without it (#39). Storage is resolved on first use down three steps — see
+ * without it (#39). Storage is resolved on first use down four steps — see
  * loadFirebaseAdminStorage in sourceMapCache.ts. The package is in this repo's
  * devDependencies, so "not installed" is staged with a require hook that refuses it.
  *
@@ -23,6 +24,7 @@ if (process.env.FUNCTIONS_EMULATOR === 'true') {
 import * as fs from 'fs'
 import * as path from 'path'
 import * as http from 'http'
+import * as os from 'os'
 import * as crypto from 'crypto'
 import Module from 'module'
 import type { AddressInfo } from 'net'
@@ -42,6 +44,9 @@ import {
 import { initLogger, writeLog, runCollectingSaves } from '../src/functions/logger.js'
 import { embeddedDir, embeddedMapPath } from '../src/shared/paths.js'
 import { assert, reportResults } from './testHelpers.js'
+
+delete process.env.FIREBASE_CONFIG
+delete process.env.FIREBASE_STORAGE_EMULATOR_HOST
 
 const PROJECT = 'demo-storage-chain'
 initLogger({ appId: 'chain', minSeverity: 'DEBUG' })
@@ -103,7 +108,7 @@ const fakeStorage = http.createServer((req, res) => {
     const url = decodeURIComponent(req.url ?? '')
     requests.push(`${req.method} ${url}`)
     if (req.method === 'POST' && url.includes('uploadType=resumable')) {
-      res.writeHead(200, { location: `${process.env.STORAGE_EMULATOR_HOST}/session` }).end()
+      res.writeHead(200, { location: `http://${req.headers.host}/session` }).end()
     } else if (url.includes('alt=media')) {
       res.writeHead(200, { 'x-goog-hash': `crc32c=${checksumsOf(Buffer.from(SOURCE_MAP)).crc32c}` }).end(SOURCE_MAP)
     } else {
@@ -263,6 +268,119 @@ async function testNoAppAndANamedBucket(row: string) {
   await assertMapComesFrom('named-bucket', row, 'named-bucket')
 }
 
+const configOf = (storageBucket: unknown) => JSON.stringify({ projectId: PROJECT, storageBucket })
+
+async function withEnvironment(changes: Record<string, string | undefined>, fn: () => Promise<void> | void) {
+  const before = Object.fromEntries(Object.keys(changes).map((name) => [name, process.env[name]]))
+  const set = (values: Record<string, string | undefined>) => {
+    for (const [name, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
+  set(changes)
+  try {
+    await fn()
+  } finally {
+    set(before)
+  }
+}
+
+async function assertDefaultBucketIsUsed(row: string) {
+  assert(`${row}: the source is google-cloud-storage`, storageSource() === 'google-cloud-storage')
+  await assertFilesReach('configured-bucket', row)()
+  await assertMapComesFrom('configured-bucket', row)
+}
+
+async function assertThereIsNoStorage(row: string) {
+  assert(`${row}: the source is none`, storageSource() === 'none')
+  const { labels, requests: sent } = await writeAttachment()
+  assert(`${row}: the line is written`, labels !== undefined)
+  assert(`${row}: hasAttachments is absent`, labels?.hasAttachments === undefined)
+  assert(`${row}: nothing is sent`, sent.length === 0, sent.join('\n'))
+}
+
+async function testNoAppAndTheBucketOfFirebaseConfig() {
+  console.log('\nTest: no initializeApp() and no bucket named — the storageBucket of FIREBASE_CONFIG')
+  const file = path.join(os.tmpdir(), `fsl-storage-chain-${process.pid}.json`)
+  fs.writeFileSync(file, configOf('configured-bucket'))
+  for (const [row, config] of [['config as JSON', configOf('configured-bucket')], ['config as a file', file]]) {
+    freshChain()
+    await withEnvironment({ FIREBASE_CONFIG: config }, () => assertDefaultBucketIsUsed(row))
+  }
+  fs.rmSync(file)
+
+  const unusable: [string, string][] = [
+    ['broken JSON', '{"storageBucket": '],
+    ['a file that is not there', file],
+    ['a folder', os.tmpdir()],
+    ['no storageBucket', JSON.stringify({ projectId: PROJECT })],
+    ['an empty storageBucket', configOf('')],
+    ['a storageBucket that is no text', configOf(7)],
+  ]
+  for (const [row, config] of unusable) {
+    freshChain()
+    await withEnvironment({ FIREBASE_CONFIG: config }, () => assertThereIsNoStorage(row))
+  }
+
+  freshChain()
+  await withEnvironment({ FIREBASE_CONFIG: configOf('configured-bucket') }, async () => {
+    configureAttachments({ bucket: 'named-bucket' })
+    await assertFilesReach('named-bucket', 'named before FIREBASE_CONFIG')()
+  })
+}
+
+async function testFirebaseConfigInTheEmulator() {
+  console.log('\nTest: in the emulator, FIREBASE_CONFIG opens a bucket of the Storage emulator only')
+  const fakeHost = process.env.STORAGE_EMULATOR_HOST as string
+  const inTheEmulator = { FIREBASE_CONFIG: configOf('configured-bucket'), FUNCTIONS_EMULATOR: 'true' }
+
+  freshChain()
+  await withEnvironment({ ...inTheEmulator, STORAGE_EMULATOR_HOST: undefined }, () => {
+    assert('no Storage emulator: the source is none', storageSource() === 'none')
+    const { result } = captureWarnings(() => getBucket())
+    assert('no Storage emulator: there is no bucket', result === null)
+  })
+
+  freshChain()
+  await withEnvironment(inTheEmulator, () => assertDefaultBucketIsUsed('Storage emulator'))
+
+  for (const emulated of [{}, { FUNCTIONS_EMULATOR: 'true' }]) {
+    const row = `only FIREBASE_STORAGE_EMULATOR_HOST${'FUNCTIONS_EMULATOR' in emulated ? ', Functions emulator' : ''}`
+    freshChain()
+    const changes = {
+      FIREBASE_CONFIG: configOf('configured-bucket'),
+      STORAGE_EMULATOR_HOST: undefined,
+      FIREBASE_STORAGE_EMULATOR_HOST: new URL(fakeHost).host,
+      ...emulated,
+    }
+    await withEnvironment(changes, async () => {
+      const endpoint = (getBucket()?.storage as { apiEndpoint?: string } | undefined)?.apiEndpoint
+      assert(`${row}: the client is the emulator's`, endpoint === fakeHost, `got ${endpoint}`)
+      if (endpoint !== fakeHost) return
+      await assertDefaultBucketIsUsed(row)
+    })
+  }
+
+  freshChain()
+  await withEnvironment(
+    { FIREBASE_CONFIG: configOf('configured-bucket'), STORAGE_EMULATOR_HOST: undefined, FIREBASE_STORAGE_EMULATOR_HOST: fakeHost },
+    () => {
+      assert('an emulator host with a protocol: the source is none', storageSource() === 'none')
+    },
+  )
+}
+
+async function testAppBeforeFirebaseConfig() {
+  console.log('\nTest: initializeApp() after a bucket was opened from FIREBASE_CONFIG — the app is used')
+  freshChain()
+  await withEnvironment({ FIREBASE_CONFIG: configOf('configured-bucket') }, async () => {
+    assert('the source is firebase-admin', storageSource() === 'firebase-admin')
+    assert("the bucket is the app's", getBucket()?.name === 'default-bucket', `got ${getBucket()?.name}`)
+    await assertFilesReach('default-bucket', 'app before FIREBASE_CONFIG')()
+  })
+}
+
 async function testAppWithoutDefaultBucket() {
   console.log('\nTest: initializeApp() with no storageBucket and no bucket named — the error is reported')
   freshChain()
@@ -382,6 +500,8 @@ async function run() {
 
   await testNoAppAndNoBucket()
   await testNoAppAndANamedBucket('no app')
+  await testNoAppAndTheBucketOfFirebaseConfig()
+  await testFirebaseConfigInTheEmulator()
 
   initializeApp({ projectId: PROJECT }, 'not-the-default')
   await testNoAppAndANamedBucket('only a named app')
@@ -395,6 +515,7 @@ async function run() {
   await deleteApp(getApp())
   initializeApp({ projectId: PROJECT, storageBucket: 'default-bucket' })
   await testAppAndItsDefaultBucket()
+  await testAppBeforeFirebaseConfig()
 
   fakeStorage.closeAllConnections()
   fakeStorage.close()

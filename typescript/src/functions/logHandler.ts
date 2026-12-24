@@ -261,6 +261,9 @@ export function createClientLogHandler(config: ClientLogHandlerConfig = {}) {
  * Use when you want a ready-to-export Cloud Function.
  * With no argument, every option takes its default.
  *
+ * Attachments and source maps need no `initializeApp()` in Cloud Functions: with no app
+ * set up, they use the `storageBucket` of `FIREBASE_CONFIG`.
+ *
  * @example
  * export const logFrontendEvent = createClientLogFunction()
  */

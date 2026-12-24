@@ -368,6 +368,7 @@ The build must write source maps; in Vite that is `build: { sourcemap: true }`, 
 - A final `attachments` argument on every log method. Files go to Cloud Storage under `logAttachments/{logId}/{name}`, not into the entry. Entry labels `logId` and `hasAttachments="true"` locate them.
 - Client types: `Record<string, Blob | File | string>`. Backend types: `Record<string, string | Buffer>`.
 - A string is text, stored as UTF-8, also when it looks like base64 or a data URL. A `Blob`, a `File` or a `Buffer` is stored as its bytes.
+- In Cloud Functions the project's default bucket needs no setup and no `initializeApp()`: it is the `storageBucket` of `FIREBASE_CONFIG`. A bucket the app names, or else an app `initializeApp()` set up, comes first.
 - On the backend, the log receivers and `withLogging` end a request only once the files it saved are saved, 10 seconds at most: a server can lose the CPU once it has answered. A save that fails is a warning and the request still succeeds. `configureAttachments({ answerBeforeSaved: true })` turns the wait off.
 - On the client, `initLogger({ maxAttachmentBytes })` is the most the attachments of one entry hold together, before base64; default 7,000,000. They are taken in the order given; one that does not fit is left out, with one console warning, and named in `labels.attachmentsFailed`. The entry is still sent.
 
@@ -402,7 +403,7 @@ configureAttachments({ bucket: 'my-app-user-content', prefix: 'evidence' })
 - `configureAttachments(` inside a request handler or passed per handler → it is global → call it once at module load.
 - `logError(` with attachments in a handler with no `withLogging(` around it → nothing waits for the upload, and the server can lose the CPU before the file is saved → wrap the handler in `withLogging`.
 - `configureAttachments({ answerBeforeSaved: true })` on a Cloud Run service or function that has the CPU only while it handles a request → a file can be lost after the answer while its entry says `hasAttachments` → leave the option out.
-- No bucket named, and `firebase-admin` not installed or `initializeApp()` not called → attachments are dropped and the log says so once → name a `bucket` on the handler, or call `initializeApp()`.
+- A server outside Cloud Functions with no bucket named and no `initializeApp()` → attachments are dropped and the log says so once → name a `bucket` on the handler, or call `initializeApp()` with a `storageBucket`. Cloud Functions needs neither: the default bucket is the `storageBucket` of `FIREBASE_CONFIG`.
 - No lifecycle rule on `logAttachments/` → nothing expires attachments → add a lifecycle rule.
 
 ## Feedback

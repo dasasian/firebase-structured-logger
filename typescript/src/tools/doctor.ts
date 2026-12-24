@@ -275,6 +275,11 @@ function hostingUploadsOrIgnoresMaps(hosting: FirebaseHostingConfig | FirebaseHo
   })
 }
 
+function fixOfAViteApp(webDirs: string[]): string {
+  if (!findTopLevelVersion(webDirs, 'vite')) return ''
+  return ' Or add fsl() of @dasasian/firebase-structured-logger/vite to the Vite config, which uploads the maps in the build and writes none.'
+}
+
 function checkMapsPublished(projectRoot: string, hosting: FirebaseHostingConfig | FirebaseHostingConfig[] | undefined, distDirs: string[], findings: DoctorFinding[]): void {
   if (packageScriptUploadsMaps(projectRoot) || hostingUploadsOrIgnoresMaps(hosting)) return
   for (const dist of distDirs) {
@@ -284,7 +289,7 @@ function checkMapsPublished(projectRoot: string, hosting: FirebaseHostingConfig 
       id: 'maps-published',
       level: 'error',
       message: `${maps.length} .map file(s) found under ${dist}, which hosting serves — your source code is public.`,
-      fix: `Run fsl upload-sourcemaps before deploying, so maps leave ${dist} instead of being published.`,
+      fix: `Run fsl upload-sourcemaps before deploying, so maps leave ${dist} instead of being published.${fixOfAViteApp([path.dirname(dist), projectRoot])}`,
     })
     return
   }
@@ -625,7 +630,7 @@ const TRACE_LABEL: Record<TraceSource, string> = {
 
 const STORAGE_LABEL: Record<StoragePath, string> = {
   'firebase-admin': 'firebase-admin',
-  'google-cloud-storage': '@google-cloud/storage — needs a bucket named in code (not checked)',
+  'google-cloud-storage': '@google-cloud/storage — bucket named in code, or from FIREBASE_CONFIG (not checked)',
   none: 'not configured',
 }
 

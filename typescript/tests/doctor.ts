@@ -128,6 +128,20 @@ function testMapsPublishedFiresDespiteUnrelatedConfig() {
   cleanup([root])
 }
 
+function testMapsPublishedNamesTheVitePluginForAViteApp() {
+  console.log('\nTest: the fix of maps-published names the Vite plugin only where vite is installed')
+  const fixOf = (root: string) => runDoctor({ projectRoot: root }).findings.find((f) => f.id === 'maps-published')?.fix ?? ''
+  const { root } = mapsProject()
+  assert('without vite, only the command', fixOf(root).includes('fsl upload-sourcemaps') && !fixOf(root).includes('/vite'), fixOf(root))
+  writePackage(root, 'vite', '7.0.0')
+  assert(
+    'with vite, the command and the plugin',
+    fixOf(root).includes('fsl upload-sourcemaps') && fixOf(root).includes('fsl() of @dasasian/firebase-structured-logger/vite'),
+    fixOf(root),
+  )
+  cleanup([root])
+}
+
 // --- node-version ---
 
 function testNodeVersionFires() {
@@ -747,6 +761,7 @@ function run() {
   testMapsPublishedQuietWhenPredeployUploads()
   testMapsPublishedQuietWhenHostingIgnoresMaps()
   testMapsPublishedFiresDespiteUnrelatedConfig()
+  testMapsPublishedNamesTheVitePluginForAViteApp()
   testNodeVersionFires()
   testNodeVersionQuiet()
   testNodeVersionNotStatedIsNotAnError()

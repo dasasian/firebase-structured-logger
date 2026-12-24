@@ -18,14 +18,15 @@ import { forgetAnswers } from './answerCache'
  *
  *   1. firebase-admin installed and set up  -> its Storage, and its default bucket
  *   2. otherwise, a bucket named           -> @google-cloud/storage with that bucket
- *   3. neither                             -> no Storage; warned once, see warnNoStorage
+ *   3. otherwise, FIREBASE_CONFIG has one   -> @google-cloud/storage with its storageBucket
+ *   4. none of these                       -> no Storage; warned once, see warnNoStorage
  *
  * "Set up" means that initializeApp() has made the default app. It is asked at each use,
  * because an app can log before it calls initializeApp().
  *
- * Step 2 needs the name because only firebase-admin knows the app's default bucket.
+ * Cloud Functions sets FIREBASE_CONFIG, so step 3 finds the default bucket there.
  * @google-cloud/storage is a regular dependency (the `fsl` CLI uses it); it is loaded
- * lazily too, because it is heavy and a Cloud Functions instance never needs it.
+ * lazily too, because it is heavy and many instances never need it.
  *
  * `require` rather than `await import`: `getBucket` is synchronous, and in this
  * CommonJS build a dynamic import compiles to `require` anyway.
@@ -69,10 +70,44 @@ function adminStorageWithAnApp(): typeof FirebaseAdminStorage | null {
   return admin && !lacksDefaultApp(admin) ? admin : null
 }
 
+function storageBucketOfFirebaseConfig(): string | undefined {
+  try {
+    const config = process.env.FIREBASE_CONFIG
+    if (!config) return undefined
+    const json = config.startsWith('{') ? config : fs.readFileSync(config, 'utf8')
+    const { storageBucket } = JSON.parse(json) as { storageBucket?: unknown }
+    return typeof storageBucket === 'string' && storageBucket !== '' ? storageBucket : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function defaultBucketWithoutAnApp(): string | undefined {
+  const firebaseEmulatorHost = process.env.FIREBASE_STORAGE_EMULATOR_HOST
+  if (!process.env.STORAGE_EMULATOR_HOST) {
+    const wouldReachARealBucket = firebaseEmulatorHost
+      ? firebaseEmulatorHost.includes('://')
+      : process.env.FUNCTIONS_EMULATOR === 'true'
+    if (wouldReachARealBucket) return undefined
+  }
+  return storageBucketOfFirebaseConfig()
+}
+
+function sharedCloudStorage(): CloudStorage.Storage {
+  cloudStorage ??= new (loadCloudStorage().Storage)()
+  return cloudStorage
+}
+
+function cloudStorageForTheDefaultBucket(): CloudStorage.Storage {
+  const firebaseEmulatorHost = process.env.FIREBASE_STORAGE_EMULATOR_HOST
+  if (!firebaseEmulatorHost || process.env.STORAGE_EMULATOR_HOST) return sharedCloudStorage()
+  return new (loadCloudStorage().Storage)({ apiEndpoint: `http://${firebaseEmulatorHost}` })
+}
+
 /** Which step of the chain a lookup for `bucketName` would take. */
 export function storageSource(bucketName = defaultBucket): StorageSource {
   if (adminStorageWithAnApp()) return 'firebase-admin'
-  return bucketName ? 'google-cloud-storage' : 'none'
+  return bucketName || defaultBucketWithoutAnApp() ? 'google-cloud-storage' : 'none'
 }
 
 /**
@@ -225,6 +260,9 @@ export function configureSourceMapBucket(bucketName: string): void {
  * `configureSourceMapBucket`'s value and then to the project default, and the
  * prefix to `logAttachments/`. Never calling this changes nothing.
  *
+ * The project default is that of the app `initializeApp()` set up, and with no such app
+ * the `storageBucket` of `FIREBASE_CONFIG`, which Cloud Functions sets.
+ *
  * The log receivers and `withLogging` end a request only once the files its logs saved are
  * saved, or after 10 seconds, because a server can lose the CPU once it has answered.
  * `answerBeforeSaved: true` turns that wait off, for a server whose CPU is always allocated
@@ -279,10 +317,9 @@ export function resetAttachmentConfig(): void {
 export function getBucket(bucketName = defaultBucket): Bucket | null {
   const admin = adminStorageWithAnApp()
   if (admin) return bucketName ? admin.getStorage().bucket(bucketName) : admin.getStorage().bucket()
-  if (bucketName) {
-    cloudStorage ??= new (loadCloudStorage().Storage)()
-    return cloudStorage.bucket(bucketName)
-  }
+  if (bucketName) return sharedCloudStorage().bucket(bucketName)
+  const defaultOfTheProject = defaultBucketWithoutAnApp()
+  if (defaultOfTheProject) return cloudStorageForTheDefaultBucket().bucket(defaultOfTheProject)
   warnNoStorage()
   return null
 }
