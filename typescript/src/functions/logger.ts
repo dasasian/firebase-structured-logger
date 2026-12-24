@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "async_hooks";
-import * as fs from "fs";
 import * as path from "path";
 import { ulid } from "ulid";
 /** @ts-ignore */
@@ -10,7 +9,13 @@ import { toError, toErrorPayload, messageOrNameWhenBlank } from "../shared/error
 import { BASE_LABEL_KEYS } from "../shared/types";
 import { getAttachmentBucket, getAttachmentPrefix, answersBeforeSaved } from "./sourceMapCache";
 import { attachmentPath } from "../shared/paths.js";
-import { makeSelfIgnoringFolder } from "../shared/ignoredFolder.js";
+import {
+  LOG_FILENAME,
+  appendToLocalLogFile,
+  localLogFolder,
+  openLocalLogFile,
+  saveBesideLocalLogFile,
+} from "./localFiles";
 import { traceField } from "./traceContext";
 import type { Bucket } from "@google-cloud/storage";
 
@@ -353,12 +358,7 @@ function warnOverBudget(objectPath: string | undefined): void {
 }
 
 const IS_EMULATOR = process.env.FUNCTIONS_EMULATOR === "true";
-const IS_LIVE_OR_TEST_PROCESS =
-  Boolean(process.env.K_SERVICE) ||
-  process.env.NODE_ENV === "production" ||
-  process.env.NODE_ENV === "test";
-const IS_DEVELOPMENT_PROCESS = IS_EMULATOR || !IS_LIVE_OR_TEST_PROCESS;
-export const LOG_FILENAME = "dev.jsonl";
+export { LOG_FILENAME };
 
 interface FunctionsLoggerConfig {
   appId: string;
@@ -378,6 +378,12 @@ interface FunctionsLoggerConfig {
    * Functions must run with `NODE_ENV=production`, or it writes the file too. A
    * test runner that sets no `NODE_ENV` (Mocha, `node --test`) writes the file
    * too: set `NODE_ENV=test` in the test script.
+   *
+   * While the file is written, nothing is saved to Cloud Storage and nothing is
+   * read from it, also with a bucket named and in the emulator: an entry's files
+   * go to `attachments/<logId>/` in this folder, which `fsl logs attachments
+   * <logId> --local` names, and source maps are read from `sourcemaps/current/`
+   * only. Deleting an old log file deletes the files of its entries.
    */
   logLocalDir?: string;
   logMaxRecordsPerFile?: number; // default 2000
@@ -386,7 +392,6 @@ interface FunctionsLoggerConfig {
 }
 
 let globalConfig: FunctionsLoggerConfig | null = null;
-let currentRecordCount = 0;
 
 /**
  * Initialize the functions-side logger.
@@ -394,48 +399,7 @@ let currentRecordCount = 0;
  */
 export function initLogger(config: FunctionsLoggerConfig): void {
   globalConfig = { ...config, labels: cleanLabels(config.labels) };
-  currentRecordCount = 0;
-
-  if (IS_DEVELOPMENT_PROCESS && config.logLocalDir) {
-    makeSelfIgnoringFolder(config.logLocalDir);
-    rotateLogFile(config.logLocalDir, config.logMaxRotatedFiles ?? 5);
-  }
-}
-
-function tolerateAnotherWorkerWinning(fileOperation: () => void): void {
-  try {
-    fileOperation();
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-  }
-}
-
-/**
- * Rotate the current log file to a timestamped backup, delete oldest files beyond limit.
- */
-function rotateLogFile(logDir: string, maxRotatedFiles: number): void {
-  const current = path.join(logDir, LOG_FILENAME);
-  try {
-    const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-    tolerateAnotherWorkerWinning(() =>
-      fs.renameSync(current, path.join(logDir, `dev-${timestamp}.jsonl`)),
-    );
-
-    const rotatedOldestFirst = fs
-      .readdirSync(logDir)
-      .filter((f) => f.startsWith("dev-") && f.endsWith(".jsonl"))
-      .sort();
-
-    const toDelete = rotatedOldestFirst.slice(
-      0,
-      Math.max(0, rotatedOldestFirst.length - maxRotatedFiles),
-    );
-    for (const f of toDelete) {
-      tolerateAnotherWorkerWinning(() => fs.unlinkSync(path.join(logDir, f)));
-    }
-  } catch (err) {
-    console.warn("[fsl] Failed to rotate log file:", err);
-  }
+  openLocalLogFile(config);
 }
 
 const SAVE_WAIT_LIMIT_MS = 10_000;
@@ -575,8 +539,13 @@ function moveStackForErrorReporting(
   };
 }
 
-function writeShrunkEntryAndSaveFull(finishedEntry: Record<string, unknown>, logId: string): void {
-  const overflowBucket = attachmentBucketOrNullWhenStorageThrows();
+function writeShrunkEntryAndSaveFull(
+  finishedEntry: Record<string, unknown>,
+  logId: string,
+  filesAreSaved: boolean,
+): void {
+  const localFolder = localLogFolder();
+  const overflowBucket = localFolder ? null : attachmentBucketOrNullWhenStorageThrows();
   const overflowPath = attachmentPath(logId, OVERFLOW_ATTACHMENT_NAME, getAttachmentPrefix());
 
   const flaggedEntry = {
@@ -584,7 +553,7 @@ function writeShrunkEntryAndSaveFull(finishedEntry: Record<string, unknown>, log
     [PROMOTED_LABELS_FIELD]: {
       ...(finishedEntry[PROMOTED_LABELS_FIELD] as Record<string, string>),
       truncated: "true",
-      ...(overflowBucket ? { hasAttachments: "true" } : {}),
+      ...(overflowBucket || filesAreSaved ? { hasAttachments: "true" } : {}),
     },
   };
 
@@ -600,17 +569,17 @@ function writeShrunkEntryAndSaveFull(finishedEntry: Record<string, unknown>, log
     savesOfTheRequest.getStore()?.push(saving);
   }
 
-  warnOverBudget(overflowBucket ? overflowPath : undefined);
+  if (localFolder) warnOverBudget(path.join(localFolder, LOG_FILENAME));
+  else warnOverBudget(overflowBucket ? overflowPath : undefined);
 }
 
-function appendToLocalLogFile(
+function appendEntryToLocalLogFile(
   payload: LogPayload & { functionName?: string; requestId?: string },
   severity: LogSeverity,
   labels: Record<string, unknown>,
 ): void {
-  if (!globalConfig?.logLocalDir) return;
-  try {
-    const entry = {
+  appendToLocalLogFile(() =>
+    safeStringify({
       timestamp: new Date().toISOString(),
       severity,
       message: payload.message,
@@ -618,19 +587,8 @@ function appendToLocalLogFile(
       jsonPayload: payload.jsonPayload,
       ...(payload.functionName ? { functionName: payload.functionName } : {}),
       ...(payload.requestId ? { requestId: payload.requestId } : {}),
-    };
-    const maxRecords = globalConfig.logMaxRecordsPerFile ?? 2000;
-    const maxRotated = globalConfig.logMaxRotatedFiles ?? 5;
-    if (currentRecordCount >= maxRecords) {
-      rotateLogFile(globalConfig.logLocalDir, maxRotated);
-      currentRecordCount = 0;
-    }
-    const logFile = path.join(globalConfig.logLocalDir, LOG_FILENAME);
-    fs.appendFileSync(logFile, JSON.stringify(entry) + "\n", "utf-8");
-    currentRecordCount++;
-  } catch (err) {
-    console.warn("[fsl] Failed to write to log file:", err);
-  }
+    }),
+  );
 }
 
 /**
@@ -662,13 +620,12 @@ export function writeLog(
   }
 
   const logId = ulid();
-  const hasAttachmentsToUpload = Boolean(
-    payload.attachments && Object.keys(payload.attachments).length > 0,
-  );
-  const attachmentBucket = hasAttachmentsToUpload
-    ? attachmentBucketOrNullWhenStorageThrows()
-    : null;
-  const hasAttachments = attachmentBucket !== null;
+  const files =
+    payload.attachments && Object.keys(payload.attachments).length > 0 ? payload.attachments : undefined;
+  const localFolder = localLogFolder();
+  const attachmentBucket = files && !localFolder ? attachmentBucketOrNullWhenStorageThrows() : null;
+  const savedBesideTheLogFile = files && localFolder ? saveBesideLocalLogFile(localFolder, logId, files) : 0;
+  const hasAttachments = attachmentBucket !== null || savedBesideTheLogFile > 0;
   const labels = {
     ...payload.labels,
     logId,
@@ -676,13 +633,13 @@ export function writeLog(
   };
 
   if (attachmentBucket) {
-    const saving = uploadLogAttachments(attachmentBucket, logId, payload.attachments!).catch((err) => {
+    const saving = uploadLogAttachments(attachmentBucket, logId, files!).catch((err) => {
       console.warn("[fsl] Log attachment upload failed:", err);
     });
     savesOfTheRequest.getStore()?.push(saving);
   }
 
-  if (IS_DEVELOPMENT_PROCESS) appendToLocalLogFile(payload, severity, labels);
+  appendEntryToLocalLogFile(payload, severity, labels);
 
   if (IS_EMULATOR) {
     FIREBASE_FUNCTIONS_CONSOLE_MAPPING[severity](
@@ -711,7 +668,7 @@ export function writeLog(
     return;
   }
 
-  writeShrunkEntryAndSaveFull(finishedEntry, logId);
+  writeShrunkEntryAndSaveFull(finishedEntry, logId, hasAttachments);
 }
 
 function logAttachmentsToBase64(

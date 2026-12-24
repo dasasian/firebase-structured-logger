@@ -48,6 +48,10 @@ type Config struct {
 	// LogLocalDir is a folder for the file that "fsl logs --local" reads, ".fsl-logs" in the
 	// project root. The file is written only when K_SERVICE is not set and the process is not
 	// a test. A live server outside Cloud Run must leave this empty, or it writes the file too.
+	// While the file is written, nothing is saved to Storage and nothing is read from it, also
+	// with a Bucket: an entry's files go to attachments/<logId>/ in this folder, which
+	// "fsl logs attachments <logId> --local" names, and source maps are read from
+	// sourcemaps/current/ only. Deleting an old log file deletes the files of its entries.
 	LogLocalDir string
 	// Bucket is the Cloud Storage bucket for attachments, for the full copy of a line that
 	// was too long, and for source maps. With none, nothing is saved, only the maps in

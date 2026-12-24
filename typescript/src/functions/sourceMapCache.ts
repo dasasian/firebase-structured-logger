@@ -7,6 +7,7 @@ import type { Bucket } from '@google-cloud/storage'
 import type { EncodedSourceMap } from '@jridgewell/trace-mapping'
 import { embeddedMapPath, embeddedMarkerPath, storageMapPath } from '../shared/paths.js'
 import { forgetAnswers } from './answerCache'
+import { localLogFolder } from './localFiles'
 
 /**
  * OPTIONAL PEER — firebase-admin is loaded lazily, on purpose.
@@ -400,7 +401,8 @@ function storageMapCacheKey(releaseId: string, fileName: string, bucketName?: st
 }
 
 /**
- * Load source map from Firebase Storage (for older releases).
+ * Load source map from Firebase Storage (for older releases). `null`, with nothing asked,
+ * while the local log file is written.
  */
 export async function loadStorageSourceMap(
   releaseId: string,
@@ -408,6 +410,7 @@ export async function loadStorageSourceMap(
   bucketName?: string,
   prefix?: string,
 ): Promise<EncodedSourceMap | null> {
+  if (localLogFolder()) return null
   const cacheKey = storageMapCacheKey(releaseId, fileName, bucketName, prefix)
   const hit = cacheGet(cacheKey)
   if (hit) return hit.map
@@ -504,12 +507,13 @@ export async function findSourceMap(
   const stored = await loadStorageSourceMap(releaseId, fileName, bucketName, prefix)
   if (stored) return { map: stored, isOfAnotherRelease: false }
 
+  const storageWasAsked = !localLogFolder()
   if (embedded) {
-    warnReleaseFallback(releaseId, marker)
+    if (storageWasAsked) warnReleaseFallback(releaseId, marker)
     return { map: embedded, isOfAnotherRelease: true }
   }
 
-  warnNothingResolved(releaseId, fileName, bucketName, prefix)
+  if (storageWasAsked) warnNothingResolved(releaseId, fileName, bucketName, prefix)
   return { map: null, isOfAnotherRelease: false }
 }
 
@@ -543,6 +547,7 @@ export function warnNoBuildMap(
   bucketName?: string,
   prefix?: string,
 ): void {
+  if (localLogFolder()) return
   warnOncePerBuild(build.uuid, prefix, [
     `[fsl] No source map for build ${build.uuid} of '${build.binary}', so its lines of the call stack stay addresses.`,
     `[fsl]   storage: ${storageLookedIn(build.uuid, fileName, bucketName, prefix)}`,

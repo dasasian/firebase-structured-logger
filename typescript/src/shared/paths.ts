@@ -28,6 +28,9 @@ export const SOURCEMAP_PREFIX = 'sourcemaps'
 /** Cloud Storage prefix holding one directory per log entry. */
 export const ATTACHMENT_PREFIX = 'logAttachments'
 
+/** The folder, beside the local log files, with one directory per log entry. */
+export const LOCAL_ATTACHMENTS_FOLDER = 'attachments'
+
 /**
  * Directory inside the deployed backend holding the current release's maps,
  * relative to the process working directory. Checked before Cloud Storage so

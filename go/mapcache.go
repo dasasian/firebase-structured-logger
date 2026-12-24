@@ -219,6 +219,9 @@ func placeOfMap(releaseID, fileName string) mapPlace {
 }
 
 func (s *mapStore) storedMap(ctx context.Context, releaseID, fileName string) *sourceMap {
+	if writesLocalFile(currentSettings().LogLocalDir) {
+		return nil
+	}
 	place := placeOfMap(releaseID, fileName)
 	from := openBucket(place.bucket)
 	if from == nil {
@@ -275,15 +278,18 @@ func (s *mapStore) find(ctx context.Context, releaseID, fileName string) release
 	if stored := s.storedMap(ctx, releaseID, fileName); stored != nil {
 		return releaseMap{sourceMap: stored}
 	}
+	storageWasAsked := !writesLocalFile(currentSettings().LogLocalDir)
 	if embedded != nil {
-		if s.once("fallback|" + releaseID + "|" + marker) {
+		if storageWasAsked && s.once("fallback|"+releaseID+"|"+marker) {
 			notice("Stack is from release '%s' but the deployed maps are for '%s', and Storage has no map for '%s'. "+
 				"The deployed maps are used, so line numbers may be wrong if the bundle changed between releases.",
 				releaseID, marker, releaseID)
 		}
 		return releaseMap{embedded, true}
 	}
-	s.warnNothingFound(releaseID, fileName)
+	if storageWasAsked {
+		s.warnNothingFound(releaseID, fileName)
+	}
 	return releaseMap{}
 }
 

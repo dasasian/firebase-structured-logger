@@ -1,0 +1,27 @@
+{"sent": ["screenshot.png"], "saved": ["screenshot.png"]}
+{"sent": ["grüße 日本.txt"], "saved": ["grüße 日本.txt"]}
+{"sent": ["../../x"], "saved": [".._.._x"]}
+{"sent": ["..\\..\\x"], "saved": [".._.._x"]}
+{"sent": ["/etc/passwd"], "saved": ["_etc_passwd"]}
+{"sent": ["C:\\temp\\a.txt"], "saved": ["C__temp_a.txt"]}
+{"sent": ["."], "saved": ["_"]}
+{"sent": [".."], "saved": ["__"]}
+{"sent": ["..."], "saved": ["___"]}
+{"sent": [""], "saved": ["_"]}
+{"sent": ["a. ."], "saved": ["a___"]}
+{"sent": [".env"], "saved": [".env"]}
+{"sent": ["a\u0000b\nc"], "saved": ["a_b_c_"]}
+{"sent": ["<a>|b?*\""], "saved": ["_a__b___"]}
+{"sent": ["CON"], "saved": ["_CON"]}
+{"sent": ["nul.txt"], "saved": ["_nul.txt"]}
+{"sent": ["Com1 .log"], "saved": ["_Com1 .log"]}
+{"sent": ["console.log"], "saved": ["console.log"]}
+{"sent": ["__proto__"], "saved": ["__proto__"]}
+{"sent": ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.png"], "saved": ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.png"]}
+{"sent": ["éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"], "saved": ["éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"]}
+{"sent": ["a.yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"], "saved": ["a.yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"]}
+{"sent": ["a/b", "a_b"], "saved": ["a_b", "a_b-2"]}
+{"sent": ["r_v.png", "r/v.png", "r\\v.png"], "saved": ["r_v-3.png", "r_v.png", "r_v-2.png"]}
+{"sent": ["..", "__"], "saved": ["__", "__-2"]}
+{"sent": ["", "_"], "saved": ["_", "_-2"]}
+{"sent": [".a:", ".a_"], "saved": [".a_", ".a_-2"]}

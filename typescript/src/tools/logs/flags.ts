@@ -45,6 +45,7 @@ export const ATTACHMENT_FLAGS: FlagSet = {
   flags: {
     bucket: 'value',
     project: 'value',
+    local: 'switch',
   },
 }
 

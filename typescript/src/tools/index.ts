@@ -66,9 +66,10 @@ Commands:
       --select with no value lists the fields. Project: --project, else .firebaserc.
   fsl logs schema [--refresh] [--add name [meaning]]... [--remove name] [--json] [--local]
       Every label key in the last 500 entries of the last 7 days, with counts and samples.
-  fsl logs attachments <logId> [--bucket <name>]
-      Download an entry's files to .fsl-logs/attachments/<logId>/ through gcloud storage, signed in
-      as above (the key file's account needs read access to the bucket).
+  fsl logs attachments <logId> [--bucket <name>] [--local]
+      With --local, name the files a development server saved in .fsl-logs/attachments/<logId>/;
+      no cloud is asked. Without it, download an entry's files there through gcloud storage, signed
+      in as above (the key file's account needs read access to the bucket).
 
 
 `

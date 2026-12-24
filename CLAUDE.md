@@ -1122,7 +1122,11 @@ no option: a developer who wants to try a real bucket leaves `logLocalDir` out.
 `fsl logs attachments <logId> --local` names the files that are there and asks no cloud.
 
 The name of a file comes from whoever sent the entry. A name can hold `../`, so on disk each character that could
-lead out of the folder becomes `_`, and a file is never written outside its entry's folder.
+lead out of the folder becomes `_`, and a file is never written outside its entry's folder. So do the other
+characters Windows refuses and a name's last dots and spaces; a device name such as `CON` gets `_` in front, and a
+name is cut to 200 bytes. Of two names that are one on the disk, the second gets `-2`: the disk is asked, by
+creating the file only if it is new, because what is one name differs between disks. Node and Go give the same
+names, held by `go/testdata/localfiles/names.jsonl`.
 
 An entry too long for one printed line is whole in the local file, so no full copy is saved, and the warning says
 where the whole entry is.

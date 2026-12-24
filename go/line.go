@@ -122,7 +122,11 @@ func write(ctx context.Context, line record) {
 		saves = request.saves
 	}
 	if len(line.extras.attachments) > 0 {
-		if to := openBucket(inBucket(config.Bucket, config.Attachments.Bucket)); to != nil {
+		if writesLocalFile(config.LogLocalDir) {
+			if saveBesideLocalFile(config.LogLocalDir, logID, line.extras.attachments) > 0 {
+				labels["hasAttachments"] = "true"
+			}
+		} else if to := openBucket(inBucket(config.Bucket, config.Attachments.Bucket)); to != nil {
 			labels["hasAttachments"] = "true"
 			files := map[string][]byte{}
 			for name, content := range line.extras.attachments {
@@ -163,7 +167,7 @@ func write(ctx context.Context, line record) {
 			finished.Labels["hasAttachments"] = "true"
 		}
 		encoded, err = marshal(shrunk(finished, line.stack))
-		defer saveOverflow(saves, to, name, full)
+		defer saveOverflow(saves, config.LogLocalDir, to, name, full)
 	}
 	if err != nil {
 		notice("A log line was not written: %v", err)

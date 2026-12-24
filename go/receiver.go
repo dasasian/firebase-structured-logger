@@ -285,12 +285,16 @@ func writeReceived(ctx context.Context, saves *saveList, entry receivedEntry) {
 	logID := newLogID(time.Now())
 	labels.set("logId", logID)
 	if entry.attachments.size() > 0 {
-		if to := openBucket(inBucket(config.Bucket, config.Attachments.Bucket)); to != nil {
-			labels.set("hasAttachments", "true")
-			files := map[string][]byte{}
-			for _, name := range entry.attachments.keys {
-				files[name] = decodedAsNode(entry.attachments.text(name))
+		files := map[string][]byte{}
+		for _, name := range entry.attachments.keys {
+			files[name] = decodedAsNode(entry.attachments.text(name))
+		}
+		if writesLocalFile(config.LogLocalDir) {
+			if saveBesideLocalFile(config.LogLocalDir, logID, files) > 0 {
+				labels.set("hasAttachments", "true")
 			}
+		} else if to := openBucket(inBucket(config.Bucket, config.Attachments.Bucket)); to != nil {
+			labels.set("hasAttachments", "true")
 			saves.start(func() { saveFiles(to, config.Attachments.Prefix, logID, files) })
 		}
 	}
@@ -345,11 +349,15 @@ func shortenedAndSaved(config Config, saves *saveList, line *object, full []byte
 	}
 	flagged.set(labelsField, labels)
 	shortened := shrunkReceived(flagged)
-	saveOverflow(saves, to, name, full)
+	saveOverflow(saves, config.LogLocalDir, to, name, full)
 	return shortened
 }
 
+// overflowPlace has no bucket when the full copy is not to be saved, or cannot be.
 func overflowPlace(config Config, logID string) (*bucket, string) {
+	if writesLocalFile(config.LogLocalDir) {
+		return nil, ""
+	}
 	name := objectName(config.Attachments.Prefix, defaultAttachmentPrefix, logID, overflowObjectName)
 	if where := inBucket(config.Bucket, config.Attachments.Bucket); where != "" {
 		return openBucket(where), name
@@ -357,9 +365,9 @@ func overflowPlace(config Config, logID string) (*bucket, string) {
 	return nil, name
 }
 
-func saveOverflow(saves *saveList, to *bucket, name string, full []byte) {
+func saveOverflow(saves *saveList, localFolder string, to *bucket, name string, full []byte) {
 	if to == nil {
-		warnOverBudget("")
+		warnOverBudget(localFilePath(localFolder))
 		return
 	}
 	saves.start(func() {

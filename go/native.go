@@ -95,6 +95,9 @@ func (s *mapStore) warnOncePerBuild(uuid string, warn func()) {
 }
 
 func (s *mapStore) warnNoBuildMap(line nativeLine, fileName string) {
+	if writesLocalFile(currentSettings().LogLocalDir) {
+		return
+	}
 	place := placeOfMap(line.uuid, fileName)
 	storage := "not available (no bucket or no sign-in)"
 	if place.bucket != "" && openBucket(place.bucket) != nil {

@@ -371,6 +371,7 @@ The build must write source maps; in Vite that is `build: { sourcemap: true }`, 
 - In Cloud Functions the project's default bucket needs no setup and no `initializeApp()`: it is the `storageBucket` of `FIREBASE_CONFIG`. A bucket the app names, or else an app `initializeApp()` set up, comes first.
 - On the backend, the log receivers and `withLogging` end a request only once the files it saved are saved, 10 seconds at most: a server can lose the CPU once it has answered. A save that fails is a warning and the request still succeeds. `configureAttachments({ answerBeforeSaved: true })` turns the wait off.
 - On the client, `initLogger({ maxAttachmentBytes })` is the most the attachments of one entry hold together, before base64; default 7,000,000. They are taken in the order given; one that does not fit is left out, with one console warning, and named in `labels.attachmentsFailed`. The entry is still sent.
+- While a backend writes the local log file (`logLocalDir` in a development process), the files are saved in `{logLocalDir}/attachments/{logId}/` and nothing goes to Cloud Storage, also with a bucket named. It needs no bucket and no sign-in. `fsl logs attachments <logId> --local` names them.
 
 ### Fits when
 - Error handlers around a canvas, camera, file upload or large request: `toBlob(`, `new Blob(`, `JSON.stringify(` of a store or cart passed into a log label or `context`.
@@ -530,7 +531,7 @@ test('logs the probe', async () => {
 
 ### Gives
 - `initLogger` for the backend, then `logInfo`, `logWarn`, `logError`, `logDebug` writing the same entry shape as the client.
-- With `logLocalDir` set, a development process writes entries to `{logLocalDir}/dev.jsonl`, which `fsl logs --local` reads: in the Functions emulator instead of Cloud Logging, on any other server besides the normal output. A process is in development when `K_SERVICE` is unset and `NODE_ENV` is neither `production` nor `test`. Jest and Vitest set `NODE_ENV=test`, so a test run writes no file. With no `logLocalDir`, no file is written.
+- With `logLocalDir` set, a development process writes entries to `{logLocalDir}/dev.jsonl`, which `fsl logs --local` reads: in the Functions emulator instead of Cloud Logging, on any other server besides the normal output. A process is in development when `K_SERVICE` is unset and `NODE_ENV` is neither `production` nor `test`. Jest and Vitest set `NODE_ENV=test`, so a test run writes no file. With no `logLocalDir`, no file is written. While the file is written, nothing is saved to Cloud Storage or read from it: an entry's files go to `{logLocalDir}/attachments/{logId}/`, source maps are read from `sourcemaps/current/` only, and deleting an old log file deletes the files of its entries.
 
 ### Fits when
 - `functions/` directory with `firebase.json` containing `"functions"`.

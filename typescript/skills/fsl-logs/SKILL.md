@@ -88,4 +88,5 @@ the copies, the summaries and a last line with the true count.
 ## 5. Files an entry saved
 
 When `labels.hasAttachments` is `true`, run `fsl logs attachments <labels.logId>`. It
-downloads to `.fsl-logs/attachments/<logId>/` and prints each file's path.
+downloads to `.fsl-logs/attachments/<logId>/` and prints each file's path. For an entry
+found with `--local`, add `--local`: the files are already there.
