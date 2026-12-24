@@ -111,15 +111,16 @@ interface PrintedLine {
   timestamp?: { seconds: number; nanos?: number }
   time?: string
   'logging.googleapis.com/labels'?: Record<string, string>
+  'logging.googleapis.com/trace'?: string
 }
 
 /** A printed line as Cloud Logging would give it back: with no time of its own, it gets the time it arrived. */
 function entryOf(line: string): SmokeEntry | undefined {
   if (!line.startsWith('{')) return undefined
   const printed = JSON.parse(line) as PrintedLine & SmokeEntryData
-  const { severity, timestamp, time, 'logging.googleapis.com/labels': labels, ...data } = printed
+  const { severity, timestamp, time, 'logging.googleapis.com/labels': labels, 'logging.googleapis.com/trace': trace, ...data } = printed
   const own = timestamp ? new Date(timestamp.seconds * 1000 + (timestamp.nanos ?? 0) / 1e6).toISOString() : time
-  return { data, metadata: { severity, labels, timestamp: own ?? new Date().toISOString() } }
+  return { data, metadata: { severity, labels, trace, timestamp: own ?? new Date().toISOString() } }
 }
 
 interface Server {
@@ -172,7 +173,10 @@ function identityGate(behind: string): http.Server {
       if (req.headers.authorization !== `Bearer ${IDENTITY_TOKEN}`) return void res.writeHead(401).end()
       const answer = await fetch(`${behind}${req.url}`, {
         method: req.method,
-        headers: { 'Content-Type': req.headers['content-type'] ?? 'application/json' },
+        headers: {
+          'Content-Type': req.headers['content-type'] ?? 'application/json',
+          ...(req.headers['x-cloud-trace-context'] ? { 'X-Cloud-Trace-Context': String(req.headers['x-cloud-trace-context']) } : {}),
+        },
         body: req.method === 'POST' ? new Uint8Array(body) : undefined,
       })
       res.writeHead(answer.status).end(await answer.text())
@@ -250,7 +254,7 @@ async function breakClientChecks(run: ClientRun, entries: SmokeEntry[], facts: C
     `not seen: ${unseen.join('; ')}`)
 }
 
-async function breakTraceChecks(language: string, runId: string, entries: SmokeEntry[]): Promise<void> {
+async function breakTraceChecks(language: string, runId: string, requestTrace: string, entries: SmokeEntry[]): Promise<void> {
   const traceLine = (e: SmokeEntry) => e.metadata?.labels?.trace !== undefined
   const breakages: Array<[string, (copy: SmokeEntry[]) => SmokeEntry[]]> = [
     ['"still waiting" in the message', (e) => change(e, traceLine, (entry) => void (entry.data!.message += ', still waiting'))],
@@ -258,10 +262,11 @@ async function breakTraceChecks(language: string, runId: string, entries: SmokeE
     ['no timing', (e) => change(e, traceLine, (entry) => void (entry.data!.context = {}))],
     ['two lines', (e) => [...e, ...e.filter(traceLine)]],
     ['no line', (e) => e.filter((entry) => !traceLine(entry))],
+    ['a line with no trace', (e) => change(e, traceLine, (entry) => void delete entry.metadata!.trace)],
   ]
   const unseen: string[] = []
   for (const [what, broken] of breakages) {
-    const failures = await failuresOf((check) => checkWorkTrace(runId, broken(structuredClone(entries)), check))
+    const failures = await failuresOf((check) => checkWorkTrace(runId, requestTrace, broken(structuredClone(entries)), check))
     if (failures.length === 0) unseen.push(what)
   }
   assert(`${language} /work: each of ${breakages.length} breakages fails a check`, unseen.length === 0, `not seen: ${unseen.join('; ')}`)
@@ -274,6 +279,8 @@ async function main(folder: string, children: ChildProcess[], listening: http.Se
   const serverEnv = {
     STORAGE_EMULATOR_HOST: await listen(storage),
     GCE_METADATA_HOST: '127.0.0.1:1',
+    GCLOUD_PROJECT: '',
+    GOOGLE_CLOUD_PROJECT: '',
     FSL_SMOKE_BUCKET: BUCKET,
     FSL_SMOKE_APP_ID: APP_ID,
   }
@@ -299,12 +306,16 @@ async function main(folder: string, children: ChildProcess[], listening: http.Se
   ]
   for (const { language, server, url } of works) {
     const runId = `${ulid()}-${language.toLowerCase()}`
-    const res = await fetch(`${url}/work?run=${runId}`, { method: 'POST', headers: { Authorization: `Bearer ${IDENTITY_TOKEN}` } })
+    const traceId = createHash('md5').update(runId).digest('hex')
+    const res = await fetch(`${url}/work?run=${runId}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${IDENTITY_TOKEN}`, 'X-Cloud-Trace-Context': `${traceId}/1;o=1` },
+    })
     assert(`${language}: /work is answered 204`, res.status === 204, `got ${res.status}`)
     await new Promise((resolve) => setTimeout(resolve, 300))
     const lines = server.entries.filter((e) => e.metadata?.labels?.smokeRunId === runId)
-    checkWorkTrace(runId, lines, (name, condition, detail) => assert(`${language}: ${name}`, condition, detail))
-    await breakTraceChecks(language, runId, lines)
+    checkWorkTrace(runId, traceId, lines, (name, condition, detail) => assert(`${language}: ${name}`, condition, detail))
+    await breakTraceChecks(language, runId, traceId, lines)
   }
 
   console.log('\n  --- the real clients ---')

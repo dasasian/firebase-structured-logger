@@ -1168,6 +1168,23 @@ wrapped handler throws, after it was logged, so it answers and has nothing to lo
 handler that calls `res.json()` has answered. `withLogging` still waits for the files before it returns, and
 the docs say what Cloud Run can do in between.
 
+**A web handler's parameters carry their types**, `(req: Request, res: Response)`. TypeScript cannot take them
+from `app.post(…)`, whose own signature is generic, or from `onRequest(…)`: the callable's signature, which is
+generic too and has to be tried first, has already given the parameters no type. With the web signature first,
+a callable's `request` lost `CallableRequest`. So the second overload reads the types the handler states, and a
+handler without them is a compile error, not an `any`.
+
+**Who answers a throw is the framework.** Express 5 catches the rejected promise and answers with the error's
+`status`. Express 4 does not, so a throw ends the process, as it does for every `async` handler without fsl;
+an Express 4 app passes it on with `.catch(next)`, also for a handler that is not `async`, since a wrapped one
+always returns a promise. An `onRequest` has no error handler: Google's Functions Framework answers every
+throw with 500, also a refusal, so there the handler answers a refusal itself.
+
+**The project of the trace name is asked for when the handler is wrapped**, on Cloud Run with no project
+variable, and only a request with a trace that arrives before the answer waits for it, a second at most. So the
+first line of a new instance has the full name, and every other request starts at once. Where Firebase's logger
+adds its own trace, in an `onRequest` and a task, it writes the same field over fsl's: a line has one.
+
 ## Views are read when an entry is written
 
 `/client/views` keeps no state about what is open: no listeners, no observers, no

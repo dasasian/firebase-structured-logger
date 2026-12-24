@@ -187,8 +187,14 @@ interface Timing {
   waiting?: string[]
 }
 
-/** The lines `/work` of a Cloud Run service wrote for one run: its trace is one WARNING. */
-export function checkWorkTrace(runId: string, entries: SmokeEntry[], check: Check): void {
+/**
+ * The lines `/work` of a Cloud Run service wrote for one run: its trace is one WARNING, and
+ * every line carries `requestTrace`, the trace of the request that was sent.
+ */
+export function checkWorkTrace(runId: string, requestTrace: string, entries: SmokeEntry[], check: Check): void {
+  check('every line of the request carries its trace',
+    entries.length > 0 && entries.every((e) => e.metadata?.trace === requestTrace),
+    `expected ${requestTrace}, got: ${entries.map((e) => e.metadata?.trace).join(', ')}`)
   const traced = entries.filter((e) => e.metadata?.labels?.trace !== undefined)
   const line = traced[0]
   const labels = line?.metadata?.labels ?? {}

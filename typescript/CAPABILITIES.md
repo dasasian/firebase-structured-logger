@@ -562,7 +562,8 @@ logError(err, { orderId })
 
 ### Gives
 - `withLogging` binds `functionName`, the verified `userId` and any labels to everything logged inside one handler call; they cannot leak into another request.
-- `withLogging` logs what the handler throws, with those labels, and throws the same value again. A plain `Error` or an error with a status of 500 or more is an `ERROR`; an `HttpsError` with a 4xx code is a `WARNING` with its code and status and no stack. An error already given to `logError(` is not logged again.
+- `withLogging` logs what the handler throws, with those labels, and throws the same value again. It is a `WARNING` with its code and status and no stack when the error says it is a refusal: an `HttpsError` with a 4xx code, or `expose: true` with a `status` under 500, which the errors of the `http-errors` package and of Express (a broken JSON body) have. Anything else is an `ERROR`, also an error with a bare `status`. An error already given to `logError(` is not logged again, and an error given to `next(error)` is not logged.
+- `withLogging` wraps a web request's handler, `(req, res, next)`, in Express, a plain Node server and a Firebase `onRequest`. Every argument arrives unchanged and fsl does not touch the response. The lines carry the trace of the request's `X-Cloud-Trace-Context` or `traceparent` header, so they group with the platform's request log. `userId` is `req.auth.uid` only.
 - `httpsLogFunction(url, token)` or `httpsLogFunction(url, { token, headers })`, from `/client`, is the ready `logFunction` that sends to `createHttpLogHandler`, or to Go's `NewHTTPLogHandler`. It posts the entry as JSON; `url` can be relative. `token` gives the sign-in token, sent as `Authorization: Bearer …`, with no header when it gives nothing; `headers` gives more headers. Both are asked for each send. The entry is kept and sent again when the answer is outside 200 to 299, when it is a redirect, when the server cannot be reached or has not answered in 2 minutes, and when `token` or `headers` throws. It needs no Firebase.
 - `createClientLogFunction` is a ready callable that receives browser logs. `createHttpLogHandler` is an `(req, res)` handler for any Node server on Google Cloud, for backends that are not Cloud Functions. It needs no framework: it reads the body itself, up to 10 MB of JSON whatever the `Content-Type`, and uses a body a framework has parsed as it is. It asks `authorize` before it reads the body, and lets a browser send any header.
 - An entry can add fields to its line and replace none of fsl's or Google's. A reserved field in `jsonPayload` (such as `severity`, `message`, `timestamp`, `stack_trace`, `serviceContext` or `logging.googleapis.com/*`) and a damaged part (a breadcrumb that is no object, a stack that is no text, a label that is an object) are left out and the rest is written. `labels.ignoredFields` names them, `jsonPayload.ignoredFields` keeps their values. An entry is refused (400) only when `message` is missing or is no string, or `severity` is missing or unknown. An empty message, as `new TypeError()` has, is written as the error's name, else the `errorType` label, else `(no message)`.
@@ -572,6 +573,7 @@ logError(err, { orderId })
 - `onCall(`, `onSchedule(` or `onTaskDispatched(` handlers whose body is not wrapped in `withLogging(`.
 - A `catch (` block inside an `onCall(` handler whose only work is `logError(` and `throw`.
 - `export const logFrontendEvent` absent from the functions entry file, while the client sets `logFunction: httpsCallable(`.
+- `app.get(`, `app.post(`, `router.` or `onRequest(` handlers that are not wrapped in `withLogging(`, or a helper of the app's own that calls `withLogging(` around an Express route.
 - `express()` or `new Hono()` servers on Cloud Run with a client that sends its logs with `httpsLogFunction(` or its own `fetch`.
 - A `logFunction` that calls `fetch(`.
 
@@ -595,6 +597,21 @@ export const nightly = onSchedule(
 
 export const logFrontendEvent = createClientLogFunction({ bucket: 'my-app.firebasestorage.app' })
 ```
+A web request, in an Express app or in an `onRequest(`. The handler's parameters carry their types: TypeScript cannot take them from `app.post(` or `onRequest(`.
+```ts
+import { withLogging, logInfo } from '@dasasian/firebase-structured-logger/functions'
+import type { Request, Response } from 'express'
+
+app.post(
+  '/orders',
+  withLogging((req) => ({ functionName: 'orders', labels: { orgId: req.get('x-org') } }), async (req: Request, res: Response) => {
+    logInfo('order placed')
+    res.sendStatus(201)
+  }),
+)
+```
+Express 5 answers what the handler throws. Express 4 does not catch a rejected promise, so there keep the wrapped handler and pass it on: `app.post('/orders', (req, res, next) => { orders(req, res).catch(next) })`.
+
 Cloud Run or any Node server:
 ```ts
 import { createServer } from 'http'
@@ -631,11 +648,16 @@ With neither, `httpsLogFunction('/fsl-client-logs')` is enough. An app can still
 - A middleware that reads the request body and does not set `req.body`, mounted before `createHttpLogHandler` → nothing is left to read and every entry is answered 500 and waits on the device → mount the handler first.
 - A sign-in check in front of `createHttpLogHandler` that also checks `OPTIONS` → the browser's preflight carries no token, so it is refused and the browser sends no log → let `OPTIONS` through to the handler.
 - `withLogging` inside `onSchedule(` or `onTaskDispatched(` without the event type → `request` is typed as `CallableRequest` and `tsc` rejects it → pass `ScheduledEvent` (from `firebase-functions/v2/scheduler`) or `Request<Data>` (from `firebase-functions/v2/tasks`) as the second type argument.
-- `withLogging` around an `onRequest(` handler → it takes one argument and `onRequest` handlers take `(req, res)` → leave it unwrapped.
-- `withLogging` used outside Cloud Functions → it is a Cloud Functions tool → use `logInfo` and friends directly.
+- A wrapped web handler with no types on `req` and `res` → `tsc` reports TS7006, because it cannot take them from `app.post(` or `onRequest(` → write them: `async (req: Request, res: Response) =>`.
+- A wrapped handler mounted directly in an Express 4 app, `app.post('/orders', withLogging(` → a throw is a rejected promise, which Express 4 does not catch, so the process ends → `app.post('/orders', (req, res, next) => { orders(req, res).catch(next) })`.
+- An `HttpsError` thrown in an Express route → Express reads `status`, which it does not have, and answers 500 → throw an error with `status` and `expose: true`, as `createError(404, 'No such order')` of the `http-errors` package makes.
+- A refusal thrown in an `onRequest(` handler → there is no error handler, and every throw is answered 500 → answer it in the handler, `res.status(404).send(…)`.
+- An error with a `status` and no `expose`, thrown to refuse a web request → it is logged as an `ERROR`, because the error of a failed call to another server looks the same → add `expose: true`.
+- `withLogging(` around an Express error handler, `(err, req, res, next)` → Express knows one by its four parameters, which the wrapped function does not have → leave it unwrapped.
+- A web handler that answers, then logs a file with `attachments` → `withLogging` waits for the upload, but Cloud Run can take the CPU once the response is sent → log it before `res.send(` or `res.json(`.
 - `try { … } catch (err) { logError(err); throw err }` in a handler wrapped by `withLogging` → the block exists only to log, and `withLogging` logs the throw already, once, with the request's labels → remove the `try`/`catch`.
 - A refusal thrown as a plain `Error`, such as `throw new Error('not allowed')` → it is logged as an `ERROR`, and Firebase answers the caller `internal` and writes its own `Unhandled error` entry → throw an `HttpsError` with a 4xx code, such as `permission-denied`; it is logged as a `WARNING` and the caller gets that code.
-- `userId` passed as a label inside `withLogging` → taken from `request.auth.uid` already (absent in a schedule) → remove it.
+- `userId` passed as a label inside `withLogging` → taken from `request.auth.uid` already (absent in a schedule) → remove it. A sign-in of another kind, such as `req.user.id`, is no `auth.uid`, and giving it as the label `userId` is right.
 - A handler that calls `logInfo(` with no `withLogging(` around it → entries carry no `functionName` or `userId` → wrap it.
 - `bucketName:` in a `createClientLogFunction(`, `createClientLogHandler(` or `createHttpLogHandler(` config → deprecated, removed in 2.0 → `bucket`.
 - `ClientLogRequest` type → deprecated, removed in 2.0 → `LogRequest`.

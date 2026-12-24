@@ -60,7 +60,8 @@ difference between them fails the run:
 
 Both are built from the working tree. Each serves `/fsl-client-logs`, the receiver of the apps'
 entries, and `/work`, a request that logs a line of its own with a file and runs one trace with
-a slow step. The Node one proves the
+a slow step. On both, `/work` is a wrapped web request (`withLogging` around `(req, res)`), and
+its lines must carry the trace of Cloud Run's request log. The Node one proves the
 fallback paths too: JSON lines instead of `write()`, and Storage through
 `@google-cloud/storage` with a named bucket (#39). The Go one is the only place its sign-in
 to Storage runs for real.

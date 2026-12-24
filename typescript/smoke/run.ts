@@ -735,8 +735,9 @@ async function cloudRunLeg(service: CloudRunService): Promise<void> {
     errorType,
     smokeRunId: run,
   })
-  const send = async (what: string, address: string, body?: unknown): Promise<boolean> => {
-    const res = await fetch(address, { method: 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body) })
+  const send = async (what: string, address: string, body?: unknown, sentTraceId = traceId): Promise<boolean> => {
+    const traced = { ...headers, 'X-Cloud-Trace-Context': `${sentTraceId}/1;o=1` }
+    const res = await fetch(address, { method: 'POST', headers: traced, body: body === undefined ? undefined : JSON.stringify(body) })
     check(`${what} is answered 204`, res.status === 204, `got ${res.status}: ${(await res.text()).slice(0, 200)}`)
     return res.status === 204
   }
@@ -784,7 +785,9 @@ async function cloudRunLeg(service: CloudRunService): Promise<void> {
     jsonPayload: { error: { message: '', name: 'TypeError', stack: '' } },
   })
   const own = `own-${run}`
-  await send('a request that logs a file of its own', `${url}/work?run=${run}`)
+  const workTraceId = createHash('sha256').update(`${run}-work`).digest('hex').slice(0, 32)
+  const workTrace = `projects/${PROJECT}/traces/${workTraceId}`
+  await send('a request that logs a file of its own', `${url}/work?run=${run}`, undefined, workTraceId)
   check('that file is there when the answer has come', await savedPath(`${own}.txt`) !== undefined)
 
   // Polled until Error Reporting has stamped a group, which also waits out ingestion.
@@ -848,7 +851,11 @@ async function cloudRunLeg(service: CloudRunService): Promise<void> {
     `got: ${JSON.stringify(ownLine?.metadata?.labels)}`)
 
   await firstEntry(`${ofWork} AND labels.trace="${WORK_TRACE}"`)
-  checkWorkTrace(run, await listEntriesRest(ofWork), check)
+  checkWorkTrace(run, workTrace, await listEntriesRest(ofWork), check)
+  const ofWorkTrace = await listEntriesRest(`trace="${workTrace}"`)
+  check("Cloud Run's request log for the wrapped route has the trace of its lines",
+    ofWorkTrace.some((e) => String(e.metadata?.logName ?? '').endsWith('run.googleapis.com%2Frequests')),
+    `logs: ${ofWorkTrace.map((e) => String(e.metadata?.logName ?? '').split('/').pop()).join(', ')}`)
 }
 
 // --- A 300 KB entry: shortened, still JSON, the full copy in Storage (#21) ---
