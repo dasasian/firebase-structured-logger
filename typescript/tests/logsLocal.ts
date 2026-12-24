@@ -112,12 +112,13 @@ async function testRotationToleratesFilesAnotherWorkerAlreadyMoved() {
 
     for (const day of ['01', '02', '03']) fs.writeFileSync(path.join(dir, `dev-2020-01-${day}.jsonl`), '')
     fs.writeFileSync(path.join(dir, 'dev.jsonl'), '{}\n')
-    initLogger({ appId: 'local-app', logLocalDir: dir, logMaxRotatedFiles: 2 })
+    initLogger({ appId: 'local-app', logLocalDir: dir, logMaxRecordsPerFile: 1, logMaxRotatedFiles: 2 })
+    writeLog({ message: 'the next', severity: 'ERROR', labels: {} as never })
   } finally {
     console.warn = savedWarn
   }
   const backups = fs.readdirSync(dir).filter((f) => f.startsWith('dev-')).sort()
-  assert('the current file was moved aside', !fs.existsSync(path.join(dir, 'dev.jsonl')))
+  assert('the full file was moved aside', fs.readFileSync(path.join(dir, 'dev.jsonl'), 'utf-8').includes('"the next"'))
   assert('only the newest two backups remain', backups.length === 2 && !backups.includes('dev-2020-01-01.jsonl'), backups.join(','))
   assert('and nothing was warned', warnings.length === 0, warnings.join('|'))
 }

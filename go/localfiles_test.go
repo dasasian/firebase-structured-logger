@@ -254,8 +254,9 @@ func TestRotationDeletesTheFilesOfItsEntries(t *testing.T) {
 	for i := range maxRotatedFiles {
 		os.WriteFile(filepath.Join(folder, "dev-2000-02-0"+strconv.Itoa(i+1)+".jsonl"), nil, 0o644)
 	}
-	os.WriteFile(filepath.Join(folder, "dev.jsonl"), []byte("{}\n"), 0o644)
+	os.WriteFile(filepath.Join(folder, "dev.jsonl"), []byte(strings.Repeat("{}\n", maxRecords)), 0o644)
 	setUp(t, Config{LogLocalDir: folder})
+	capture(t, func() { LogWarn(context.Background(), "the next") })
 	for folderPath, there := range map[string]bool{stays: true, gone: false, outside: true} {
 		if _, err := os.Stat(folderPath); os.IsNotExist(err) == there {
 			t.Error(folderPath, err)

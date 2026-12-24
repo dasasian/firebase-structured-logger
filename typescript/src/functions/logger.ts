@@ -384,6 +384,9 @@ interface FunctionsLoggerConfig {
    * go to `attachments/<logId>/` in this folder, which `fsl logs attachments
    * <logId> --local` names, and source maps are read from `sourcemaps/current/`
    * only. Deleting an old log file deletes the files of its entries.
+   *
+   * A server that starts again goes on with the file that is there. A new one
+   * begins only when it holds `logMaxRecordsPerFile` entries.
    */
   logLocalDir?: string;
   logMaxRecordsPerFile?: number; // default 2000

@@ -156,17 +156,65 @@ async function testRotationDeletesTheFilesOfItsEntries() {
   assert('two entries are left', idsInLogs().length === 2, logFiles().join())
   assert('their folders and the downloaded one stay', folders().join() === expected().join(), folders().join())
 
+  const before = logFiles().join()
   await runApp('start', {}, ran.cwd)
-  assert('a start rotates too', idsInLogs().length === 1 && folders().join() === expected().join(), `${logFiles()} ${folders()}`)
+  assert('a start renames and deletes nothing', logFiles().join() === before && folders().join() === expected().join(), `${logFiles()} ${folders()}`)
+
+  const limitsOfOne = { FSL_MAX_RECORDS: '1', FSL_MAX_ROTATED: '1' }
+  await runApp('oneMore', limitsOfOne, ran.cwd)
+  assert('the next entry rotates the full file', idsInLogs().length === 2 && folders().join() === downloaded + ',' + idsInLogs()[0], `${logFiles()} ${folders()}`)
 
   const [oldest] = logFiles()
   const outside = path.join(ran.cwd, 'keep')
   fs.mkdirSync(outside)
   fs.appendFileSync(path.join(ran.logDir, oldest), 'not JSON\n{"labels":{"logId":"../../keep"}}\n{"labels":{"logId":".."}}\n')
-  fs.writeFileSync(path.join(ran.logDir, 'dev.jsonl'), '{}\n')
   await new Promise((resolve) => setTimeout(resolve, 5))
-  await runApp('start', {}, ran.cwd)
+  await runApp('oneMore', limitsOfOne, ran.cwd)
   assert('a logId that fsl did not write deletes nothing', fs.existsSync(outside) && folders().join() === downloaded, folders().join())
+}
+
+async function testAnEntryAndItsFileSurviveRestarts() {
+  console.log('\nTest: an entry and its files are there after 10 starts that each log one entry')
+  for (const [name, variables] of [['development', {}], ['emulator', { FUNCTIONS_EMULATOR: 'true' }]] as const) {
+    const first = await runApp('files', variables)
+    const { logId } = entriesIn(first.logDir)[0].labels
+    for (let i = 0; i < 10; i++) await runApp('oneMore', variables, first.cwd)
+    assert(`${name}: one log file`, fs.readdirSync(first.logDir).filter((file) => file.endsWith('.jsonl')).join() === 'dev.jsonl', fs.readdirSync(first.logDir).join())
+    const read = await runFsl(['--local', '--where', `labels.logId=${logId}`, '--select', 'message'], { cwd: first.cwd })
+    assert(`${name}: fsl logs --local still shows the entry`, read.stdout.join() === '{"message":"feedback"}', read.stdout.concat(read.stderr).join('\n'))
+    const listed = await runFsl(['attachments', logId, '--local'], { cwd: first.cwd })
+    assert(`${name}: and its file`, listed.code === 0 && listed.stdout.join().includes('screenshot.png'), listed.stderr.join('\n'))
+    assert(`${name}: every entry is there`, entriesIn(first.logDir).length === 12, String(entriesIn(first.logDir).length))
+  }
+}
+
+async function testAFullFileAndHalfALine() {
+  console.log('\nTest: a start with a full file begins a new one, and half a line swallows no entry')
+  const full = await runApp('oneMore', { FSL_MAX_RECORDS: '1' })
+  await runApp('oneMore', { FSL_MAX_RECORDS: '1' }, full.cwd)
+  const rotated = fs.readdirSync(full.logDir).filter((file) => file.startsWith('dev-'))
+  assert('one file was put away', rotated.length === 1 && entriesIn(full.logDir, rotated[0]).length === 1, fs.readdirSync(full.logDir).join())
+  assert('the new one has the new entry', entriesIn(full.logDir).length === 1)
+
+  fs.appendFileSync(path.join(full.logDir, 'dev.jsonl'), '{"message":"cut o')
+  const after = await runApp('oneMore', {}, full.cwd)
+  const lines = fs.readFileSync(path.join(after.logDir, 'dev.jsonl'), 'utf-8').split('\n')
+  assert('the half line stays alone and the next entry is whole', lines.length === 4 && lines[1] === '{"message":"cut o' && JSON.parse(lines[2]).message === 'one more', JSON.stringify(lines).slice(0, 300))
+}
+
+async function testTwoProcessesAtTheLimit() {
+  console.log('\nTest: two processes that write past the limit at once lose no entry and warn of nothing')
+  const cwd = tempProject()
+  const each = 1000
+  const variables = { FSL_MAX_RECORDS: '100', FSL_MAX_ROTATED: '100', FSL_ENTRIES: String(each) }
+  const both = await Promise.all(['a', 'b'].map((writer) => runApp('many', { ...variables, FSL_WRITER: writer }, cwd)))
+  const logDir = both[0].logDir
+  const files = fs.readdirSync(logDir).filter((file) => file.endsWith('.jsonl'))
+  const messages = files.flatMap((file) => entriesIn(logDir, file).map((entry) => entry.message as string))
+  assert('every entry is there once', messages.length === 2 * each && new Set(messages).size === 2 * each, `${messages.length} of ${2 * each}`)
+  const short = files.filter((file) => file !== 'dev.jsonl' && entriesIn(logDir, file).length < 100)
+  assert('no file was put away before it was full', short.length === 0, short.join())
+  assert('no warning', both.every((ran) => !ran.stderr.includes('[fsl]')), both.map((ran) => ran.stderr.split('\n').filter((line) => line.includes('[fsl]')).join()).join())
 }
 
 async function testAttachmentsWithNothingThere() {
@@ -201,6 +249,9 @@ async function main() {
     await testATooLongEntry()
     await testMapsAreNotAskedFor()
     await testRotationDeletesTheFilesOfItsEntries()
+    await testAnEntryAndItsFileSurviveRestarts()
+    await testAFullFileAndHalfALine()
+    await testTwoProcessesAtTheLimit()
     await testAttachmentsWithNothingThere()
   } finally {
     storage.closeAllConnections()

@@ -52,6 +52,8 @@ type Config struct {
 	// with a Bucket: an entry's files go to attachments/<logId>/ in this folder, which
 	// "fsl logs attachments <logId> --local" names, and source maps are read from
 	// sourcemaps/current/ only. Deleting an old log file deletes the files of its entries.
+	// A server that starts again goes on with the file that is there; a new one begins only
+	// when it holds 2,000 entries.
 	LogLocalDir string
 	// Bucket is the Cloud Storage bucket for attachments, for the full copy of a line that
 	// was too long, and for source maps. With none, nothing is saved, only the maps in

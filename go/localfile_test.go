@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -108,11 +109,8 @@ func TestTheLocalLogFileRotates(t *testing.T) {
 		found, _ := filepath.Glob(filepath.Join(folder, "dev-*.jsonl"))
 		return found
 	}
-	if len(rotated()) != maxRotatedFiles || slices.ContainsFunc(rotated(), func(n string) bool { return strings.Contains(n, "01-03") }) {
-		t.Error("at the start:", rotated())
-	}
-	if _, err := os.Stat(filepath.Join(folder, "dev.jsonl")); !os.IsNotExist(err) {
-		t.Error("the current file was not put aside")
+	if len(rotated()) != 7 || len(entriesIn(t, filepath.Join(folder, "dev.jsonl"))) != 1 {
+		t.Error("the start renamed or deleted a file:", rotated())
 	}
 	if ignore, _ := os.ReadFile(filepath.Join(folder, ".gitignore")); string(ignore) != "mine" {
 		t.Error("the app's .gitignore was overwritten")
@@ -122,8 +120,107 @@ func TestTheLocalLogFileRotates(t *testing.T) {
 			LogWarn(context.Background(), "w")
 		}
 	})
-	if got := len(entriesIn(t, filepath.Join(folder, "dev.jsonl"))); got != 1 {
-		t.Errorf("%d entries after %d", got, maxRecords+1)
+	if len(rotated()) != maxRotatedFiles || slices.ContainsFunc(rotated(), func(n string) bool { return strings.Contains(n, "01-03") }) {
+		t.Error("after the file was full:", rotated())
+	}
+	if got := len(entriesIn(t, filepath.Join(folder, "dev.jsonl"))); got != 2 {
+		t.Errorf("%d entries after %d more than the one", got, maxRecords+1)
+	}
+}
+
+func builtLocalFileApp(t *testing.T) func(arguments ...string) *exec.Cmd {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), "localfileapp")
+	if output, err := exec.Command("go", "build", "-o", program, "./testdata/localfileapp").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, output)
+	}
+	return func(arguments ...string) *exec.Cmd {
+		command := exec.Command(program, arguments...)
+		command.Env = append(os.Environ(), "K_SERVICE=", "GOOGLE_CLOUD_PROJECT=example-project")
+		return command
+	}
+}
+
+func runToItsEnd(t *testing.T, command *exec.Cmd) {
+	t.Helper()
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, output)
+	}
+}
+
+func TestAnEntryAndItsFileSurviveRestarts(t *testing.T) {
+	app := builtLocalFileApp(t)
+	folder := filepath.Join(t.TempDir(), "logs")
+	runToItsEnd(t, app(folder, "file"))
+	for range 10 {
+		runToItsEnd(t, app(folder, "one"))
+	}
+	if found, _ := filepath.Glob(filepath.Join(folder, "*.jsonl")); len(found) != 1 {
+		t.Error(found)
+	}
+	entries := entriesIn(t, filepath.Join(folder, "dev.jsonl"))
+	if len(entries) != 11 || entries[0]["message"] != "feedback" || filesIn(t, folder, entries[0])["screenshot.png"] != "png" {
+		t.Error(entries)
+	}
+}
+
+func TestAFullFileAndHalfALineAtTheStart(t *testing.T) {
+	app := builtLocalFileApp(t)
+	folder := filepath.Join(t.TempDir(), "logs")
+	current := filepath.Join(folder, "dev.jsonl")
+	runToItsEnd(t, app(folder, "one"))
+	if err := os.WriteFile(current, []byte(strings.Repeat("{}\n", maxRecords)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runToItsEnd(t, app(folder, "one"))
+	rotated, _ := filepath.Glob(filepath.Join(folder, "dev-*.jsonl"))
+	if len(rotated) != 1 || len(entriesIn(t, rotated[0])) != maxRecords || len(entriesIn(t, current)) != 1 {
+		t.Error("a full file:", rotated)
+	}
+	if err := os.WriteFile(current, []byte(`{"message":"cut o`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runToItsEnd(t, app(folder, "one"))
+	written, _ := os.ReadFile(current)
+	lines := strings.Split(string(written), "\n")
+	if len(lines) != 3 || lines[0] != `{"message":"cut o` || !json.Valid([]byte(lines[1])) || lines[2] != "" {
+		t.Errorf("half a line: %q", lines)
+	}
+}
+
+func TestTwoProcessesAtTheLimit(t *testing.T) {
+	app := builtLocalFileApp(t)
+	folder := filepath.Join(t.TempDir(), "logs")
+	const each = 2500
+	var both [2]*exec.Cmd
+	var output [2]strings.Builder
+	for i, writer := range []string{"a", "b"} {
+		both[i] = app(folder, "many", writer, strconv.Itoa(each))
+		both[i].Stderr = &output[i]
+		if err := both[i].Start(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, command := range both {
+		if err := command.Wait(); err != nil || strings.Contains(output[i].String(), "[fsl]") {
+			t.Error("a warning or a failure:", err)
+		}
+	}
+	found, _ := filepath.Glob(filepath.Join(folder, "*.jsonl"))
+	messages := map[string]bool{}
+	total := 0
+	for _, file := range found {
+		entries := entriesIn(t, file)
+		if filepath.Base(file) != "dev.jsonl" && len(entries) < maxRecords {
+			t.Error("put away before it was full:", file, len(entries))
+		}
+		for _, entry := range entries {
+			messages[entry["message"].(string)] = true
+			total++
+		}
+	}
+	if total != 2*each || len(messages) != 2*each {
+		t.Error(total, len(messages), "of", 2*each)
 	}
 }
 

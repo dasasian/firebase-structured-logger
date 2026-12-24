@@ -16,6 +16,8 @@ const CHARACTERS_NO_FILE_NAME_HOLDS = /[\u0000-\u001f\u007f<>:"/\\|?*]/g;
 const NAMES_WINDOWS_KEEPS_FOR_DEVICES = /^(con|prn|aux|nul|com[0-9]|lpt[0-9]) *(\.|$)/i;
 const LONGEST_FILE_NAME_BYTES = 200;
 const LONGEST_EXTENSION_KEPT_BYTES = 20;
+const ROTATION_LOCK_FOLDER = ".rotating";
+const LOCK_OF_A_KILLED_PROCESS_AFTER_MS = 10_000;
 
 interface LocalFileConfig {
   logLocalDir?: string;
@@ -23,12 +25,21 @@ interface LocalFileConfig {
   logMaxRotatedFiles?: number;
 }
 
+interface LinesCounted {
+  inode: number;
+  bytes: number;
+  lines: number;
+  endsMidLine: boolean;
+}
+
+const NOTHING_COUNTED: LinesCounted = { inode: 0, bytes: 0, lines: 0, endsMidLine: false };
+
 let settings: { folder: string; maxRecords: number; maxRotatedFiles: number } | undefined;
-let currentRecordCount = 0;
+let counted = NOTHING_COUNTED;
 
 /** Where this process writes the local log file from now on; with no folder, or outside development, nowhere. */
 export function openLocalLogFile(config: LocalFileConfig): void {
-  currentRecordCount = 0;
+  counted = NOTHING_COUNTED;
   settings =
     IS_DEVELOPMENT_PROCESS && config.logLocalDir
       ? {
@@ -39,7 +50,6 @@ export function openLocalLogFile(config: LocalFileConfig): void {
       : undefined;
   if (!settings) return;
   makeSelfIgnoringFolder(settings.folder);
-  rotateLogFile(settings.folder, settings.maxRotatedFiles);
 }
 
 /**
@@ -103,17 +113,61 @@ function rotateLogFile(logDir: string, maxRotatedFiles: number): void {
   }
 }
 
+function countLines(file: string, known: LinesCounted): LinesCounted {
+  let descriptor: number;
+  try {
+    descriptor = fs.openSync(file, "r");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return NOTHING_COUNTED;
+    throw err;
+  }
+  try {
+    const { ino, size } = fs.fstatSync(descriptor);
+    const before = ino === known.inode && size >= known.bytes ? known : NOTHING_COUNTED;
+    const added = Buffer.alloc(size - before.bytes);
+    const read = fs.readSync(descriptor, added, 0, added.length, before.bytes);
+    let { lines, endsMidLine } = before;
+    for (let at = added.indexOf("\n"); at !== -1 && at < read; at = added.indexOf("\n", at + 1)) lines++;
+    if (read > 0) endsMidLine = added[read - 1] !== "\n".charCodeAt(0);
+    return { inode: ino, bytes: before.bytes + read, lines, endsMidLine };
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
+function unlessAnotherProcessIsRotating(logDir: string, rotate: () => void): void {
+  const lock = path.join(logDir, ROTATION_LOCK_FOLDER);
+  try {
+    fs.mkdirSync(lock);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    tolerateAnotherWorkerWinning(() => {
+      if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_OF_A_KILLED_PROCESS_AFTER_MS) fs.rmdirSync(lock);
+    });
+    return;
+  }
+  try {
+    rotate();
+  } finally {
+    tolerateAnotherWorkerWinning(() => fs.rmdirSync(lock));
+  }
+}
+
 /** Add one line to the local log file, if one is written. `serialize` is not called otherwise. */
 export function appendToLocalLogFile(serialize: () => string): void {
   if (!settings) return;
+  const { folder, maxRecords, maxRotatedFiles } = settings;
+  const current = path.join(folder, LOG_FILENAME);
   try {
     const line = serialize();
-    if (currentRecordCount >= settings.maxRecords) {
-      rotateLogFile(settings.folder, settings.maxRotatedFiles);
-      currentRecordCount = 0;
+    counted = countLines(current, counted);
+    if (counted.lines >= maxRecords) {
+      unlessAnotherProcessIsRotating(folder, () => {
+        if (countLines(current, NOTHING_COUNTED).lines >= maxRecords) rotateLogFile(folder, maxRotatedFiles);
+      });
+      counted = countLines(current, NOTHING_COUNTED);
     }
-    fs.appendFileSync(path.join(settings.folder, LOG_FILENAME), line + "\n", "utf-8");
-    currentRecordCount++;
+    fs.appendFileSync(current, (counted.endsMidLine ? "\n" : "") + line + "\n", "utf-8");
   } catch (err) {
     console.warn("[fsl] Failed to write to log file:", err);
   }

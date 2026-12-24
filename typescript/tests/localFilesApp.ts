@@ -23,9 +23,25 @@ async function send(entry: Record<string, unknown>): Promise<void> {
   if (res.statusCode !== 204) throw new Error(`answered ${res.statusCode}`)
 }
 
+async function untilBothAreReady(mine: string): Promise<void> {
+  fs.writeFileSync(mine, '')
+  const folder = path.dirname(mine)
+  while (fs.readdirSync(folder).filter((name) => name.startsWith('ready-')).length < 2) {
+    await new Promise((resolve) => setTimeout(resolve, 2))
+  }
+}
+
 async function run(): Promise<void> {
   configureAttachments({ bucket: 'no-such-bucket' })
-  initLogger({ appId: 'app', logLocalDir: logFolder, ...(scenario === 'rotation' || scenario === 'start' ? { logMaxRecordsPerFile: 1, logMaxRotatedFiles: 1 } : {}) })
+  const oneEntryInEachFile = scenario === 'rotation' || scenario === 'start'
+  const { FSL_MAX_RECORDS, FSL_MAX_ROTATED } = process.env
+  initLogger({
+    appId: 'app',
+    logLocalDir: logFolder,
+    ...(oneEntryInEachFile ? { logMaxRecordsPerFile: 1, logMaxRotatedFiles: 1 } : {}),
+    ...(FSL_MAX_RECORDS ? { logMaxRecordsPerFile: Number(FSL_MAX_RECORDS) } : {}),
+    ...(FSL_MAX_ROTATED ? { logMaxRotatedFiles: Number(FSL_MAX_ROTATED) } : {}),
+  })
   const server = createLogWriter({ appId: 'app' })
 
   if (scenario === 'files') {
@@ -59,6 +75,11 @@ async function run(): Promise<void> {
       server.warning(`entry ${i}`, undefined, undefined, { 'a.txt': `${i}` })
       await new Promise((resolve) => setTimeout(resolve, 5))
     }
+  } else if (scenario === 'oneMore') {
+    server.warning('one more')
+  } else if (scenario === 'many') {
+    await untilBothAreReady(path.join(logFolder, `ready-${process.env.FSL_WRITER}`))
+    for (let i = 0; i < Number(process.env.FSL_ENTRIES); i++) server.warning(`${process.env.FSL_WRITER} ${i}`)
   } else if (scenario !== 'start') {
     throw new Error(`unknown scenario ${scenario}`)
   }

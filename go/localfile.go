@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -28,16 +29,26 @@ const (
 	longestFileNameBytes      = 200
 	longestExtensionKeptBytes = 20
 	charactersNoFileNameHolds = `<>:"/\|?*`
+
+	rotationLockFolder         = ".rotating"
+	lockOfAKilledProcessMaxAge = 10 * time.Second
 )
 
 var (
 	runningUnderTest = testing.Testing
 	localFileLock    sync.Mutex
-	recordsInFile    int
+	counted          linesCounted
 
 	logIDAsFslWritesIt          = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
 	namesWindowsKeepsForDevices = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9]) *(\.|$)`)
 )
+
+type linesCounted struct {
+	file        os.FileInfo
+	bytes       int64
+	lines       int
+	endsMidLine bool
+}
 
 type localPayload struct {
 	Context json.RawMessage `json:"context,omitempty"`
@@ -62,12 +73,10 @@ func openLocalFile(folder string) {
 	}
 	localFileLock.Lock()
 	defer localFileLock.Unlock()
-	recordsInFile = 0
+	counted = linesCounted{}
 	if err := makeSelfIgnoringFolder(folder); err != nil {
 		notice("Failed to make the log folder: %v", err)
-		return
 	}
-	rotate(folder)
 }
 
 func makeSelfIgnoringFolder(folder string) error {
@@ -266,20 +275,77 @@ func appendToLocalFile(folder string, line record, labels Labels, context json.R
 	}
 }
 
-func appendLine(folder string, encoded []byte) error {
+func countLines(path string, known linesCounted) (linesCounted, error) {
+	file, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return linesCounted{}, nil
+	}
+	if err != nil {
+		return linesCounted{}, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return linesCounted{}, err
+	}
+	if known.file == nil || !os.SameFile(known.file, info) || info.Size() < known.bytes {
+		known = linesCounted{}
+	}
+	added, err := io.ReadAll(io.NewSectionReader(file, known.bytes, info.Size()-known.bytes))
+	if err != nil {
+		return linesCounted{}, err
+	}
+	if len(added) > 0 {
+		known.endsMidLine = added[len(added)-1] != '\n'
+	}
+	known.file = info
+	known.bytes += int64(len(added))
+	known.lines += bytes.Count(added, []byte{'\n'})
+	return known, nil
+}
+
+func rotateUnlessAnotherProcessIs(folder string) error {
+	lock := filepath.Join(folder, rotationLockFolder)
+	if err := os.Mkdir(lock, 0o755); err != nil {
+		if !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+		if info, err := os.Stat(lock); err == nil && time.Since(info.ModTime()) > lockOfAKilledProcessMaxAge {
+			os.Remove(lock)
+		}
+		return nil
+	}
+	defer os.Remove(lock)
+	now, err := countLines(filepath.Join(folder, localFileName), linesCounted{})
+	if err == nil && now.lines >= maxRecords {
+		rotate(folder)
+	}
+	return err
+}
+
+func appendLine(folder string, encoded []byte) (err error) {
 	localFileLock.Lock()
 	defer localFileLock.Unlock()
-	if recordsInFile >= maxRecords {
-		rotate(folder)
-		recordsInFile = 0
+	path := filepath.Join(folder, localFileName)
+	if counted, err = countLines(path, counted); err != nil {
+		return err
 	}
-	file, err := os.OpenFile(filepath.Join(folder, localFileName), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+	if counted.lines >= maxRecords {
+		if err := rotateUnlessAnotherProcessIs(folder); err != nil {
+			return err
+		}
+		if counted, err = countLines(path, linesCounted{}); err != nil {
+			return err
+		}
+	}
+	line := append(encoded, '\n')
+	if counted.endsMidLine {
+		line = append([]byte{'\n'}, line...)
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
 	if err != nil {
 		return err
 	}
-	_, err = file.Write(append(encoded, '\n'))
-	if err == nil {
-		recordsInFile++
-	}
+	_, err = file.Write(line)
 	return errors.Join(err, file.Close())
 }
