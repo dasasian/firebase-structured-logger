@@ -1138,7 +1138,9 @@ server's files are not minified and have no maps there, so there is no warning a
 `tsx watch` starts again each time a file is saved, and the emulator does too. With a new file for each start
 and five old ones kept, a person's feedback was gone after six starts, while their agent was still at work on
 it. So a start goes on with the file that is there. Whether it is full is read from the file and not from a
-count in the process, since the emulator runs several workers that write to one file.
+count in the process, since the emulator runs several workers that write to one file. One process at a time puts a full file away,
+and the folder `.rotating` says that one is at it: two at the same moment gave their files one name, and the
+second replaced the first.
 
 When the oldest log file is deleted, the files of its entries go with it. A folder that belongs to no entry of
 that file, such as one that was downloaded, stays.
