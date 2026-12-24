@@ -323,8 +323,14 @@ lets it read them: the file inside the dSYM (the `.dSYM` folder is not enough), 
 `GoogleService-Info.plist`, best the copy inside the built app, whose path is the same in every project.
 The input files are the list of what is uploaded, so an extension or a framework of the app's own is one
 line more. The step warns about each dSYM beside them that it was not given. Xcode does not mind an input
-file that is not there, so a Debug build is not stopped by them. The phase runs on every build, with
-"Based on dependency analysis" unchecked, and is the last one.
+file that is not there. The phase is the last one, with "Based on dependency analysis" unchecked.
+
+**The phase is "For install builds only".** The script ends by itself in a build that is no archive, but it has
+to be opened for that. With derived data inside the project's folder the package's checkout is there too, and
+the sandbox refuses the script, so every build failed. With the box checked Xcode does not start it. An archive
+does need it, so an archive's derived data is outside the project's folder, where Xcode puts it by default, or
+the app has no phase and uploads the finished archive. The script and each file of `UploadSymbols/` as input files work
+as well, and the folder does not; that list would break with each file we add.
 
 **An archive read on its own uploads every dSYM in it**, a third party's too. One of an app or an extension
 with no line numbers stops the run. Another with none is left out with a warning, since a vendor's library

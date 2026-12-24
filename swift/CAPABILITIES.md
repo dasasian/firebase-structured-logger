@@ -458,7 +458,7 @@ func startCrashReports() {
 - Entries whose `error.nativeStack` has no `error.readableStack` beside it.
 
 ### Add
-In the app target's Build Phases add a Run Script phase, keep it the last one, and uncheck "Based on dependency analysis". Its script, for a package added by its address (for a local package, the path to it):
+In the app target's Build Phases add a Run Script phase, keep it the last one, check "For install builds only" and uncheck "Based on dependency analysis". Its script, for a package added by its address (for a local package, the path to it):
 ```bash
 "${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-structured-logger/swift/upload-symbols"
 ```
@@ -471,6 +471,8 @@ Only an archive uploads. It needs `gcloud` on the Mac or CI, signed in or with `
 
 ### Mistakes
 - The upload phase placed before other build phases → the dSYMs and the built plist it reads may not be there yet → keep it the last phase.
+- The phase without "For install builds only", and derived data inside the project's folder (`-derivedDataPath`) → the sandbox refuses the script itself, `upload-symbols: Operation not permitted`, and every build fails → check the box.
+- `xcodebuild archive` with derived data inside the project's folder → the same refusal, and the archive fails, also with `FSL_UPLOAD_MAPS=off` → derived data outside the project's folder, as Xcode has it by default, or no build phase and `upload-symbols MyApp.xcarchive` after the archive.
 - The `.dSYM` folder as the input file → Xcode's sandbox still refuses to read it → name the file inside, `.dSYM/Contents/Resources/DWARF/<name>`.
 - `GoogleService-Info.plist` not among the input files, with no `FIREBASE_STORAGE_BUCKET` → the sandbox hides it, there is no bucket and the archive stops → add the plist's line.
 - `ENABLE_USER_SCRIPT_SANDBOXING = NO` for the step → it is not needed → keep the sandbox and list the input files.
