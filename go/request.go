@@ -90,6 +90,9 @@ func newScope(ctx context.Context, call Call) *scope {
 //     inside this one, is not written again, also when it was wrapped since. Nor is what it
 //     wraps, when returned bare. Two errors that only wrap the same cause are two lines.
 //
+// The code that gets the returned error does not log it either: a [LogError] there is a second
+// line, without the request's labels.
+//
 // Only an error that wraps context.Canceled counts as cancelled. A client library can report
 // the same with an error of its own, which is an ERROR unless RefusalOf says otherwise.
 //
