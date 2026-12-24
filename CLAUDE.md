@@ -1363,16 +1363,18 @@ A link in the README is an absolute address: npm resolves a relative one from
 
 The README is the front page: the one npm and GitHub show, and the one a visitor judges the package
 by in a few seconds. It tells the story of the site's front page. It holds what answers "what is
-this and why would I click": the site's headline and tagline; the picture of what arrives
-(`assets/what-arrives.svg`, the front page's example as a story, with no field name, time or code in
-it, whose `alt` text says the same in words); six results, feedback first, each with a link; a quick
-start in the order of the site, the server (Cloud Functions open, Node and Go folded) and then a web
-or iOS app, with sending feedback in it; the idea in one table ("Say it once, where it happens":
-where, what you write, what you get); and four links into the site. Then come a few lines for coding
-agents and the licence. It has no list of the site's pages: the site has its menu, an agent has
-`llms.txt`, and a list here has to change with each page. It explains nothing more, and a new part
-needs a reason this paragraph can state: the long README grew one good section at a time. Two copies
-of one explanation drift, and the long README was where 1.4.0's examples that did not compile lived.
+this and why would I click": the site's headline and tagline; its two pictures
+(`assets/what-arrives.svg` and `assets/ask-your-agent.svg`: what a user wrote, and the agent's
+answer, with no field name, time or code, whose `alt` text says the same in words); the four steps
+of working with a coding agent, and why there is no dashboard; five results, feedback first, each
+with a link; a quick start in the order of the site, the server (Cloud Functions open, Node and Go
+folded) and then a web or iOS app, with sending feedback in it; the idea in one table ("Say it once,
+where it happens": where, what you write, what you get); and four links into the site. Then come a
+few lines for coding agents and the licence. It has no list of the site's pages: the site has its
+menu, an agent has `llms.txt`, and a list here has to change with each page. It explains nothing
+more, and a new part needs a reason this paragraph can state: the long README grew one good section
+at a time. Two copies of one explanation drift, and the long README was where 1.4.0's examples that
+did not compile lived.
 
 So the quick start is compiled. Its code blocks are the text of three files under
 `tests/readmeQuickStart/`, which the typecheck covers, of `ReadmeQuickStart.swift` in the Swift

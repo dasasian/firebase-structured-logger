@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 518" width="720" height="518" role="img" aria-label="You ask your agent: Any feedback today? It answers: one, “the discount didn’t apply”. They had just tapped Apply at checkout. The coupon lookup timed out. Want me to add a retry?">
+<style>svg { --story-ground: #1b1f28; --story-text: #f0f2f7; --story-quiet: #9aa3b5; --story-line: #3d4557; --story-user: #1173bd; --story-you: #74206e; --story-agent: #323949; --story-agent-quiet: #aab3c4; --story-said: #fff; --story-bar: #2c3342; --story-dot: #657089; --story-page: #1d212b; --story-spin: #6ea6e8; --story-cause: #f5b457; --story-cause-ground: #3a2b12; --story-good: #6fd39a; --story-good-ground: #16321f; --story-ground: #f5f7fb; --story-text: #14171f; --story-quiet: #5b6475; --story-line: #b9c2d3; --story-agent: #dfe4ee; --story-agent-quiet: #525b6c; --story-bar: #d5dbe7; --story-dot: #8a95a9; --story-page: #fff; --story-spin: #235a9b; --story-cause: #a84c08; --story-cause-ground: #fdf0dc; --story-good: #1b7342; --story-good-ground: #dff3e6; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif; }
+@media (prefers-color-scheme: dark) { svg { --story-ground: #1b1f28; --story-text: #f0f2f7; --story-quiet: #9aa3b5; --story-line: #3d4557; --story-user: #1173bd; --story-you: #74206e; --story-agent: #323949; --story-agent-quiet: #aab3c4; --story-said: #fff; --story-bar: #2c3342; --story-dot: #657089; --story-page: #1d212b; --story-spin: #6ea6e8; --story-cause: #f5b457; --story-cause-ground: #3a2b12; --story-good: #6fd39a; --story-good-ground: #16321f; } }
+.story-bg { fill: var(--story-ground); }
+.story-t { fill: var(--story-text); }
+.story-m { fill: var(--story-quiet); }
+.story-head { font-size: 22px; }
+.story-words { font-size: 28px; }
+.story-aside { font-size: 20px; }
+.story-l,
+.story-frame { stroke: var(--story-line); }
+.story-d { fill: var(--story-quiet); }
+.story-from-user { fill: var(--story-user); }
+.story-from-you { fill: var(--story-you); }
+.story-from-agent { fill: var(--story-agent); }
+.story-then { fill: var(--story-agent-quiet); }
+.story-said { fill: var(--story-said); }
+.story-bar { fill: var(--story-bar); }
+.story-dot { fill: var(--story-dot); }
+.story-page { fill: var(--story-page); }
+.story-spin { stroke: var(--story-spin); }
+.story-cause { --story-end: var(--story-cause); --story-end-ground: var(--story-cause-ground); }
+.story-good { --story-end: var(--story-good); --story-end-ground: var(--story-good-ground); }
+.story-end { fill: var(--story-end); }
+.story-end-ground { fill: var(--story-end-ground); }
+
+</style>
+<rect class="story-bg" width="720" height="518" rx="16"></rect><text class="story-m story-head" x="672" y="56" text-anchor="end">You ask</text><path class="story-from-you" d="M377 76H656a16 16 0 0 1 16 16V140a16 16 0 0 1-16 16H648v20l-26-20H377a16 16 0 0 1-16-16V92a16 16 0 0 1 16-16z"></path><text class="story-said story-words" x="389" y="126" textLength="255" lengthAdjust="spacingAndGlyphs">Any feedback today?</text><text class="story-m story-head" x="48" y="220">Your agent answers</text><path class="story-from-agent" d="M64 240H632a16 16 0 0 1 16 16V458a16 16 0 0 1-16 16H98l-26 20v-20H64a16 16 0 0 1-16-16V256a16 16 0 0 1 16-16z"></path><text class="story-t story-words" x="76" y="290">One: “the discount didn’t apply”.</text><text class="story-t story-words" x="76" y="330">They had just tapped Apply at checkout.</text><g class="story-cause"><rect class="story-end-ground" x="62" y="350" width="572" height="56" rx="10"></rect><text class="story-end story-words" x="76" y="388" font-weight="700">The coupon lookup timed out.</text></g><text class="story-then story-words" x="76" y="446">Want me to add a retry?</text></svg>

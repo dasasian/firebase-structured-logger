@@ -9,15 +9,25 @@
 
 # Know what went wrong, without filling your code with logging
 
-A crash, a slow screen or a user's “the discount didn't apply” arrives with the steps that led to it, who it was, and the release. A crash also names the line of your code. You name a button or a screen once, and firebase-structured-logger (fsl) adds the rest.
+Ask your coding agent what's wrong, or if there's any feedback. A user's “the discount didn't apply” is there with the steps that led to it, who it was, and the release. You name a button or a screen once, and firebase-structured-logger (fsl) adds the rest.
 
 **Web · iOS · Cloud Functions · Node · Go, in your own Google Cloud project**
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/dasasian/firebase-structured-logger/main/assets/what-arrives.svg" alt="A user writes: the discount didn’t apply. You see what happened: they opened the cart, went to checkout and tapped Apply. Then the coupon lookup timed out on your server." width="720">
+  <img src="https://raw.githubusercontent.com/dasasian/firebase-structured-logger/main/assets/what-arrives.svg" alt="A user writes: the discount didn’t apply. You see what happened: they opened the cart, went to checkout and tapped Apply. Then the coupon lookup timed out on your server." width="49%">
+  <img src="https://raw.githubusercontent.com/dasasian/firebase-structured-logger/main/assets/ask-your-agent.svg" alt="You ask your agent: Any feedback today? It answers: one, “the discount didn’t apply”. They had just tapped Apply at checkout. The coupon lookup timed out. Want me to add a retry?" width="49%">
 </p>
 
-The server's line is an entry of its own, written where the lookup failed. Filter on the user, and you see both.
+Your server logged the lookup that failed. Your agent has the logs and your code side by side, so it can go from the complaint to the line behind it and offer a fix.
+
+## Built for working with a coding agent
+
+1. **Set it up.** Your agent does it from [one prompt](https://fsl.dasasian.com/start/#let-your-coding-agent-set-it-up).
+2. **Review the code.** `/fsl-review` reads your code and proposes what to add.
+3. **Ask what's wrong.** `/fsl-logs` reads your logs and finds the line behind the problem.
+4. **Fix it.** Your agent proposes the fix, and you decide. After the next release, you ask again.
+
+That's why there is no dashboard. Your agent can be wrong, so you read what it found before you take it. Every entry from your live app is yours to read in Google's console too. [Ask your agent](https://fsl.dasasian.com/ask-your-agent/)
 
 ## What you get
 
@@ -26,9 +36,8 @@ The server's line is an entry of its own, written where the lookup failed. Filte
 - **A stack names your file and line.** Your build uploads its maps, from Vite or from Xcode. On iOS, crashes and freezes arrive too. [Source maps](https://fsl.dasasian.com/source-maps/) · [Crash reports](https://fsl.dasasian.com/ios/crash-reports/)
 - **Your server's errors are in the same place.** A handler holds no log code, and one filter finds both sides: `labels.userId="…"`. [Your server](https://fsl.dasasian.com/server/)
 - **You hear about the slow run.** Set a limit, and the run that passes it is logged. [Slow screens](https://fsl.dasasian.com/slow-screens/)
-- **Your coding agent reads the logs.** `fsl logs` and two skills come with the package. [fsl logs](https://fsl.dasasian.com/fsl-logs/) · [Skills](https://fsl.dasasian.com/skills/)
 
-Entries and files go to Cloud Logging and Cloud Storage in your project, with no server of ours in between. There is no dashboard of its own: you read in Google's console, or in your terminal.
+Entries and files go to Cloud Logging and Cloud Storage in your project, with no server of ours in between. When you ask your agent, the entries it reads go to whoever runs its model, as your code does.
 
 ## Quick start
 
@@ -170,7 +179,7 @@ You pass no context to a log call.
 | On the dialog | `data-fsl-view="Attachment"` | Which dialog was open. Turned on once with `enableViews()`. |
 | In the feedback form | `sendFeedback(text)` | What the user wrote, with the screen, the release and the steps before it. |
 | Around the server's handler | `withLogging({ functionName: 'applyDiscount' }, handler)` | The function name and the signed-in user, and what the handler throws. |
-| Where the server handles a failure itself | `logWarn('coupon lookup timed out')` | A line with the same user. |
+| Where the server handles a failure itself | `logWarn('no coupon: ' + err.message)` | A line with the same user. |
 
 On iOS the same facts are `FSL.enableCrashReports()` at launch, `FSL.setUser(uid)`, `fslAction: "apply_discount"` on a button and `.fslScreen("Checkout")` on a screen. [See one function, before and after.](https://fsl.dasasian.com/#logging-stays-out-of-your-business-logic)
 
@@ -180,7 +189,7 @@ On iOS the same facts are `FSL.enableCrashReports()` at launch, `FSL.setUser(uid
 
 ## For coding agents
 
-From the project root, `backend/node_modules/.bin/fsl install-skills` adds `/fsl-review` and `/fsl-logs` to your project. Use the folder where you installed the package in place of `backend`. Do not use `npx fsl` there: in a folder with no install, it runs another package with the same name. `node_modules/@dasasian/firebase-structured-logger/CAPABILITIES.md` says what an app can add, and [`swift/CAPABILITIES.md`](https://github.com/dasasian/firebase-structured-logger/blob/main/swift/CAPABILITIES.md) says it for an iOS app. [`llms.txt`](https://fsl.dasasian.com/llms.txt) lists every page.
+The skills are in the package. From the project root, `backend/node_modules/.bin/fsl install-skills` adds `/fsl-review` and `/fsl-logs` to your project. Use the folder where you installed the package in place of `backend`. Do not use `npx fsl` there: in a folder with no install, it runs another package with the same name. `node_modules/@dasasian/firebase-structured-logger/CAPABILITIES.md` says what an app can add, and [`swift/CAPABILITIES.md`](https://github.com/dasasian/firebase-structured-logger/blob/main/swift/CAPABILITIES.md) says it for an iOS app. [`llms.txt`](https://fsl.dasasian.com/llms.txt) lists every page.
 
 ## License
 
