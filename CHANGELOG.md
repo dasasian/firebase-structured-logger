@@ -9,6 +9,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The iOS package's privacy manifest lists Performance Data**, for the freeze reports of `FSL.enableCrashReports()` and the slow traces. Xcode's privacy report shows it for every app with the package; an app that uses neither sends none of it through fsl.
 - **`fsl logs attachments <logId> --local`** names the files a development server saved for an entry. It asks no cloud and needs no bucket.
 - **`withLogging` wraps a web request's handler**, `(req, res, next)`, for Express, a plain Node server and a Firebase `onRequest`: `app.post('/orders', withLogging({ functionName: 'orders' }, async (req: Request, res: Response) => …))`. The lines carry the labels and the trace of the request's headers, a throw is one entry and is thrown again as it was, and every argument goes to the handler unchanged. The handler's parameters need their types. Express 4 does not catch a rejected promise, so there write `orders(req, res).catch(next)`. A helper of the app's own around a route can go.
 - **A guide to the iOS client for coding agents, `swift/CAPABILITIES.md`**, in the Swift package's checkout: for each capability what it gives, when it fits, how to add it and the mistakes to avoid. The doc comment of `FSL` names it. What the npm package's `CAPABILITIES.md` said for iOS alone, the Xcode build step, is now there.

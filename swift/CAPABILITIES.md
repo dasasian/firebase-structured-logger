@@ -63,7 +63,7 @@ func setUpLogging() {
 - `.notGranted`: no trail is recorded, entries are not sent, and those that waited are deleted, with the crash records.
 - Feedback is sent in every case, with the trail only under `.granted`.
 - fsl does not keep the answer: the app passes it at each launch. It asks the person nothing.
-- Apple asks for consent before an app collects usage data, with an easy way to withdraw it (App Review 5.1.1), and before it records what the person does (2.5.14). The package holds a privacy manifest; the answers in App Store Connect are the app's.
+- Apple asks for consent before an app collects usage data, with an easy way to withdraw it (App Review 5.1.1), and before it records what the person does (2.5.14). The package holds a privacy manifest, which lists the most fsl can collect; Performance Data in it is for `enableCrashReports()` (freezes) and traces with limits, so an app that uses neither sends none through fsl. The answers in App Store Connect are the app's.
 
 ### Fits when
 - `FSL.configure(` with `consent: .granted` written as a fixed value.

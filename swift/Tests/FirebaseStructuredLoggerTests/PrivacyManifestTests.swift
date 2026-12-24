@@ -9,10 +9,10 @@ final class PrivacyManifestTests: XCTestCase {
         let collected = try XCTUnwrap(manifest["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
         XCTAssertEqual(
             collected.compactMap { $0["NSPrivacyCollectedDataType"] as? String },
-            ["CrashData", "OtherDiagnosticData", "ProductInteraction", "UserID", "CustomerSupport"].map { "NSPrivacyCollectedDataType\($0)" }
+            ["CrashData", "PerformanceData", "OtherDiagnosticData", "ProductInteraction", "UserID", "CustomerSupport"].map { "NSPrivacyCollectedDataType\($0)" }
         )
-        XCTAssertEqual(collected.compactMap { $0["NSPrivacyCollectedDataTypeLinked"] as? Bool }, Array(repeating: true, count: 5))
-        XCTAssertEqual(collected.compactMap { $0["NSPrivacyCollectedDataTypeTracking"] as? Bool }, Array(repeating: false, count: 5))
+        XCTAssertEqual(collected.compactMap { $0["NSPrivacyCollectedDataTypeLinked"] as? Bool }, Array(repeating: true, count: 6))
+        XCTAssertEqual(collected.compactMap { $0["NSPrivacyCollectedDataTypeTracking"] as? Bool }, Array(repeating: false, count: 6))
         XCTAssertEqual(manifest["NSPrivacyTracking"] as? Bool, false)
     }
 }

@@ -105,8 +105,8 @@ answer.
 The iPhone's own analytics settings cover what Apple collects; an app cannot read them.
 
 **The package holds a privacy manifest**, `PrivacyInfo.xcprivacy`, which Xcode joins with the
-others into one report. It lists the most fsl can collect: crash data, other diagnostic data,
-product interaction (the trail), user id and customer support (feedback), linked to the person,
+others into one report. It lists the most fsl can collect: crash data, performance data
+(freeze reports and slow traces), other diagnostic data, product interaction (the trail), user id and customer support (feedback), linked to the person,
 never for tracking, and the reason for each restricted Apple call the package makes. A new kind
 of data or a new restricted call changes this file in the same commit. A page of the site says
 which boxes of the App Store's privacy section each part of fsl means; the answers are the app's.
