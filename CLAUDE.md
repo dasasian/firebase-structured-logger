@@ -1362,23 +1362,29 @@ A link in the README is an absolute address: npm resolves a relative one from
 `typescript/`.
 
 The README is the front page: the one npm and GitHub show, and the one a visitor judges
-the package by in a few seconds. It holds what answers "what is this and why would I
-click": the pitch, the picture of how it works (`assets/how-it-works.svg`, whose `alt`
-text says the same in words), six results that each link to their page, the install
-lines, a quick start for the web, Node, iOS and Go, the idea in one table ("Say it once, where it
-happens": where, what you write, what you get), and a map of every page of the site.
-Those are its parts. It explains nothing more, and a new part needs a reason this
-paragraph can state: the long README grew one good section at a time. Two copies of one explanation drift, and the long README was where 1.4.0's
-examples that did not compile lived.
+the package by in a few seconds. It tells the story of the site's front page. It holds what
+answers "what is this and why would I click": the site's headline and tagline; the picture of
+what arrives (`assets/what-arrives.svg`, the front page's example, whose `alt` text says the
+same in words); six results, feedback first, each with a link; a quick start in the order of
+the site, the server (Cloud Functions open, Node and Go folded) and then a web or iOS app, with
+sending feedback in it; the idea in one table ("Say it once, where it happens": where, what you
+write, what you get); and a map of every page of the site, in the groups of its menu. Then come
+a few lines for coding agents and the licence. It explains nothing more, and a new part needs a
+reason this paragraph can state: the long README grew one good section at a time. Two copies of
+one explanation drift, and the long README was where 1.4.0's examples that did not compile lived.
 
-So the quick start is compiled. Its code blocks are the text of two files under `tests/`, which
-the typecheck covers, of `ReadmeQuickStart.swift` in the Swift tests and of `go/readme_test.go`,
-and `npm test` fails when the README and those files differ. It compares text, so it needs no Go
-and no Xcode. The iOS and Go links of the map go to `swift/CAPABILITIES.md` and `go/CLAUDE.md` until
-the site has their pages. Every name in code type in the "Say it once" table must exist in `src/`; the
-same test fails on one that does not, and on one it has no check for. A page list has no such check: when the site adds, moves or removes a page, the
-`dasasian-web` session says so, and the map changes here. README links to the site end
-with a slash, because the site redirects an address without one.
+So the quick start is compiled. Its code blocks are the text of three files under
+`tests/readmeQuickStart/`, which the typecheck covers, of `ReadmeQuickStart.swift` in the Swift
+tests and of `go/readme_test.go`, and `npm test` fails when the README and those files differ. It
+compares text, so it needs no Go and no Xcode. Every name in code type in the "Say it once"
+section must exist in `src/`, or in `swift/Sources/` for an iOS name; the same test fails on one
+that does not, and on one it has no check for. A page list has no such check: when the site adds,
+moves or removes a page, the `dasasian-web` session says so, and the map changes here. README
+links to the site end with a slash, because the site redirects an address without one.
+
+`assets/share.svg` is the picture for a shared link to the site. `assets/hero.svg` and
+`assets/how-it-works.svg` stay where they are, because the pages of older versions on npm load
+them from `main`.
 
 Text for people never moves into `CAPABILITIES.md`; that file keeps its shape for its
 reader. A deprecation is stated in the code, with a `@deprecated` tag that names the

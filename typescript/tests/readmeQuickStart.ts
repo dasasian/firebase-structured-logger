@@ -1,5 +1,5 @@
 /**
- * The README's quick start is the text of files that are compiled: two under
+ * The README's quick start is the text of files that are compiled: three under
  * tests/readmeQuickStart/, which the typecheck covers, one of the Swift tests and one of the
  * Go tests. This suite fails when the README and those files differ, and when a name in code
  * type in the "Say it once" table is not in src/. It reads text only and needs no Go or Xcode.
@@ -12,11 +12,19 @@ import { assert, reportResults } from './testHelpers.js'
 
 const SPECIFIERS_BY_SOURCE_PATH: Record<string, string> = {
   "'../../src/client/index.js'": "'@dasasian/firebase-structured-logger/client'",
+  "'../../src/client/actions.js'": "'@dasasian/firebase-structured-logger/client/actions'",
+  "'../../src/client/navigation.js'": "'@dasasian/firebase-structured-logger/client/navigation'",
   "'../../src/functions/index.js'": "'@dasasian/firebase-structured-logger/functions'",
 }
 
 const WHERE_EACH_NAME_IN_THE_SAY_IT_ONCE_TABLE_LIVES: Record<string, { file: string; text: string }> = {
   setupGlobalErrorHandler: { file: 'src/client/errorHandler.ts', text: 'export function setupGlobalErrorHandler(' },
+  enableNavigation: { file: 'src/client/navigation.ts', text: 'export function enableNavigation(' },
+  clearUser: { file: 'src/client/logger.ts', text: '  clearUser(' },
+  'FSL.enableCrashReports': { file: '../swift/Sources/FirebaseStructuredLogger/FSL.swift', text: 'public static func enableCrashReports(' },
+  'FSL.setUser': { file: '../swift/Sources/FirebaseStructuredLogger/FSL.swift', text: 'public static func setUser(' },
+  fslAction: { file: '../swift/Sources/FirebaseStructuredLogger/Marks.swift', text: 'fslAction' },
+  fslScreen: { file: '../swift/Sources/FirebaseStructuredLogger/Marks.swift', text: 'public func fslScreen(' },
   setUser: { file: 'src/client/logger.ts', text: '  setUser(' },
   'data-fsl-action': { file: 'src/client/actions.ts', text: "'data-fsl-action'" },
   'data-fsl-view': { file: 'src/client/views.ts', text: "'data-fsl-view'" },
@@ -41,7 +49,7 @@ function goExampleBody(file: string): string {
 
 function namesInCodeType(section: string): string[] {
   const spans = [...section.matchAll(/`([^`]+)`/g)].map((match) => match[1])
-  return [...new Set(spans.map((span) => /data-fsl-[a-z]+/.exec(span)?.[0] ?? /(\w+)\(/.exec(span)?.[1] ?? span))]
+  return [...new Set(spans.map((span) => /data-fsl-[a-z]+/.exec(span)?.[0] ?? /((?:FSL\.)?\w+)\(/.exec(span)?.[1] ?? /^(\w+):/.exec(span)?.[1] ?? span))]
 }
 
 function fixtureFromFirstImport(file: string): string {
@@ -53,9 +61,10 @@ function fixtureFromFirstImport(file: string): string {
 }
 
 const blocks = quickStartBlocks('ts')
-assert('the quick start has two ts blocks', blocks.length === 2, `found ${blocks.length}`)
-assert('the browser block is tests/readmeQuickStart/browser.ts', blocks[0] === fixtureFromFirstImport('tests/readmeQuickStart/browser.ts'))
-assert('the backend block is tests/readmeQuickStart/backend.ts', blocks[1] === fixtureFromFirstImport('tests/readmeQuickStart/backend.ts'))
+assert('the quick start has three ts blocks', blocks.length === 3, `found ${blocks.length}`)
+assert('the Cloud Functions block is tests/readmeQuickStart/backend.ts', blocks[0] === fixtureFromFirstImport('tests/readmeQuickStart/backend.ts'))
+assert('the Node block is tests/readmeQuickStart/nodeServer.ts', blocks[1] === fixtureFromFirstImport('tests/readmeQuickStart/nodeServer.ts'))
+assert('the web block is tests/readmeQuickStart/browser.ts', blocks[2] === fixtureFromFirstImport('tests/readmeQuickStart/browser.ts'))
 
 const swiftBlocks = quickStartBlocks('swift')
 const swiftFile = '../swift/Tests/FirebaseStructuredLoggerTests/ReadmeQuickStart.swift'
