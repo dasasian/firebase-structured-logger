@@ -80,7 +80,7 @@ export const checkout = onCall(
 )
 ```
 
-The handler holds no log code. What it throws is logged with `functionName` and the caller's `userId`, and thrown again. For stacks that name your source, add `fsl()` from `@dasasian/firebase-structured-logger/vite` to the plugins of your Vite config: each production build then sets the release id, uploads its source maps to your bucket and leaves none in the public files.
+The handler holds no log code. What it throws is logged with `functionName` and the caller's `userId`, and thrown again. For stacks that name your source, add `fsl()` from `@dasasian/firebase-structured-logger/vite` to the plugins of your Vite config: each production build then sets the release id and leaves no source map in the public files, and the build you release, run with `FSL_UPLOAD_MAPS=on` or where `CI` is set, uploads its maps to your bucket.
 
 In an iOS app, once at launch:
 

@@ -2,7 +2,7 @@
  * The `fsl()` Vite plugin, held against real Vite builds of a small app and a fake bucket on a
  * local port: the maps reach the bucket under the release id the app reads, a stack of the
  * built bundle is readable through `createClientLogHandler`, no map is left in the output,
- * and a build that cannot upload warns, or fails where `CI` is set.
+ * only a release uploads, and a release that cannot upload stops.
  *
  * Every build runs in a process whose home is an empty folder and whose metadata server and
  * proxy are a closed port, so no build can find this machine's sign-in or reach Google.
@@ -34,6 +34,8 @@ const CLI = path.join(process.cwd(), 'src', 'tools', 'index.ts')
 const WORK = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fsl-vite-')))
 const CLOSED_PORT = 'http://127.0.0.1:9'
 const BUCKET = 'made-up-bucket'
+const RELEASE = { FSL_UPLOAD_MAPS: 'on' }
+const NOT_A_RELEASE_LINE = 'since this build is not a release'
 
 let storage: FakeBucket
 
@@ -187,7 +189,7 @@ async function testReleaseFromGit(): Promise<void> {
   const root = makeApp('clean', {}, true)
   const commit = git(root, 'rev-parse', '--short', 'HEAD')
   const out = path.join(root, 'out')
-  const run = await build({ root }, { VITE_FIREBASE_STORAGE_BUCKET: BUCKET })
+  const run = await build({ root }, { ...RELEASE, VITE_FIREBASE_STORAGE_BUCKET: BUCKET })
   assert('the build succeeds', run.status === 0, run.output)
   const saved = savedUnder(commit)
   assert('the maps of the page, the lazy chunk and the worker are saved under the commit', saved.length === 3, saved.join(', '))
@@ -202,25 +204,25 @@ async function testReleaseFromGit(): Promise<void> {
   fs.writeFileSync(path.join(root, '.gitignore'), '')
   git(root, 'commit', '-qam', 'no ignore')
   const next = git(root, 'rev-parse', '--short', 'HEAD')
-  const again = await build({ root, outDir: 'out' }, { VITE_FIREBASE_STORAGE_BUCKET: BUCKET })
+  const again = await build({ root, outDir: 'out' }, { ...RELEASE, VITE_FIREBASE_STORAGE_BUCKET: BUCKET })
   assert('the release id is the commit alone', again.output.includes(`for release ${next}...`), again.output)
 
   console.log('\nTest: changes that are not committed add the time of the build')
   fs.appendFileSync(path.join(root, 'src', 'lazy.ts'), '// changed\n')
-  const dirty = await build({ root }, { VITE_FIREBASE_STORAGE_BUCKET: BUCKET })
+  const dirty = await build({ root }, { ...RELEASE, VITE_FIREBASE_STORAGE_BUCKET: BUCKET })
   assert('the release id is the commit and the time', new RegExp(`for release ${next}-\\d{8}T\\d{6}Z\\.\\.\\.`).test(dirty.output), dirty.output)
 }
 
 async function testReleaseGivenAndOptions(): Promise<void> {
   console.log('\nTest: no git and no VITE_RELEASE_ID names the build by its time')
   const root = makeApp('plain')
-  const untitled = await build({ root, outDir: 'out-time' }, { FIREBASE_STORAGE_BUCKET: BUCKET })
+  const untitled = await build({ root, outDir: 'out-time' }, { ...RELEASE, FIREBASE_STORAGE_BUCKET: BUCKET })
   assert('the release id is build- and the time', /for release build-\d{8}T\d{6}Z\.\.\./.test(untitled.output), untitled.output)
 
   console.log('\nTest: VITE_RELEASE_ID of the environment, and the bucket and prefix options')
   const given = await build(
     { root, outDir: 'out-given', options: { bucket: 'option-bucket', prefix: 'maps/web/' } },
-    { VITE_RELEASE_ID: 'v1.2.3', FIREBASE_STORAGE_BUCKET: BUCKET },
+    { ...RELEASE, VITE_RELEASE_ID: 'v1.2.3', FIREBASE_STORAGE_BUCKET: BUCKET },
   )
   assert('the maps are under them', savedUnder('v1.2.3', 'maps/web', 'option-bucket').length === 3, given.output)
   assert('the app has the given id', read(path.join(root, 'out-given'), 'index.html').includes('<p>v1.2.3</p>'))
@@ -230,7 +232,7 @@ async function testReleaseGivenAndOptions(): Promise<void> {
     '.env.production': 'VITE_RELEASE_ID=from-file\n',
     '.env.local': `VITE_FIREBASE_STORAGE_BUCKET=${BUCKET}\n`,
   })
-  const fromFiles = await build({ root: withFiles })
+  const fromFiles = await build({ root: withFiles }, RELEASE)
   assert('the maps are under the id of the file', savedUnder('from-file').length === 3, fromFiles.output)
 }
 
@@ -277,7 +279,7 @@ async function testServerBuilds(): Promise<void> {
   console.log('\nTest: an app build with a server environment uploads the maps of the browser only')
   const root = makeApp('ssr', {}, true)
   const commit = git(root, 'rev-parse', '--short', 'HEAD')
-  const run = await build({ root, kind: 'app' }, { VITE_FIREBASE_STORAGE_BUCKET: 'app-bucket' })
+  const run = await build({ root, kind: 'app' }, { ...RELEASE, VITE_FIREBASE_STORAGE_BUCKET: 'app-bucket' })
   assert('the build succeeds', run.status === 0, run.output)
   const saved = savedUnder(commit, 'sourcemaps', 'app-bucket')
   assert('the maps of the browser are saved', saved.length === 3 && !saved.some((name) => name.includes('entryServer')), saved.join(', '))
@@ -286,7 +288,7 @@ async function testServerBuilds(): Promise<void> {
   assert('the server has the same release id', read(path.join(root, 'out', 'server'), server).includes(commit))
 
   console.log('\nTest: vite build --ssr uploads nothing')
-  const ssr = await build({ root, outDir: 'out-ssr', build: { ssr: 'src/entryServer.ts' } }, { VITE_FIREBASE_STORAGE_BUCKET: 'app-bucket' })
+  const ssr = await build({ root, outDir: 'out-ssr', build: { ssr: 'src/entryServer.ts' } }, { ...RELEASE, VITE_FIREBASE_STORAGE_BUCKET: 'app-bucket' })
   assert('the build succeeds and uploads nothing', ssr.status === 0 && !ssr.output.includes('[fsl]'), ssr.output)
 }
 
@@ -313,33 +315,97 @@ async function testCannotUpload(): Promise<void> {
       says: /GOOGLE_APPLICATION_CREDENTIALS names \/nowhere\/key\.json, which is not a file/,
     },
   ]
-  console.log('\nTest: a build that cannot upload warns, and fails where CI is set')
+  console.log('\nTest: a release that cannot upload stops the build')
   for (const { name, env, says } of cases) {
     const slug = name.replace(/\W+/g, '-')
     const [person, ci] = await Promise.all([
-      build({ root, outDir: `out-${slug}` }, env),
+      build({ root, outDir: `out-${slug}` }, { ...env, ...RELEASE }),
       build({ root, outDir: `out-${slug}-ci` }, { ...env, CI: 'true' }),
     ])
-    assert(`${name}: on a person's machine the build succeeds`, person.status === 0, person.output)
-    assert(`${name}: it says what to do`, says.test(person.output) && person.output.includes('FSL_UPLOAD_MAPS=off'), person.output)
-    assert(`${name}: it warns once`, person.output.split('NOT uploaded').length === 2, person.output)
-    assertNothingPublished(`${name}, warned`, path.join(root, `out-${slug}`))
-    assert(`${name}: where CI is set the build fails`, ci.status !== 0, ci.output)
-    assert(`${name}: with the same text`, says.test(ci.output), ci.output)
-    assertNothingPublished(`${name}, failed`, path.join(root, `out-${slug}-ci`))
+    for (const [where, run, outDir] of [['on, no CI', person, `out-${slug}`], ['CI', ci, `out-${slug}-ci`]] as const) {
+      assert(`${name}, ${where}: the build fails`, run.status !== 0, run.output)
+      assert(`${name}, ${where}: it says what to do`, says.test(run.output) && run.output.includes('FSL_UPLOAD_MAPS=off'), run.output)
+      assert(`${name}, ${where}: it says so once`, run.output.split('NOT uploaded').length === 2, run.output)
+      assertNothingPublished(`${name}, ${where}`, path.join(root, outDir))
+    }
   }
 
   console.log('\nTest: a key file that is not JSON is not printed')
   const broken = await build(
     { root, outDir: 'out-broken-key' },
-    { VITE_FIREBASE_STORAGE_BUCKET: BUCKET, GOOGLE_APPLICATION_CREDENTIALS: path.join(root, 'key.json'), STORAGE_EMULATOR_HOST: undefined },
+    { ...RELEASE, VITE_FIREBASE_STORAGE_BUCKET: BUCKET, GOOGLE_APPLICATION_CREDENTIALS: path.join(root, 'key.json'), STORAGE_EMULATOR_HOST: undefined },
   )
-  assert('it warns', broken.output.includes('NOT uploaded'), broken.output)
+  assert('it fails', broken.status !== 0 && broken.output.includes('NOT uploaded'), broken.output)
   assert('nothing of the key is in the output', !broken.output.includes('SECRET'), broken.output)
+}
 
-  console.log('\nTest: CI=false is not CI')
-  const off = await build({ root, outDir: 'out-ci-false' }, { CI: 'false' })
-  assert('the build succeeds', off.status === 0, off.output)
+interface Cell {
+  asked: string | undefined
+  ci: string | undefined
+  then: 'uploads' | 'is no release' | 'is off' | 'stops'
+}
+
+function assertOneLineAtTheEnd(what: string, output: string, line: string): void {
+  const ofThePlugin = output.split('\n').filter((written) => written.startsWith('[fsl]'))
+  assert(`${what}: it says so once`, output.split(line).length === 2, output)
+  assert(`${what}: as the last line of the plugin`, ofThePlugin.at(-1)?.includes(line) === true, output)
+}
+
+async function testWhichBuildsUpload(): Promise<void> {
+  console.log('\nTest: FSL_UPLOAD_MAPS and CI decide whether a build uploads')
+  const root = makeApp('cells')
+  const cells: Cell[] = [
+    { asked: undefined, ci: undefined, then: 'is no release' },
+    { asked: undefined, ci: 'true', then: 'uploads' },
+    { asked: '', ci: undefined, then: 'is no release' },
+    { asked: '', ci: 'true', then: 'uploads' },
+    { asked: undefined, ci: 'false', then: 'is no release' },
+    { asked: 'on', ci: undefined, then: 'uploads' },
+    { asked: 'on', ci: 'true', then: 'uploads' },
+    { asked: 'off', ci: undefined, then: 'is off' },
+    { asked: 'off', ci: 'true', then: 'is off' },
+    { asked: 'yes', ci: undefined, then: 'stops' },
+    { asked: 'yes', ci: 'true', then: 'stops' },
+  ]
+  await Promise.all(
+    cells.map(async ({ asked, ci, then }, index) => {
+      const what = `FSL_UPLOAD_MAPS=${JSON.stringify(asked) ?? 'not set'}, CI=${ci ?? 'not set'}`
+      const releaseId = `cell-${index}`
+      const outDir = `out-${index}`
+      const run = await build(
+        { root, outDir },
+        { FSL_UPLOAD_MAPS: asked, CI: ci, VITE_RELEASE_ID: releaseId, VITE_FIREBASE_STORAGE_BUCKET: BUCKET },
+      )
+      const saved = savedUnder(releaseId)
+      assert(`${what}: the bucket gets ${then === 'uploads' ? 'the maps' : 'nothing'}`, saved.length === (then === 'uploads' ? 3 : 0), saved.join(', '))
+      assertNothingPublished(what, path.join(root, outDir))
+      if (then === 'stops') {
+        assert(`${what}: the build fails`, run.status !== 0, run.output)
+        assert(`${what}: it names the value and the two it takes`, /FSL_UPLOAD_MAPS is 'yes'\. Set it to on,.* or to off,/.test(run.output), run.output)
+        return
+      }
+      assert(`${what}: the build succeeds`, run.status === 0, run.output)
+      assert(`${what}: the app has its release id`, read(path.join(root, outDir), 'index.html').includes(`<p>${releaseId}</p>`))
+      if (then === 'uploads') assert(`${what}: it says it uploaded`, run.output.includes('Source map upload complete.'), run.output)
+      if (then === 'is no release') assertOneLineAtTheEnd(what, run.output, NOT_A_RELEASE_LINE)
+      if (then === 'is off') assertOneLineAtTheEnd(what, run.output, 'FSL_UPLOAD_MAPS=off')
+    }),
+  )
+
+  console.log("\nTest: FSL_UPLOAD_MAPS in Vite's env files is not read")
+  const withFile = makeApp('asked-in-a-file', { '.env.production': 'FSL_UPLOAD_MAPS=on\n' })
+  const run = await build({ root: withFile }, { VITE_RELEASE_ID: 'asked-in-a-file', VITE_FIREBASE_STORAGE_BUCKET: BUCKET })
+  assert('the build succeeds and uploads nothing', run.status === 0 && savedUnder('asked-in-a-file').length === 0, run.output)
+  assert('it says the build is not a release', run.output.includes(NOT_A_RELEASE_LINE), run.output)
+
+  console.log('\nTest: a value that is neither on nor off stops a server build too')
+  const ssr = await build({ root, outDir: 'out-ssr', build: { ssr: 'src/entryServer.ts' } }, { FSL_UPLOAD_MAPS: 'ON' })
+  assert('the build fails', ssr.status !== 0 && ssr.output.includes("FSL_UPLOAD_MAPS is 'ON'"), ssr.output)
+
+  console.log('\nTest: an app build that is not a release says so once')
+  const app = await build({ root, kind: 'app', outDir: 'out-app' }, { VITE_FIREBASE_STORAGE_BUCKET: BUCKET })
+  assert('the build succeeds', app.status === 0, app.output)
+  assertOneLineAtTheEnd('an app build', app.output, NOT_A_RELEASE_LINE)
 }
 
 async function testAFileThatIsNeverTaken(): Promise<void> {
@@ -378,7 +444,7 @@ async function testEarlierMajors(): Promise<void> {
     console.log(`\nTest: Vite ${major}`)
     const root = makeApp(`vite-${major}`, {}, true)
     const commit = git(root, 'rev-parse', '--short', 'HEAD')
-    const run = await build({ root, vite: `vite-${major}`, build: { sourcemap: true } }, { VITE_FIREBASE_STORAGE_BUCKET: BUCKET })
+    const run = await build({ root, vite: `vite-${major}`, build: { sourcemap: true } }, { ...RELEASE, VITE_FIREBASE_STORAGE_BUCKET: BUCKET })
     assert(`vite ${major}: the build succeeds`, run.status === 0, run.output)
     assert(`vite ${major}: the maps are saved`, savedUnder(commit).length === 3, run.output)
     assertNothingPublished(`vite ${major}`, path.join(root, 'out'))
@@ -418,6 +484,7 @@ async function run(): Promise<void> {
     await testReleaseFromGit()
     await testEarlierMajors()
     await Promise.all([testReleaseGivenAndOptions(), testNothingIsPublished(), testServerBuilds(), testTheCommand()])
+    await testWhichBuildsUpload()
     await testCannotUpload()
     await testAFileThatIsNeverTaken()
   } finally {

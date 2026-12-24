@@ -277,7 +277,7 @@ function hostingUploadsOrIgnoresMaps(hosting: FirebaseHostingConfig | FirebaseHo
 
 function fixOfAViteApp(webDirs: string[]): string {
   if (!findTopLevelVersion(webDirs, 'vite')) return ''
-  return ' Or add fsl() of @dasasian/firebase-structured-logger/vite to the Vite config, which uploads the maps in the build and writes none.'
+  return ' Or add fsl() of @dasasian/firebase-structured-logger/vite to the Vite config, which writes no map, and uploads the maps in a build that runs with FSL_UPLOAD_MAPS=on.'
 }
 
 function checkMapsPublished(projectRoot: string, hosting: FirebaseHostingConfig | FirebaseHostingConfig[] | undefined, distDirs: string[], findings: DoctorFinding[]): void {

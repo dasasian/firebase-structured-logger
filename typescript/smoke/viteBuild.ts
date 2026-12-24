@@ -39,7 +39,7 @@ async function runPage(bundle: string): Promise<{ releaseId: string; stack: stri
   return (globalThis as unknown as { fslSmokePage: { releaseId: string; stack: string } }).fslSmokePage
 }
 
-/** Builds as a CI does, so an upload that fails is thrown, and removes the app afterwards. */
+/** Builds as a release does, so an upload that fails is thrown, and removes the app afterwards. */
 export async function buildAndRunPage(bucket: string, releaseId: string): Promise<BuiltPage> {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fsl-built-page-')))
   try {
@@ -47,7 +47,7 @@ export async function buildAndRunPage(bucket: string, releaseId: string): Promis
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
       fs.writeFileSync(path.join(root, file), content)
     }
-    process.env.CI = 'true'
+    process.env.FSL_UPLOAD_MAPS = 'on'
     process.env.VITE_RELEASE_ID = releaseId
     await build({ root, configFile: false, logLevel: 'warn', plugins: [fsl({ bucket })], build: { modulePreload: { polyfill: false } } })
 

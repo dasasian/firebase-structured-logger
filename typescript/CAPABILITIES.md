@@ -318,7 +318,7 @@ initLogger({ appId: 'my-app', labels: { environment: 'staging' } })
 
 ### Gives
 - `releaseId` on every entry, tied to the source maps uploaded for that build, so a minified stack resolves to `Checkout.tsx:42`.
-- With Vite, the plugin `fsl()` of `/vite` does it all in the build: a production build takes the release id from `VITE_RELEASE_ID`, else the short git commit (with the time of the build when changes are not committed), gives it to the app as `import.meta.env.VITE_RELEASE_ID`, uploads the maps to Cloud Storage and leaves no map in the output. A dev server, a preview, a Vitest run and `build --watch` are untouched. Its options are `bucket` and `prefix`. A build that cannot upload (no bucket, no sign-in, refused) warns, and fails where `CI` is set; `FSL_UPLOAD_MAPS=off` uploads nothing.
+- With Vite, the plugin `fsl()` of `/vite` does it all in the build: a production build takes the release id from `VITE_RELEASE_ID`, else the short git commit (with the time of the build when changes are not committed), gives it to the app as `import.meta.env.VITE_RELEASE_ID`, and leaves no map in the output. A release also uploads the maps to Cloud Storage: a build with `FSL_UPLOAD_MAPS=on`, or one where `CI` is set. Any other production build uploads nothing and says so in one line. A dev server, a preview, a Vitest run and `build --watch` are untouched. Its options are `bucket` and `prefix`. A release that cannot upload (no bucket, no sign-in, refused) stops the build. `FSL_UPLOAD_MAPS=off` uploads nothing, also where `CI` is set, and a value other than `on` or `off` stops the build.
 - For any other build tool, `fsl upload-sourcemaps` uploads the `.map` files to Cloud Storage, can embed the current release's maps into the backend deploy, and deletes the maps from `dist/`.
 
 ### Fits when
@@ -337,14 +337,18 @@ initLogger({
   logFunction: httpsLogFunction('/fsl-client-logs'),
 })
 ```
-With Vite, add the plugin to `vite.config.ts`, and nothing to the deploy script:
+With Vite, add the plugin to `vite.config.ts`:
 ```ts
 import { defineConfig } from 'vite'
 import { fsl } from '@dasasian/firebase-structured-logger/vite'
 
 export default defineConfig({ plugins: [fsl()] })
 ```
-The bucket is `VITE_FIREBASE_STORAGE_BUCKET` or `FIREBASE_STORAGE_BUCKET`, from the environment or Vite's env files, or `fsl({ bucket: 'my-app.appspot.com' })`, and the receiving handler reads the same one. It signs in with the key file named by `GOOGLE_APPLICATION_CREDENTIALS`, else with application-default credentials (`gcloud auth application-default login`), and needs the role `roles/storage.objectUser` on the bucket. A CI job that only checks the build, such as a pull request's, sets `FSL_UPLOAD_MAPS=off`.
+and `FSL_UPLOAD_MAPS=on` in the deploy script of `package.json`, on the command that builds:
+```json
+{ "scripts": { "deploy": "FSL_UPLOAD_MAPS=on npm run build && firebase deploy --project my-project" } }
+```
+The bucket is `VITE_FIREBASE_STORAGE_BUCKET` or `FIREBASE_STORAGE_BUCKET`, from the environment or Vite's env files, or `fsl({ bucket: 'my-app.appspot.com' })`, and the receiving handler reads the same one. It signs in with the key file named by `GOOGLE_APPLICATION_CREDENTIALS`, else with application-default credentials (`gcloud auth application-default login`), and needs the role `roles/storage.objectUser` on the bucket. `FSL_UPLOAD_MAPS` is read from the environment of the build, not from Vite's env files. A deploy that runs where `CI` is set needs no `FSL_UPLOAD_MAPS`, and a CI job that only checks the build, such as a pull request's, sets `FSL_UPLOAD_MAPS=off`.
 
 With another build tool, or a backend with no bucket:
 ```bash
@@ -355,6 +359,11 @@ The build must write source maps; in Vite that is `build: { sourcemap: true }`, 
 ### Mistakes
 - `.map` files left in the folder hosting serves → the source code is public → add `fsl()` to the Vite config, or run `fsl upload-sourcemaps` before deploy; `fsl doctor` reports `maps-published`.
 - `fsl upload-sourcemaps` still run after a Vite build with `fsl()` → there are no maps left, and with no `VITE_RELEASE_ID` set the command exits 1 and stops the deploy → remove the command.
+- A deploy script that builds with `fsl()`, run where `CI` is not set, with no `FSL_UPLOAD_MAPS=on` → the build is not a release, so nothing is uploaded and the stacks of what is deployed stay minified → put `FSL_UPLOAD_MAPS=on` in front of the command that builds.
+- `FSL_UPLOAD_MAPS` in an env file of Vite, such as `.env.production` → it is not read → set it in the deploy script.
+- `FSL_UPLOAD_MAPS=on` in the environment of a build that a commit hook runs → every commit uploads maps that no stack asks for, and a commit with no sign-in fails → set it only in the deploy script.
+- An app's own `define` of `import.meta.env.VITE_RELEASE_ID` in a Vite config that has `fsl()` → the plugin replaces it without a word → remove the `define`, and give the id as the variable `VITE_RELEASE_ID`.
+- An app moves from `fsl upload-sourcemaps --embed-sourcemaps` to `fsl()` and leaves its backend as it was → the plugin puts no maps in the backend, so a receiver that can read no bucket, or another one than the build uploads to, leaves stacks minified → in Cloud Functions the project's default bucket needs no setup; name any other as `sourceMaps: { bucket }` on the receiving handler, give the backend's service account `roles/storage.objectViewer` on it, and remove `sourcemaps/current/` from the backend.
 - `build.sourcemap: true` left in a Vite config that has `fsl()` → the plugin builds with `'hidden'` whatever it says → remove the line.
 - A CI job that only checks the build, with `fsl()` and no `FSL_UPLOAD_MAPS=off` → `CI` is set and it has no sign-in, so the build fails → set `FSL_UPLOAD_MAPS=off` in that job.
 - `VITE_RELEASE_ID` set in a deploy script or env file of an app with `fsl()` → it replaces the commit the plugin reads, and a value that stays the same ties new builds to old maps → remove it, or set it only to an id that is new for each build.

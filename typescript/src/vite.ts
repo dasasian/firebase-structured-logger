@@ -117,15 +117,26 @@ function isSet(flag: string | undefined): boolean {
   return flag !== undefined && !['', '0', 'false'].includes(flag.toLowerCase())
 }
 
+type MapUpload = 'upload' | 'off' | 'notARelease' | 'unknownValue'
+
+function mapUploadOfThisBuild(askedInProcessEnv: string | undefined, ci: string | undefined): MapUpload {
+  if (askedInProcessEnv === 'off') return 'off'
+  if (askedInProcessEnv === 'on') return 'upload'
+  if (askedInProcessEnv) return 'unknownValue'
+  return isSet(ci) ? 'upload' : 'notARelease'
+}
+
 /**
- * A Vite plugin that uploads the source maps of a production build to Cloud Storage, under the
- * release id that the app reads as `import.meta.env.VITE_RELEASE_ID`, and leaves no map in the
- * output. The release id is `VITE_RELEASE_ID` when given, else the short git commit, with the
- * time of the build when changes are not committed. It does nothing in a dev server, a preview,
- * a Vitest run and `build --watch`.
+ * A Vite plugin that gives a production build its release id, which the app reads as
+ * `import.meta.env.VITE_RELEASE_ID`, leaves no source map in the output and, for a release,
+ * uploads the maps to Cloud Storage under that id. A build is a release with
+ * `FSL_UPLOAD_MAPS=on`, or where `CI` is set; `FSL_UPLOAD_MAPS=off` uploads nothing, and any
+ * other value stops the build. `FSL_UPLOAD_MAPS` is read from the process environment only,
+ * not from Vite's env files. The release id is `VITE_RELEASE_ID` when given, else the short git
+ * commit, with the time of the build when changes are not committed. It does nothing in a dev
+ * server, a preview, a Vitest run and `build --watch`.
  *
- * A build that cannot upload warns, and fails where `CI` is set. `FSL_UPLOAD_MAPS=off` uploads
- * nothing.
+ * A release that cannot upload stops the build.
  */
 export function fsl(options: FslViteOptions = {}): Plugin {
   let env: NodeJS.ProcessEnv = {}
@@ -133,8 +144,8 @@ export function fsl(options: FslViteOptions = {}): Plugin {
   let appsOwnSourcemap: SourcemapSetting
   let sourcemapOfEnvironment: Record<string, SourcemapSetting> = {}
   let serverBuildWithoutEnvironments = false
-  let gaveUp = false
-  let saidUploadsAreOff = false
+  let mapUpload: MapUpload = 'notARelease'
+  let saidNothingIsUploaded = false
   let resolved = { root: '', publicDir: '', outDir: '' }
   const mapsBeforeTheBuild = new Map<string, Map<string, number>>()
 
@@ -144,11 +155,6 @@ export function fsl(options: FslViteOptions = {}): Plugin {
   const outDirOf = (context: HookContext) => path.resolve(resolved.root, context.environment?.config.build.outDir ?? resolved.outDir)
 
   async function upload(context: HookContext, maps: MapToSave[]): Promise<void> {
-    if (env.FSL_UPLOAD_MAPS === 'off') {
-      if (!saidUploadsAreOff) console.log(`[fsl] FSL_UPLOAD_MAPS=off: the source maps of release ${releaseId} are not uploaded, and are removed from the output.`)
-      saidUploadsAreOff = true
-      return
-    }
     const bucket = options.bucket ?? bucketNamedIn(env)
     let problem: { reason: string; remedy: string }
     if (!bucket) {
@@ -173,14 +179,23 @@ export function fsl(options: FslViteOptions = {}): Plugin {
         problem = { reason: String((error as Error).message), remedy: 'Correct this and build again.' }
       }
     }
-    gaveUp = true
-    const text = [
-      `[fsl] Source maps of release ${releaseId} were NOT uploaded: ${problem.reason.replace(/\.$/, '')}.`,
-      `[fsl] Stacks from this build stay minified. ${problem.remedy}`,
-      '[fsl] A build that only checks, such as a pull request\'s, sets FSL_UPLOAD_MAPS=off.',
-    ].join('\n')
-    if (isSet(env.CI)) context.error(text)
-    console.warn(text)
+    context.error(
+      [
+        `[fsl] Source maps of release ${releaseId} were NOT uploaded: ${problem.reason.replace(/\.$/, '')}.`,
+        `[fsl] A release with no maps has stacks nobody can read, so the build stops. ${problem.remedy}`,
+        '[fsl] A build that only checks, such as a pull request\'s, sets FSL_UPLOAD_MAPS=off.',
+      ].join('\n'),
+    )
+  }
+
+  function sayOnceThatNothingIsUploaded(): void {
+    if (mapUpload === 'upload' || saidNothingIsUploaded) return
+    saidNothingIsUploaded = true
+    console.log(
+      mapUpload === 'off'
+        ? `[fsl] FSL_UPLOAD_MAPS=off: the source maps of release ${releaseId} are not uploaded, and are removed from the output.`
+        : `[fsl] The source maps of release ${releaseId} are not uploaded, since this build is not a release. A release sets FSL_UPLOAD_MAPS=on in its deploy script.`,
+    )
   }
 
   const plugin = {
@@ -202,6 +217,10 @@ export function fsl(options: FslViteOptions = {}): Plugin {
       const { loadEnv } = await loadViteEnvReader()
       const fromEnvFiles = userConfig.envDir === false ? {} : loadEnv(mode, path.resolve(root, userConfig.envDir ?? '.'), '')
       env = { ...fromEnvFiles, ...process.env }
+      mapUpload = mapUploadOfThisBuild(process.env.FSL_UPLOAD_MAPS, env.CI)
+      if (mapUpload === 'unknownValue') {
+        throw new Error(`[fsl] FSL_UPLOAD_MAPS is '${process.env.FSL_UPLOAD_MAPS}'. Set it to on, to upload the source maps, or to off, to upload nothing, or leave it unset.`)
+      }
       const outDirs = [userConfig.build?.outDir ?? 'dist', ...Object.values(userConfig.environments ?? {}).flatMap((e) => e.build?.outDir ?? [])]
       releaseId = env.VITE_RELEASE_ID || releaseIdFromGit(root, outDirs.map((outDir) => path.resolve(root, outDir)))
       appsOwnSourcemap = userConfig.build?.sourcemap
@@ -209,8 +228,7 @@ export function fsl(options: FslViteOptions = {}): Plugin {
         Object.entries(userConfig.environments ?? {}).map(([name, environment]) => [name, environment.build?.sourcemap]),
       )
       serverBuildWithoutEnvironments = Boolean(userConfig.build?.ssr)
-      gaveUp = false
-      saidUploadsAreOff = false
+      saidNothingIsUploaded = false
 
       const define = { [RELEASE_ID_REFERENCE]: JSON.stringify(releaseId) }
       if (serverBuildWithoutEnvironments) return { define }
@@ -246,7 +264,7 @@ export function fsl(options: FslViteOptions = {}): Plugin {
       async handler(this: HookContext, _output: unknown, bundle: Record<string, BuildOutput>) {
         if (isServerBuild(this)) return
         const maps = takeMapsOutOfBundle(bundle)
-        if (maps.length === 0 || gaveUp) return
+        if (maps.length === 0 || mapUpload !== 'upload') return
         await upload(this, maps)
       },
     },
@@ -258,6 +276,7 @@ export function fsl(options: FslViteOptions = {}): Plugin {
         if (isServerBuild(this)) return
         const outDir = outDirOf(this)
         removeMapsOtherPluginsWrote(outDir, resolved.publicDir, mapsBeforeTheBuild.get(outDir) ?? new Map())
+        sayOnceThatNothingIsUploaded()
       },
     },
   }
