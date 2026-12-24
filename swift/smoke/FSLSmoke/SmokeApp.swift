@@ -11,7 +11,8 @@ struct SmokeApp: App {
         FSL.configure(appId: "fsl-smoke", releaseId: "\(version)+\(build)", consent: ConsentChoice.saved.consent) { payload in
             try await Outbox.shared.take(payload)
         }
-        FSL.enableCrashReports()
+        LogOfThisRun.start()
+        FSL.enableCrashReports(attachments: LogOfThisRun.files)
     }
 
     var body: some Scene {

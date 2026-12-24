@@ -13,7 +13,7 @@ own time, `deviceModel`, `osVersion` and `nativeStack`. `typescript/smoke/README
 details.
 
 By hand stays what a Mac and a simulator cannot show: Apple's delivery of crash and freeze
-reports, and a save while the phone is locked (no step below tries that one yet). The steps below
+reports, the camera, and a save while the phone is locked. The steps below
 also try what the program does not: the SwiftUI marks, consent, and an entry that waits while the
 app is closed.
 
@@ -47,6 +47,11 @@ Every entry given to the log function is in the list at the bottom, with what be
 | Choose consent notGranted, log an error and send feedback | only the feedback, with no trail |
 | Choose granted, open an order, go back, press "Freeze for 10 seconds", wait until the app answers | a freeze entry at a later launch, with no trail and no screen |
 | Press "Crash", note the time, open the app again | a crash entry, at this launch or a later one |
+| Open the camera, a mail and a message for a moment | for each, a warning with that `screen`, then one with `Trials`; a mail needs an account in Mail |
+| Open an entry of the list, swipe back, log an error | its `screen` is `Trials`, though the screen you left has no mark |
+| Press "Warn in 20 seconds", lock the phone, unlock it after half a minute | a warning that says the protected files were closed |
+| After "Crash" | the crash entry has `log.txt`, and the name in the file is its `logFile` label |
+| "Crash", then open the app twice with `-crashInFiles YES` | the first time it closes at once; the second time it stays open, and both crashes arrive with no file |
 
 Reports arrive late. With none, open the app again after an hour, and the next day. A crash entry
 must have `errorCategory: crash`, the screen and the trail of the run that crashed, `sentLate`, and a
@@ -56,6 +61,9 @@ For a crash of an older release: press "Crash", then raise the version (`MARKETI
 over the app and open it. The entry must carry the old `releaseId`. Keep the old build's dSYM first.
 
 Also turn Airplane Mode on before "Crash": the report must wait and arrive when it is off.
+
+From a Mac, `xcrun devicectl device process launch --terminate-existing --device <id> -- <bundle id> -press
+crash` opens the app with launch arguments, and `device copy from` reads `Documents/sent`.
 
 ## Upload the symbol maps
 

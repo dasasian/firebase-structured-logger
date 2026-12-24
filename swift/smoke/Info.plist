@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>To check that a camera screen is named in the log. No picture is taken.</string>
 	<key>FSLLogURL</key>
 	<string>$(FSL_LOG_URL)</string>
 	<key>FSLLogProtocol</key>
