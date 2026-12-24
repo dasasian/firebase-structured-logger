@@ -64,6 +64,7 @@ The receiving end is `createClientLogFunction` or `createHttpLogHandler` from `@
 ### Mistakes
 - `initLogger(` without `minSeverity` in a Vite app whose config has `define: { 'process.env': {} }` → `NODE_ENV` reads undefined and the floor becomes `DEBUG` in production → pass `minSeverity` explicitly.
 - `createRoot(` without `onCaughtError` → React's default error page, every `errorElement` and every `ErrorBoundary` catch the error, so `window` never sees it and nothing is logged → pass `onCaughtError: handleReactError`.
+- `onCaughtError` passed to `createRoot(` with React below 19 → that React does not have the option, so what a boundary catches is not logged → call `handleReactError(error, info)` in the `componentDidCatch(error, info)` of the app's class boundary; after the move to React 19, keep only `onCaughtError`, or each error is logged twice.
 - An `errorElement` or error boundary that calls `logger.error` → the error is also logged by `onCaughtError`, so it appears twice → show the UI and do not log.
 - `createApp(` without `app.config.errorHandler` → Vue's component errors are not logged → assign `app.config.errorHandler = handleVueError`.
 - A second `new Logger(` or a second `initLogger(` expected to be independent → the client logger is one session singleton → call `initLogger` once and import the returned logger.
@@ -156,6 +157,7 @@ enableNavigation()
 - Per-route hand-written `navigatedTo(` calls in an app with a router → the adapter already sees every route change → use the adapter and remove them.
 - Route errors expected from `<BrowserRouter>` or `enableNavigation()` → they have no loaders or actions, so there is nothing to log → use a data router (`createBrowserRouter`) with the adapter.
 - `enableNavigation()` and an adapter both called → the adapter wins and a warning is printed → keep only the adapter.
+- An adapter called for a router that the app later replaces or a test throws away, with its result ignored → it goes on listening to the old router → call the function it returned, which stops it, its route errors included; a second adapter call stops the first by itself.
 - `enableReactRouterNavigation(` called with `<BrowserRouter>` (no data router) → the adapter reads `router.subscribe` and `router.state`, which only a data router has → use `enableNavigation()`, or move to `createBrowserRouter` and then use the adapter.
 - A `labelsFor` passed together with an adapter → `labelsFor` does not apply to adapters → use the adapter's `adjust` option.
 - A `:param` route or a nested route given a hand-written `screen` per URL → `route` is the joined pattern, so every id is one page → remove it.
@@ -221,6 +223,7 @@ Mark first the dialogs, the overlays and the layout mode; they tell most about w
 - `enableViews` imported from `/client` → it lives in its own entry point → import from `/client/views`.
 - Marks inside a web component's shadow root → not found → move the mark outside the shadow root.
 - `enableViews()` never called but `data-fsl-view` present → the marks are ignored → call it once at startup.
+- A closed dialog hidden with `opacity: 0` or `visibility: hidden` that keeps its `data-fsl-view` → a browser without `checkVisibility()`, such as Safari before 17.4, counts it as open, so `view` names it → hide it with `display: none`, or do not render it.
 
 ## Marked actions
 
@@ -356,6 +359,8 @@ The build must write source maps; in Vite that is `build: { sourcemap: true }`, 
 - A CI job that only checks the build, with `fsl()` and no `FSL_UPLOAD_MAPS=off` → `CI` is set and it has no sign-in, so the build fails → set `FSL_UPLOAD_MAPS=off` in that job.
 - `VITE_RELEASE_ID` set in a deploy script or env file of an app with `fsl()` → it replaces the commit the plugin reads, and a value that stays the same ties new builds to old maps → remove it, or set it only to an id that is new for each build.
 - `sourcemaps/current/` left in the backend after moving to `fsl()` → nothing writes it any more → delete the folder.
+- Maps in `sourcemaps/current/` with no `.release` file beside them → nothing says which release they are, so a stack of an older one gets a wrong line and no warning → run `fsl upload-sourcemaps --embed-sourcemaps --backend=<dir>` again, which writes it; `fsl doctor` reports `embedded-maps-without-release`.
+- `fsl upload-sourcemaps --embed-sourcemaps` in a project with no Storage whose `.env.local` names a bucket → the command takes the bucket from the file, cannot upload, and exits 3, which stops a deploy joined with `&&` → pass an empty `--bucket=`.
 - A `releaseId` in `initLogger` that differs from the value used at upload → maps are not found, stacks stay minified → use the same variable in both.
 - `--bucket` or `--prefix` on the upload with no matching `sourceMaps: { bucket, prefix }` on the receiving handler → the handler looks elsewhere and finds nothing → set both ends to the same values.
 - `--functions=<dir>` on `upload-sourcemaps` → deprecated, removed in 2.0 → `--backend=<dir>`.
@@ -406,6 +411,8 @@ configureAttachments({ bucket: 'my-app-user-content', prefix: 'evidence' })
 - `configureAttachments({ answerBeforeSaved: true })` on a Cloud Run service or function that has the CPU only while it handles a request → a file can be lost after the answer while its entry says `hasAttachments` → leave the option out.
 - A server outside Cloud Functions with no bucket named and no `initializeApp()` → attachments are dropped and the log says so once → name a `bucket` on the handler, or call `initializeApp()` with a `storageBucket`. Cloud Functions needs neither: the default bucket is the `storageBucket` of `FIREBASE_CONFIG`.
 - No lifecycle rule on `logAttachments/` → nothing expires attachments → add a lifecycle rule.
+- `configureAttachments({ prefix })` with files fetched by `fsl logs attachments` → the command reads `logAttachments/` only and does not find them → fetch them with `gcloud storage cp`, or keep the default prefix.
+- Two versions of `@google-cloud/storage` in the backend's `node_modules` → two copies are loaded and a `Bucket` of one does not fit the types of the other → `npm dedupe`; `fsl doctor` reports `duplicate-storage`, with the fix for yarn 1.
 
 ## Feedback
 
@@ -526,6 +533,7 @@ test('logs the probe', async () => {
 - No `resetSession()` in `beforeEach` → the 50-crumb trail and 50-entry budget carry over between tests → call it before each test.
 - A test of `data-fsl-view` in a node environment → views need a DOM → use jsdom.
 - `/testing` imported from application code → it is for test files only → import it in tests.
+- `logger.info(` expected in `capture.entries` where the tests run with `NODE_ENV=production` → the default floor is `WARNING` there → pass `minSeverity: 'DEBUG'` to the test's `initLogger`.
 
 ## Cloud Functions logger
 
@@ -557,6 +565,9 @@ logError(err, { orderId })
 - `initLogger(` missing in the functions entry file → the backend logger is not configured → call it at module load.
 - `initLogger` imported from `/client` inside `functions/` → wrong half → import from `/functions`.
 - `console.log(` left in handlers beside `logInfo(` → unstructured lines, no labels → replace with `logInfo(`.
+- `console.log(JSON.stringify({ severity, labels: { … } }))` → Cloud Logging reads labels only under `logging.googleapis.com/labels`, so these stay in the payload and `labels.screen="Checkout"` finds nothing → `logInfo(message, labels)`.
+- A large object printed with `console.log(` → Cloud Run and Cloud Functions cut a line at 100 KiB, and it arrives as broken text with no severity and no labels → `logInfo(` with the object as an attachment; fsl shortens a line that is too long and marks it `labels.truncated="true"`.
+- `entry.metadata.errorGroups` read with `@google-cloud/logging` → that library leaves the field out, so it is always undefined → read the entry with the Cloud Logging REST API.
 - Node below 22 in `functions/package.json` `engines.node` or `firebase.json` `runtime` → unsupported → `nodejs22` or later; `fsl doctor` reports `node-version`.
 
 ## withLogging and createHttpLogHandler
@@ -652,6 +663,7 @@ With neither, `httpsLogFunction('/fsl-client-logs')` is enough. An app can still
 - A wrapped web handler with no types on `req` and `res` → `tsc` reports TS7006, because it cannot take them from `app.post(` or `onRequest(` → write them: `async (req: Request, res: Response) =>`.
 - A wrapped handler mounted directly in an Express 4 app, `app.post('/orders', withLogging(` → a throw is a rejected promise, which Express 4 does not catch, so the process ends → `app.post('/orders', (req, res, next) => { orders(req, res).catch(next) })`.
 - `logError(` in an Express error handler, `(err, req, res, next)`, for what a wrapped route threw → `withLogging` has logged it already, so there are two entries, the second with no `functionName` or `userId` → remove the `logError(` once every route is wrapped; until then the routes that are not wrapped need it.
+- `next(error)` in a wrapped route, for an error that nothing else logs → `withLogging` logs only what is thrown → `throw error`, in Express 5.
 - An `HttpsError` thrown in an Express route → Express reads `status`, which it does not have, and answers 500 → throw an error with `status` and `expose: true`, as `createError(404, 'No such order')` of the `http-errors` package makes.
 - A refusal thrown in an `onRequest(` handler → there is no error handler, and every throw is answered 500 → answer it in the handler, `res.status(404).send(…)`.
 - An error with a `status` and no `expose`, thrown to refuse a web request → it is logged as an `ERROR`, because the error of a failed call to another server looks the same → add `expose: true`.
@@ -660,6 +672,7 @@ With neither, `httpsLogFunction('/fsl-client-logs')` is enough. An app can still
 - `try { … } catch (err) { logError(err); throw err }` in a handler wrapped by `withLogging` → the block exists only to log, and `withLogging` logs the throw already, once, with the request's labels → remove the `try`/`catch`.
 - A refusal thrown as a plain `Error`, such as `throw new Error('not allowed')` → it is logged as an `ERROR`, and Firebase answers the caller `internal` and writes its own `Unhandled error` entry → throw an `HttpsError` with a 4xx code, such as `permission-denied`; it is logged as a `WARNING` and the caller gets that code.
 - `userId` passed as a label inside `withLogging` → taken from `request.auth.uid` already (absent in a schedule) → remove it. A sign-in of another kind, such as `req.user.id`, is no `auth.uid`, and giving it as the label `userId` is right.
+- The request's user or labels kept in a module variable and added to each log call → a server handles several requests at once, so one person's id gets on another's lines → `withLogging(`, with a function in place of the options for labels that come from the request.
 - A handler that calls `logInfo(` with no `withLogging(` around it → entries carry no `functionName` or `userId` → wrap it.
 - `bucketName:` in a `createClientLogFunction(`, `createClientLogHandler(` or `createHttpLogHandler(` config → deprecated, removed in 2.0 → `bucket`.
 - `ClientLogRequest` type → deprecated, removed in 2.0 → `LogRequest`.
