@@ -1148,6 +1148,26 @@ labels find, and Firebase's.
 Only `withLogging` does this. `createHttpLogHandler` receives a browser's logs and wraps
 no handler of the app's.
 
+**It wraps a web request's handler too**, `(req, res, next)`, for Express, a plain Node server and Firebase's
+`onRequest`. Each argument goes to the handler as it came. There is no second name and no middleware: one
+wrapper for each handler is what a callable has, and Go, and only there is the function's name known.
+
+The trace comes from the request's `headers`, a plain object or a `Headers`, as the log receiver reads it, so
+the lines group with the request in Cloud Logging. `userId` is `auth.uid` only; another sign-in gives it as a
+label, from the request.
+
+**A refusal says so itself.** Besides `httpErrorCode.status`, an error with `expose === true` and a `status`
+under 500 is one: the shape of the `http-errors` package, and so of the errors that Express makes, such as
+that of a broken JSON body. A `status` alone is not enough. The error of a failed call to another server has
+one too, and a 404 from there is this server's fault.
+
+**Only a throw is logged.** `next(error)` is no throw. An app's own Express error handler still gets what a
+wrapped handler throws, after it was logged, so it answers and has nothing to log for that route.
+
+**fsl does not touch the response**, so it cannot hold the answer back until a log line's files are saved: a
+handler that calls `res.json()` has answered. `withLogging` still waits for the files before it returns, and
+the docs say what Cloud Run can do in between.
+
 ## Views are read when an entry is written
 
 `/client/views` keeps no state about what is open: no listeners, no observers, no
