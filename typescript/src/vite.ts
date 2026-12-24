@@ -119,11 +119,11 @@ function isSet(flag: string | undefined): boolean {
 
 type MapUpload = 'upload' | 'off' | 'notARelease' | 'unknownValue'
 
-function mapUploadOfThisBuild(askedInProcessEnv: string | undefined, ci: string | undefined): MapUpload {
-  if (askedInProcessEnv === 'off') return 'off'
-  if (askedInProcessEnv === 'on') return 'upload'
-  if (askedInProcessEnv) return 'unknownValue'
-  return isSet(ci) ? 'upload' : 'notARelease'
+function mapUploadOfThisBuild({ FSL_UPLOAD_MAPS, CI }: NodeJS.ProcessEnv): MapUpload {
+  if (FSL_UPLOAD_MAPS === 'off') return 'off'
+  if (FSL_UPLOAD_MAPS === 'on') return 'upload'
+  if (FSL_UPLOAD_MAPS) return 'unknownValue'
+  return isSet(CI) ? 'upload' : 'notARelease'
 }
 
 /**
@@ -131,8 +131,8 @@ function mapUploadOfThisBuild(askedInProcessEnv: string | undefined, ci: string 
  * `import.meta.env.VITE_RELEASE_ID`, leaves no source map in the output and, for a release,
  * uploads the maps to Cloud Storage under that id. A build is a release with
  * `FSL_UPLOAD_MAPS=on`, or where `CI` is set; `FSL_UPLOAD_MAPS=off` uploads nothing, and any
- * other value stops the build. `FSL_UPLOAD_MAPS` is read from the process environment only,
- * not from Vite's env files. The release id is `VITE_RELEASE_ID` when given, else the short git
+ * other value stops the build. Both are read from the process environment only, not from
+ * Vite's env files. The release id is `VITE_RELEASE_ID` when given, else the short git
  * commit, with the time of the build when changes are not committed. It does nothing in a dev
  * server, a preview, a Vitest run and `build --watch`.
  *
@@ -217,7 +217,7 @@ export function fsl(options: FslViteOptions = {}): Plugin {
       const { loadEnv } = await loadViteEnvReader()
       const fromEnvFiles = userConfig.envDir === false ? {} : loadEnv(mode, path.resolve(root, userConfig.envDir ?? '.'), '')
       env = { ...fromEnvFiles, ...process.env }
-      mapUpload = mapUploadOfThisBuild(process.env.FSL_UPLOAD_MAPS, env.CI)
+      mapUpload = mapUploadOfThisBuild(process.env)
       if (mapUpload === 'unknownValue') {
         throw new Error(`[fsl] FSL_UPLOAD_MAPS is '${process.env.FSL_UPLOAD_MAPS}'. Set it to on, to upload the source maps, or to off, to upload nothing, or leave it unset.`)
       }

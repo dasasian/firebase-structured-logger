@@ -392,8 +392,8 @@ async function testWhichBuildsUpload(): Promise<void> {
     }),
   )
 
-  console.log("\nTest: FSL_UPLOAD_MAPS in Vite's env files is not read")
-  const withFile = makeApp('asked-in-a-file', { '.env.production': 'FSL_UPLOAD_MAPS=on\n' })
+  console.log("\nTest: FSL_UPLOAD_MAPS and CI in Vite's env files are not read")
+  const withFile = makeApp('asked-in-a-file', { '.env.production': 'FSL_UPLOAD_MAPS=on\nCI=true\n' })
   const run = await build({ root: withFile }, { VITE_RELEASE_ID: 'asked-in-a-file', VITE_FIREBASE_STORAGE_BUCKET: BUCKET })
   assert('the build succeeds and uploads nothing', run.status === 0 && savedUnder('asked-in-a-file').length === 0, run.output)
   assert('it says the build is not a release', run.output.includes(NOT_A_RELEASE_LINE), run.output)

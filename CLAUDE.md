@@ -552,8 +552,8 @@ uploads nothing and says in one line how a release does. It still has the releas
 output. There is no build that tries to upload, fails and goes on: such a release has stacks nobody can read.
 
 `FSL_UPLOAD_MAPS` is `on` or `off`, and another value stops the build, since a typo would look like a choice.
-It is read from the environment of the build only and not from Vite's env files, since `on` there would make
-every build a release. A deploy script that forgets it is found by the line in the build's output and by the
+It and `CI` are read from the environment of the build only and not from Vite's env files, since there they
+would make every build a release. A deploy script that forgets it is found by the line in the build's output and by the
 receiver's warning (below). `off` holds on iOS too.
 
 **A map that is not found is said once.** The receiver warns with the build and the address in the bucket

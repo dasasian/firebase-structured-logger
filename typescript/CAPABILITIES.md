@@ -348,7 +348,7 @@ and `FSL_UPLOAD_MAPS=on` in the deploy script of `package.json`, on the command 
 ```json
 { "scripts": { "deploy": "FSL_UPLOAD_MAPS=on npm run build && firebase deploy --project my-project" } }
 ```
-The bucket is `VITE_FIREBASE_STORAGE_BUCKET` or `FIREBASE_STORAGE_BUCKET`, from the environment or Vite's env files, or `fsl({ bucket: 'my-app.appspot.com' })`, and the receiving handler reads the same one. It signs in with the key file named by `GOOGLE_APPLICATION_CREDENTIALS`, else with application-default credentials (`gcloud auth application-default login`), and needs the role `roles/storage.objectUser` on the bucket. `FSL_UPLOAD_MAPS` is read from the environment of the build, not from Vite's env files. A deploy that runs where `CI` is set needs no `FSL_UPLOAD_MAPS`, and a CI job that only checks the build, such as a pull request's, sets `FSL_UPLOAD_MAPS=off`.
+The bucket is `VITE_FIREBASE_STORAGE_BUCKET` or `FIREBASE_STORAGE_BUCKET`, from the environment or Vite's env files, or `fsl({ bucket: 'my-app.appspot.com' })`, and the receiving handler reads the same one. It signs in with the key file named by `GOOGLE_APPLICATION_CREDENTIALS`, else with application-default credentials (`gcloud auth application-default login`), and needs the role `roles/storage.objectUser` on the bucket. `FSL_UPLOAD_MAPS` and `CI` are read from the environment of the build, not from Vite's env files. A deploy that runs where `CI` is set needs no `FSL_UPLOAD_MAPS`, and a CI job that only checks the build, such as a pull request's, sets `FSL_UPLOAD_MAPS=off`.
 
 With another build tool, or a backend with no bucket:
 ```bash
