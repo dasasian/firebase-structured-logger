@@ -37,7 +37,7 @@ import { assert, reportResults } from './testHelpers.js'
 
 type Labels = Record<string, string>
 type Text = string | { repeat: string; times: number; then?: string }
-interface RequestStep { do: 'request'; as: string; in?: string; functionName: string; userId?: string; labels?: Labels; headers?: Labels }
+interface RequestStep { do: 'request'; as: string; in?: string; functionName: string; userId?: string; labels?: Labels; headers?: Labels; web?: boolean }
 type HandlerStep =
   | { do: 'debug' | 'info' | 'warning'; in?: string; message: Text; labels?: Labels; context?: Record<string, unknown> }
   | { do: 'error'; in?: string; type: string; message: Text; cause?: string; labels?: Labels; context?: Record<string, unknown> }
@@ -101,7 +101,7 @@ const FILE_FIELDS = ['line', 'name', 'text', 'fields']
 const ERROR_FIELDS = ['message', 'cause', 'stack', 'nativeStack', 'readableStack']
 const WRITTEN_FIELDS = ['severity', 'message', LABELS, TRACE, 'stack_trace', 'serviceContext', 'error', 'context']
 const STEP_FIELDS: Record<string, string[]> = {
-  request: ['as', 'in', 'functionName', 'userId', 'labels', 'headers'],
+  request: ['as', 'in', 'functionName', 'userId', 'labels', 'headers', 'web'],
   debug: ['in', 'message', 'labels', 'context'],
   info: ['in', 'message', 'labels', 'context'],
   warning: ['in', 'message', 'labels', 'context'],
@@ -192,11 +192,12 @@ function log(step: HandlerStep): Error | undefined {
   return error
 }
 
-function errorThatEnds(step: HandlerStep, lastLogged: Error | undefined, inner: Error | undefined): Error | undefined {
+function errorThatEnds(step: HandlerStep, lastLogged: Error | undefined, inner: Error | undefined, web: boolean): Error | undefined {
   if (step.do === 'failsWithLoggedError') return lastLogged
   if (step.do === 'failsWithInnerError') return inner
   if (step.do === 'fails') return errorOfType(step.type, step.message)
   if (step.do !== 'refuses') return undefined
+  if (web) return Object.assign(new Error(step.message), { code: step.code, status: step.status, expose: true })
   const refusal = new HttpsError(step.code, step.message)
   if (refusal.httpErrorCode.status !== step.status) throw new Error(`${step.code} is not ${step.status} on this platform`)
   return refusal
@@ -253,9 +254,7 @@ function openRequest(request: RequestStep): OpenRequest {
   let lastInside: OpenRequest | undefined
   let openInside: (inner: RequestStep) => OpenRequest
 
-  const handler = withLogging(
-    { functionName: request.functionName, labels: request.labels },
-    async () => {
+  const handle = async () => {
       let lastLogged: Error | undefined
       openInside = AsyncLocalStorage.bind((inner: RequestStep) => (lastInside = openRequest(inner)))
       for (;;) {
@@ -268,16 +267,24 @@ function openRequest(request: RequestStep): OpenRequest {
           continue
         }
         if (ENDS_A_REQUEST.includes(step.do)) {
-          thrown = errorThatEnds(step, lastLogged, lastInside?.endedWith())
+          thrown = errorThatEnds(step, lastLogged, lastInside?.endedWith(), request.web === true)
           if (thrown) throw thrown
           return
         }
         lastLogged = log(step) ?? lastLogged
       }
-    },
-  )
-  const call = { data: {}, auth: request.userId && { uid: request.userId, token: {} } } as unknown as CallableRequest
-  const outcome = runWithTrace(traceIdFromHeaders(request.headers ?? {}), () => handler(call)).then(
+  }
+  const auth = request.userId ? { uid: request.userId, token: {} } : undefined
+  const callAsWebRequest = () => {
+    const req = { headers: request.headers ?? {}, auth, labels: request.labels }
+    const handler = withLogging((asked: typeof req) => ({ functionName: request.functionName, labels: asked.labels }), (_req: typeof req, _res: object, _next: () => void) => handle())
+    return handler(req, {}, () => {})
+  }
+  const callAsFunction = () => {
+    const handler = withLogging({ functionName: request.functionName, labels: request.labels }, handle)
+    return runWithTrace(traceIdFromHeaders(request.headers ?? {}), () => handler({ data: {}, auth } as unknown as CallableRequest))
+  }
+  const outcome = (request.web ? callAsWebRequest() : callAsFunction()).then(
     () => { if (thrown) throw new Error('the error did not reach the caller') },
     (received) => { if (received !== thrown) throw received },
   )

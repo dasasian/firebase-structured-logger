@@ -46,6 +46,7 @@ const SUITES: Suite[] = [
   { name: 'sourceMapStripping' },
   { name: 'errorPayload', emulator: true },
   { name: 'requestLogger', emulator: true },
+  { name: 'webRequest' },
   { name: 'serverTrace', emulator: true },
   { name: 'handler', emulator: true },
   { name: 'views', emulator: true },

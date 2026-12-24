@@ -1,0 +1,64 @@
+{
+  "promise": "A web request's lines, and the error that ends it, carry the trace of its headers and its labels, and the caller gets the same error.",
+  "setup": {
+    "appId": "example-app",
+    "project": "example-project"
+  },
+  "steps": [
+    {
+      "do": "request",
+      "as": "a",
+      "web": true,
+      "functionName": "orders",
+      "userId": "u1",
+      "labels": {
+        "storeId": "s1"
+      },
+      "headers": {
+        "X-Cloud-Trace-Context": "105445aa7843bc8bf206b12000100000/1;o=1"
+      }
+    },
+    {
+      "do": "warning",
+      "in": "a",
+      "message": "Slow card reader"
+    },
+    {
+      "do": "fails",
+      "in": "a",
+      "type": "PaymentError",
+      "message": "Card reader gone"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "Slow card reader",
+      "labels": {
+        "appId": "example-app",
+        "functionName": "orders",
+        "userId": "u1",
+        "storeId": "s1"
+      },
+      "trace": "projects/example-project/traces/105445aa7843bc8bf206b12000100000"
+    },
+    {
+      "severity": "ERROR",
+      "message": "Card reader gone",
+      "labels": {
+        "appId": "example-app",
+        "functionName": "orders",
+        "userId": "u1",
+        "storeId": "s1",
+        "errorType": "PaymentError"
+      },
+      "error": {
+        "message": "Card reader gone"
+      },
+      "trace": "projects/example-project/traces/105445aa7843bc8bf206b12000100000",
+      "reportedAs": {
+        "service": "example-app"
+      }
+    }
+  ]
+}

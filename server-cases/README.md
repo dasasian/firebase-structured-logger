@@ -45,7 +45,7 @@ step happens in. Without `in`, it happens outside every request.
 
 | `do` | Fields | What happens |
 |---|---|---|
-| `request` | `as`, `in?`, `functionName`, `userId?`, `labels?`, `headers?` | A call arrives and its handler starts. With `in`, the handler of that request makes the call. |
+| `request` | `as`, `in?`, `functionName`, `userId?`, `labels?`, `headers?`, `web?` | A call arrives and its handler starts. With `in`, the handler of that request makes the call. With `"web": true` it is a web request, `(req, res, next)` in Node: its trace is read from its headers, and `refuses` is the web framework's error that says it is a refusal. |
 | `debug`, `info`, `warning` | `in?`, `message`, `labels?`, `context?` | The app logs a line. |
 | `error` | `in?`, `type`, `message`, `cause?`, `labels?`, `context?` | The app logs an error of this type. |
 | `returns` | `in` | The handler ends well. |

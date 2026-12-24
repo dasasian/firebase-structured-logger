@@ -1,0 +1,40 @@
+{
+  "promise": "A refusal that ends a web request is a warning with its code and status, under the request's trace.",
+  "setup": {
+    "appId": "example-app",
+    "project": "example-project"
+  },
+  "steps": [
+    {
+      "do": "request",
+      "as": "a",
+      "web": true,
+      "functionName": "orders",
+      "headers": {
+        "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+      }
+    },
+    {
+      "do": "refuses",
+      "in": "a",
+      "code": "not-found",
+      "status": 404,
+      "message": "No such order"
+    }
+  ],
+  "lines": [
+    {
+      "severity": "WARNING",
+      "message": "No such order",
+      "labels": {
+        "appId": "example-app",
+        "functionName": "orders"
+      },
+      "context": {
+        "code": "not-found",
+        "status": 404
+      },
+      "trace": "projects/example-project/traces/0af7651916cd43dd8448eb211c80319c"
+    }
+  ]
+}

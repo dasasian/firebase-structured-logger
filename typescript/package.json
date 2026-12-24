@@ -171,6 +171,7 @@
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
     "express": "^5.3.0",
+    "express-4": "npm:express@^4.22.3",
     "fake-indexeddb": "^6.2.9",
     "firebase": "^13.5.1",
     "firebase-admin": "^14.7.0",

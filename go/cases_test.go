@@ -31,7 +31,7 @@ const (
 )
 
 var stepFields = map[string][]string{
-	"request":              {"as", "in", "functionName", "userId", "labels", "headers"},
+	"request":              {"as", "in", "functionName", "userId", "labels", "headers", "web"},
 	"debug":                {"in", "message", "labels", "context"},
 	"info":                 {"in", "message", "labels", "context"},
 	"warning":              {"in", "message", "labels", "context"},
@@ -98,6 +98,7 @@ type step struct {
 	Ms           int               `json:"ms"`
 	GoesOn       bool              `json:"goesOn"`
 	StartStep    bool              `json:"startStep"`
+	Web          bool              `json:"web"`
 }
 
 type expectedFile struct {

@@ -71,6 +71,26 @@ export function traceIdFromHeaders(
   return undefined
 }
 
+function carriesHeadersAsFetchDoes(headers: object): headers is Headers {
+  return typeof (headers as Headers).get === 'function'
+}
+
+/**
+ * The trace id of a request that has `headers`, a plain object or a fetch `Headers`;
+ * undefined for any other value, such as a callable's request or a schedule's event.
+ */
+export function traceIdOfRequest(request: unknown): string | undefined {
+  const headers = (request as { headers?: unknown } | null | undefined)?.headers
+  if (typeof headers !== 'object' || headers === null) return undefined
+  if (!carriesHeadersAsFetchDoes(headers)) {
+    return traceIdFromHeaders(headers as Record<string, string | string[] | undefined>)
+  }
+  return traceIdFromHeaders({
+    [CLOUD_TRACE_HEADER]: headers.get(CLOUD_TRACE_HEADER) ?? undefined,
+    [TRACEPARENT_HEADER]: headers.get(TRACEPARENT_HEADER) ?? undefined,
+  })
+}
+
 /** Run `fn` with `traceId` attached to every log written inside it. */
 export function runWithTrace<T>(traceId: string | undefined, fn: () => T): T {
   return traceId ? traceStore.run(traceId, fn) : fn()
@@ -129,6 +149,15 @@ export function resolveTraceProject(): Promise<void> {
       metadataProject = null
     })
   return metadataLookup
+}
+
+/**
+ * The lookup of the project while there is one to wait for, and `undefined`, so no turn of
+ * the event loop, once the project is known or where none is looked up.
+ */
+export function pendingTraceProject(): Promise<void> | undefined {
+  if (envProject() || metadataProject !== undefined || !process.env.K_SERVICE) return undefined
+  return resolveTraceProject()
 }
 
 /** Forget the looked-up project. Tests only. */

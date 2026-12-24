@@ -12,7 +12,8 @@
  * both CommonJS and ESM and sends one ERROR through `createHttpLogHandler`.
  *
  * It also type-checks strict apps with `skipLibCheck: false`: one with no optional peer, and
- * one with each end of the `firebase-functions` peer range.
+ * one with each end of the `firebase-functions` peer range, the older with Express 4 and the
+ * newer with Express 5.
  *
  * Needs the npm registry for the package's own dependencies, nothing else — no cloud,
  * no credentials.
@@ -175,6 +176,7 @@ export const entries: number = capture.entries
 `
 
 const APP_WITH_FIREBASE_FUNCTIONS = `
+import express, { type Request as ExpressRequest, type Response, type NextFunction } from 'express'
 import { onCall, onRequest, type CallableRequest, type CallableFunction, type HttpsFunction, type Request } from 'firebase-functions/v2/https'
 import { onSchedule, type ScheduledEvent } from 'firebase-functions/v2/scheduler'
 import {
@@ -227,9 +229,36 @@ declare const call: CallableRequest<LogPayload>
 void logs.run(call)
 // @ts-expect-error
 void logs.run({ ...call, data: 1 })
+
+const app = express()
+app.post('/orders', express.json(), withLogging({ functionName: 'e' }, async (req: ExpressRequest, res: Response) => {
+  res.json({ path: req.path })
+}))
+app.post('/orders/:id', withLogging<Labels>({ labels: { orgId: 'o' } }, async (req: ExpressRequest<{ id: string }>, _res: Response, next: NextFunction) => {
+  const id: string = req.params.id
+  logInfo(id)
+  next()
+}))
+app.post('/by-path', withLogging((req) => ({ labels: { orgId: req.path } }), async (req: ExpressRequest, res: Response) => {
+  res.json({ path: req.path })
+}))
+const orders = withLogging({ functionName: 'f' }, async (_req: ExpressRequest, res: Response) => {
+  res.sendStatus(204)
+})
+app.post('/passed-on', (req, res, next) => {
+  orders(req, res).catch(next)
+})
+export const webWithResponse = onRequest(withLogging({ functionName: 'g' }, async (req: Request, res: Response) => {
+  res.send(req.rawBody)
+}))
+// @ts-expect-error
+app.post('/unannotated', withLogging({ functionName: 'h' }, async (req, res) => res.end()))
 `
 
-const FIREBASE_FUNCTIONS_PEER_ENDS = ['6.0.0', '7']
+const FIREBASE_FUNCTIONS_PEER_ENDS = [
+  { version: '6.0.0', express: '4' },
+  { version: '7', express: '5' },
+]
 
 type Resolution = [module: string, moduleResolution: string, extraFlags?: string[]]
 
@@ -259,11 +288,11 @@ async function assertTypeChecks(label: string, cwd: string, source: string, reso
 
 async function assertAppsWithFirebaseFunctionsTypeCheck(tarball: string): Promise<void> {
   await Promise.all(
-    FIREBASE_FUNCTIONS_PEER_ENDS.map(async (version) => {
+    FIREBASE_FUNCTIONS_PEER_ENDS.map(async ({ version, express }) => {
       const app = path.join(work, `with-firebase-functions-${version}`)
       fs.mkdirSync(app)
       fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ private: true }))
-      await runAsync('npm', ['install', '--no-audit', '--no-fund', tarball, `firebase-functions@${version}`, 'firebase-admin@12', 'typescript@6', '@types/node@22'], { cwd: app })
+      await runAsync('npm', ['install', '--no-audit', '--no-fund', tarball, `firebase-functions@${version}`, `express@${express}`, `@types/express@${express}`, 'firebase-admin@12', 'typescript@6', '@types/node@22'], { cwd: app })
       await assertTypeChecks(`firebase-functions ${version}`, app, APP_WITH_FIREBASE_FUNCTIONS, [...RESOLUTIONS, DEPRECATED_RESOLUTION_OF_OLDER_NODE_APPS])
     }),
   )
