@@ -138,7 +138,7 @@ Call `sendReport` from your own feedback form. With a Node or Go server, `logFun
 
 ### 3. Your iOS app
 
-For iOS 17 or later. In Xcode, add the package `https://github.com/dasasian/firebase-structured-logger`, version 1.6.0 or later, and its product `FirebaseStructuredLogger`. Call `startLogging()` once at launch:
+For iOS 18 or later. In Xcode, add the package `https://github.com/dasasian/firebase-structured-logger`, version 1.6.0 or later, and its product `FirebaseStructuredLogger`. Call `startLogging()` once at launch:
 
 ```swift
 import FirebaseStructuredLogger
