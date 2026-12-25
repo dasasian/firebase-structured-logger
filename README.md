@@ -38,12 +38,12 @@ Your web app crashed at `app-4f2a.js:1:98432`. This tells you it was `Checkout.t
 npm install @dasasian/firebase-structured-logger
 ```
 
-**iOS** (17 or later, release candidate): in Xcode, add the package `https://github.com/dasasian/firebase-structured-logger` with the exact version `1.6.0-rc.3`.
+**iOS** (18 or later, release candidate): in Xcode, add the package `https://github.com/dasasian/firebase-structured-logger` with the exact version `1.6.0-rc.4`.
 
 **Go** (1.26 or later, release candidate):
 
 ```bash
-go get github.com/dasasian/firebase-structured-logger/go@v1.6.0-rc.3
+go get github.com/dasasian/firebase-structured-logger/go@v1.6.0-rc.4
 ```
 
 ## Quick start

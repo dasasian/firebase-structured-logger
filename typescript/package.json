@@ -1,6 +1,6 @@
 {
   "name": "@dasasian/firebase-structured-logger",
-  "version": "1.6.0-rc.3",
+  "version": "1.6.0-rc.4",
   "description": "Structured logging for web, iOS, and Node or Go backends on Google Cloud",
   "license": "MIT",
   "author": "Dasasian",
