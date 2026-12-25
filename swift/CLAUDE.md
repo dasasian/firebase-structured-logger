@@ -10,7 +10,7 @@ The package uses Apple's frameworks only. The app passes `logFunction`, which se
 and in a Firebase app that is one line that calls the callable. So an app without Firebase can
 use it, and nobody's build gains a second copy of an SDK.
 
-iOS 17 or later, in Swift 6 language mode.
+iOS 18 or later, in Swift 6 language mode.
 
 `logFunction` is `@Sendable (LogPayload) async throws -> Void`, and a send failed when it throws.
 `LogPayload` is `Encodable` and `Sendable`, for an app that sends JSON, and has `jsonObject`, the
@@ -578,7 +578,7 @@ file with empty values. A clone without that file builds for the Simulator and s
 
 ## Every public name
 
-These signatures compile together in Swift 6 mode for iOS 17, called from a view, a model on the main
+These signatures compile together in Swift 6 mode for iOS 18, called from a view, a model on the main
 actor and an actor. A name that is not here is not public, and a test pins the list.
 
 ```swift

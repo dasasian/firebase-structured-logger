@@ -14,7 +14,7 @@ MODULES = ["FirebaseStructuredLogger", "FirebaseStructuredLoggerTesting"]
 
 
 SDK = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], text=True).strip()
-TARGET = f"{platform.machine()}-apple-ios17.0-simulator"
+TARGET = f"{platform.machine()}-apple-ios18.0-simulator"
 
 
 def unavailable_names(products):

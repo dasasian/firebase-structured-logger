@@ -1,6 +1,6 @@
 # fsl capabilities for iOS
 
-Swift package: `https://github.com/dasasian/firebase-structured-logger`. Products: `FirebaseStructuredLogger` for the app, `FirebaseStructuredLoggerTesting` for its tests. The class is `FSL`. iOS 17 or later, Swift 6 language mode, no Firebase dependency.
+Swift package: `https://github.com/dasasian/firebase-structured-logger`. Products: `FirebaseStructuredLogger` for the app, `FirebaseStructuredLoggerTesting` for its tests. The class is `FSL`. iOS 18 or later, Swift 6 language mode, no Firebase dependency.
 
 Each section below has the same four headings: Gives, Fits when, Add, Mistakes. A section is complete on its own.
 

@@ -15,7 +15,7 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>MinimumOSVersion</key>
-	<string>17.0</string>
+	<string>18.0</string>
 	<key>NSCameraUsageDescription</key>
 	<string>The test shows the camera.</string>
 	<key>UIApplicationSceneManifest</key>

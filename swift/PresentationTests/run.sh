@@ -16,7 +16,7 @@ cleanUp() {
 trap cleanUp EXIT
 
 compile() {
-    xcrun -sdk iphonesimulator swiftc -swift-version 6 -target "$(uname -m)-apple-ios17.0-simulator" "$@"
+    xcrun -sdk iphonesimulator swiftc -swift-version 6 -target "$(uname -m)-apple-ios18.0-simulator" "$@"
 }
 compile -emit-library -static -emit-module -module-name FirebaseStructuredLogger -package-name fsl \
     -emit-module-path "$build/FirebaseStructuredLogger.swiftmodule" -o "$build/libFirebaseStructuredLogger.a" \

@@ -509,7 +509,7 @@ final class UploadSymbolsTests: XCTestCase {
     func testTheScriptCompilesAndUploads() throws {
         let made = try Run(fixture())
         let environment = made.environment.merging(bucket) { $1 }
-            .merging(["SDKROOT": "/no/such/iPhoneOS.sdk", "IPHONEOS_DEPLOYMENT_TARGET": "17.0"]) { $1 }
+            .merging(["SDKROOT": "/no/such/iPhoneOS.sdk", "IPHONEOS_DEPLOYMENT_TARGET": "18.0"]) { $1 }
         let ran = try execute(tool.path, [made.archive().path], in: made.folder, environment: environment)
         XCTAssertEqual(ran.status, 0, ran.output)
         XCTAssertEqual(try made.build().folder.lastPathComponent.count, 36)
