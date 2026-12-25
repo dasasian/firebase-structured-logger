@@ -32,8 +32,8 @@ That's why there is no dashboard. Your agent can be wrong, so you read what it f
 ## What you get
 
 - **Your users tell you what went wrong.** A sentence from your own form arrives with the screen, the release, the steps before it and the screenshot you attach. With no connection it waits on the device, for up to 7 days. [User feedback](https://fsl.dasasian.com/feedback/)
-- **You see the steps before it.** Name a button or a form once, and each use is a step in the trail. [Breadcrumbs](https://fsl.dasasian.com/breadcrumbs/)
-- **A stack names your file and line.** Your build uploads its maps, from Vite or from Xcode. On iOS, crashes and freezes arrive too. [Source maps](https://fsl.dasasian.com/source-maps/) · [Crash reports](https://fsl.dasasian.com/ios/crash-reports/)
+- **You see the steps before it.** Name a button or a form once, and each use is a step in the trail. [Breadcrumbs](https://fsl.dasasian.com/entries/)
+- **A stack names your file and line.** Your build uploads its maps, from Vite or from Xcode. On iOS, crashes and freezes arrive too. [Source maps](https://fsl.dasasian.com/source-maps/) · [Crash reports](https://fsl.dasasian.com/source-maps/#crashes-and-freezes-on-ios)
 - **Your server's errors are in the same place.** A handler holds no log code, and one filter finds both sides: `labels.userId="…"`. [Your server](https://fsl.dasasian.com/server/)
 - **You hear about the slow run.** Set a limit, and the run that passes it is logged. [Slow screens](https://fsl.dasasian.com/slow-screens/)
 
@@ -134,7 +134,7 @@ export function sendReport(text: string, screenshot: Blob) {
 }
 ```
 
-Call `sendReport` from your own feedback form. With a Node or Go server, `logFunction` is `httpsLogFunction('https://api.example.com/fsl-client-logs', signInToken)`, from the same `/client` import. [Make stacks readable](https://fsl.dasasian.com/web/#4-make-stacks-readable) with one Vite plugin, and add the line for [React or Vue](https://fsl.dasasian.com/web/frameworks/).
+Call `sendReport` from your own feedback form. With a Node or Go server, `logFunction` is `httpsLogFunction('https://api.example.com/fsl-client-logs', signInToken)`, from the same `/client` import. [Make stacks readable](https://fsl.dasasian.com/web/#4-make-stacks-readable) with one Vite plugin, and add the line for [React or Vue](https://fsl.dasasian.com/web/#3-catch-your-frameworks-errors).
 
 ### 3. Your iOS app
 
@@ -173,7 +173,7 @@ You pass no context to a log call.
 
 | Where | You write | You get |
 |---|---|---|
-| At startup | `setupGlobalErrorHandler()` `enableNavigation()` | Uncaught errors, and each page change as a step. [React and Vue](https://fsl.dasasian.com/web/frameworks/) need a line of their own. |
+| At startup | `setupGlobalErrorHandler()` `enableNavigation()` | Uncaught errors, and each page change as a step. [React and Vue](https://fsl.dasasian.com/web/#3-catch-your-frameworks-errors) need a line of their own. |
 | If you want to know who it was | `logger.setUser(uid)` | Who it was, on every entry until `clearUser()`. |
 | On the button | `data-fsl-action="apply_discount"` | Each click as a step. Turned on once with `enableActions()`. |
 | On the dialog | `data-fsl-view="Attachment"` | Which dialog was open. Turned on once with `enableViews()`. |
