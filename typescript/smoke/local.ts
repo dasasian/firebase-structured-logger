@@ -136,15 +136,23 @@ interface Server {
 
 const whatElseTheServersPrinted: string[] = []
 
-/** Starts a server that prints its log lines, and returns once it answers. */
-async function startServer(command: string, args: string[], env: Record<string, string>): Promise<Server> {
-  const port = await freePort()
+/** Starts a server that prints its log lines, and returns once it answers, or `portTaken` when another program got the port first. */
+async function startServerOn(
+  port: number,
+  command: string,
+  args: string[],
+  env: Record<string, string>,
+  children: ChildProcess[],
+): Promise<Server | 'portTaken'> {
   const child = spawn(command, args, {
     cwd: PACKAGE,
     env: { ...process.env, ...env, PORT: String(port) },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
+  children.push(child)
+  const allPrinted = once(child, 'close')
   const entries: SmokeEntry[] = []
+  const otherLines: string[] = []
   for (const stream of [child.stdout, child.stderr]) {
     let unfinished = ''
     stream?.on('data', (part: Buffer) => {
@@ -153,13 +161,15 @@ async function startServer(command: string, args: string[], env: Record<string, 
       for (const line of lines) {
         const entry = entryOf(line)
         if (entry) entries.push(entry)
-        else if (line) whatElseTheServersPrinted.push(line)
+        else if (line) {
+          otherLines.push(line)
+          whatElseTheServersPrinted.push(line)
+        }
       }
     })
   }
   const url = `http://127.0.0.1:${port}`
-  for (let tries = 0; tries < 200; tries++) {
-    if (child.exitCode !== null) break
+  for (let tries = 0; tries < 200 && child.exitCode === null; tries++) {
     try {
       await fetch(url, { method: 'OPTIONS' })
       return { url, entries, child }
@@ -168,7 +178,17 @@ async function startServer(command: string, args: string[], env: Record<string, 
     }
   }
   child.kill()
+  await allPrinted
+  if (otherLines.some((line) => line.includes('address already in use'))) return 'portTaken'
   throw new Error(`${command} ${args.join(' ')} did not start`)
+}
+
+async function startServer(command: string, args: string[], env: Record<string, string>, children: ChildProcess[]): Promise<Server> {
+  for (let tries = 0; tries < 5; tries++) {
+    const server = await startServerOn(await freePort(), command, args, env, children)
+    if (server !== 'portTaken') return server
+  }
+  throw new Error(`${command} ${args.join(' ')} found each of 5 ports taken`)
 }
 
 /** What Cloud Run's IAM check does in front of a private service: no token, no entry. */
@@ -311,11 +331,7 @@ async function main(folder: string, children: ChildProcess[], listening: http.Se
 
   const goBinary = path.join(folder, 'go-server')
   await execFileAsync('go', ['build', '-o', goBinary, '.'], { cwd: path.join(PACKAGE, '../go/smoke') })
-  const serve = async (command: string, args: string[], env: Record<string, string> = serverEnv) => {
-    const server = await startServer(command, args, env)
-    children.push(server.child)
-    return server
-  }
+  const serve = (command: string, args: string[], env: Record<string, string> = serverEnv) => startServer(command, args, env, children)
   const callableArgs = ['--import', 'tsx', path.join(HERE, 'callableStandIn.ts')]
   const callable = await serve(process.execPath, callableArgs)
   const go = await serve(goBinary, [])
