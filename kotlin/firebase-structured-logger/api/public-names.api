@@ -1,0 +1,133 @@
+public final class com/dasasian/fsl/Consent : java/lang/Enum {
+	public static final field GRANTED Lcom/dasasian/fsl/Consent;
+	public static final field NOT_GRANTED Lcom/dasasian/fsl/Consent;
+	public static final field PENDING Lcom/dasasian/fsl/Consent;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/dasasian/fsl/Consent;
+	public static fun values ()[Lcom/dasasian/fsl/Consent;
+}
+
+public final class com/dasasian/fsl/FSL {
+	public static final field INSTANCE Lcom/dasasian/fsl/FSL;
+	public final fun clearUser ()V
+	public final fun configure (Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Lcom/dasasian/fsl/Consent;Lcom/dasasian/fsl/LogSeverity;Lcom/dasasian/fsl/RateLimitConfig;ILkotlin/jvm/functions/Function2;)V
+	public static synthetic fun configure$default (Lcom/dasasian/fsl/FSL;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Lcom/dasasian/fsl/Consent;Lcom/dasasian/fsl/LogSeverity;Lcom/dasasian/fsl/RateLimitConfig;ILkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
+	public final fun configureTraces (Ljava/util/Map;)V
+	public final fun currentPlaceLabels ()Ljava/util/Map;
+	public final fun debug (Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;)V
+	public static synthetic fun debug$default (Lcom/dasasian/fsl/FSL;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;ILjava/lang/Object;)V
+	public final fun error (Ljava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;)V
+	public static synthetic fun error$default (Lcom/dasasian/fsl/FSL;Ljava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;ILjava/lang/Object;)V
+	public final fun httpsLogFunction (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function2;
+	public static synthetic fun httpsLogFunction$default (Lcom/dasasian/fsl/FSL;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lkotlin/jvm/functions/Function2;
+	public final fun info (Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;)V
+	public static synthetic fun info$default (Lcom/dasasian/fsl/FSL;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;ILjava/lang/Object;)V
+	public final fun sendFeedback (Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;)V
+	public static synthetic fun sendFeedback$default (Lcom/dasasian/fsl/FSL;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;ILjava/lang/Object;)V
+	public final fun sendTestLog ()V
+	public final fun setConsent (Lcom/dasasian/fsl/Consent;)V
+	public final fun setLabels (Ljava/util/Map;)V
+	public final fun setUser (Ljava/lang/String;Ljava/util/Map;)V
+	public static synthetic fun setUser$default (Lcom/dasasian/fsl/FSL;Ljava/lang/String;Ljava/util/Map;ILjava/lang/Object;)V
+	public final fun startTrace (Ljava/lang/String;)Lcom/dasasian/fsl/Trace;
+	public final fun trace (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;
+	public final fun warning (Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;)V
+	public static synthetic fun warning$default (Lcom/dasasian/fsl/FSL;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;ILjava/lang/Object;)V
+}
+
+public final class com/dasasian/fsl/FSL$EntryRefused : java/lang/Exception {
+	public fun <init> (Ljava/lang/String;Z)V
+	public synthetic fun <init> (Ljava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAnswer ()Ljava/lang/String;
+	public final fun getTooLarge ()Z
+}
+
+public final class com/dasasian/fsl/FSL$bc {
+	public static final field INSTANCE Lcom/dasasian/fsl/FSL$bc;
+	public final fun action (Ljava/lang/String;)V
+	public final fun handledError (Ljava/lang/Throwable;)V
+	public final fun state (Ljava/lang/String;)V
+}
+
+public abstract interface annotation class com/dasasian/fsl/InternalFslApi : java/lang/annotation/Annotation {
+}
+
+public final class com/dasasian/fsl/LogPayload {
+	public final fun getAttachments ()Ljava/util/Map;
+	public final fun getBreadcrumbs ()Ljava/util/List;
+	public final fun getContext ()Ljava/util/Map;
+	public final fun getError ()Lcom/dasasian/fsl/LogPayload$ErrorPayload;
+	public final fun getJsonObject ()Ljava/util/Map;
+	public final fun getLabels ()Ljava/util/Map;
+	public final fun getMessage ()Ljava/lang/String;
+	public final fun getSeverity ()Lcom/dasasian/fsl/LogSeverity;
+	public final fun getTimestamp ()Ljava/lang/String;
+	public final fun toJson ()Ljava/lang/String;
+}
+
+public final class com/dasasian/fsl/LogPayload$Breadcrumb {
+	public final fun getData ()Ljava/util/Map;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getTimestamp ()J
+	public final fun getType ()Lcom/dasasian/fsl/LogPayload$Breadcrumb$Kind;
+}
+
+public final class com/dasasian/fsl/LogPayload$Breadcrumb$Kind : java/lang/Enum {
+	public static final field ACTION Lcom/dasasian/fsl/LogPayload$Breadcrumb$Kind;
+	public static final field ERROR Lcom/dasasian/fsl/LogPayload$Breadcrumb$Kind;
+	public static final field NAV Lcom/dasasian/fsl/LogPayload$Breadcrumb$Kind;
+	public static final field STATE Lcom/dasasian/fsl/LogPayload$Breadcrumb$Kind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/dasasian/fsl/LogPayload$Breadcrumb$Kind;
+	public static fun values ()[Lcom/dasasian/fsl/LogPayload$Breadcrumb$Kind;
+}
+
+public final class com/dasasian/fsl/LogPayload$ErrorPayload {
+	public final fun getCause ()Ljava/lang/String;
+	public final fun getMessage ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getStack ()Ljava/lang/String;
+}
+
+public final class com/dasasian/fsl/LogSeverity : java/lang/Enum {
+	public static final field DEBUG Lcom/dasasian/fsl/LogSeverity;
+	public static final field ERROR Lcom/dasasian/fsl/LogSeverity;
+	public static final field INFO Lcom/dasasian/fsl/LogSeverity;
+	public static final field NOTICE Lcom/dasasian/fsl/LogSeverity;
+	public static final field WARNING Lcom/dasasian/fsl/LogSeverity;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/dasasian/fsl/LogSeverity;
+	public static fun values ()[Lcom/dasasian/fsl/LogSeverity;
+}
+
+public final class com/dasasian/fsl/RateLimitConfig {
+	public fun <init> ()V
+	public fun <init> (IIIII)V
+	public synthetic fun <init> (IIIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public final class com/dasasian/fsl/TestingAccess {
+	public static final field INSTANCE Lcom/dasasian/fsl/TestingAccess;
+	public final fun resetSession ()V
+	public final fun settled (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/dasasian/fsl/Trace {
+	public final fun beginStep (Ljava/lang/String;)Z
+	public final fun end ()V
+	public final fun finishStep (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public final fun startStep (Ljava/lang/String;)Lcom/dasasian/fsl/TraceStep;
+	public final fun step (Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Ljava/lang/Object;
+}
+
+public final class com/dasasian/fsl/TraceLimits {
+	public fun <init> ()V
+	public synthetic fun <init> (Lkotlin/time/Duration;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lkotlin/time/Duration;Ljava/util/Map;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public final class com/dasasian/fsl/TraceStep {
+	public final fun end (Ljava/lang/Throwable;)V
+	public static synthetic fun end$default (Lcom/dasasian/fsl/TraceStep;Ljava/lang/Throwable;ILjava/lang/Object;)V
+}
+
