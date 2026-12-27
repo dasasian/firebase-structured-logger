@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.ViewTreeObserver
 import com.dasasian.fsl.DiskFolder
 import com.dasasian.fsl.Diagnostics
 import com.dasasian.fsl.ErrorDescribing
@@ -71,8 +72,9 @@ internal fun folderOfWaitingEntries(context: Context, processName: String = Appl
     return File(context.noBackupFilesDir, "com.dasasian.fsl/waiting$suffix")
 }
 
-private class VisibilityCallbacks(client: FSLClient) : Application.ActivityLifecycleCallbacks {
-    private val visibility = Visibility(client::enteredForeground, client::enteredBackground)
+private class VisibilityCallbacks(private val client: FSLClient) : Application.ActivityLifecycleCallbacks {
+    private val visibility =
+        Visibility(client::enteredForeground, client::enteredBackground, client::windowCovered, client::windowShownAgain)
 
     override fun onActivityStarted(activity: Activity) = visibility.started(activity)
 
@@ -80,13 +82,31 @@ private class VisibilityCallbacks(client: FSLClient) : Application.ActivityLifec
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
 
-    override fun onActivityResumed(activity: Activity) {}
+    override fun onActivityResumed(activity: Activity) {
+        visibility.resumed(activity)
+        if (client.hasLeavingMarks) afterFirstFrame(activity, client::forgetLeavingMarks)
+    }
 
-    override fun onActivityPaused(activity: Activity) {}
+    override fun onActivityPaused(activity: Activity) = visibility.paused(activity)
 
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
 
-    override fun onActivityDestroyed(activity: Activity) {}
+    override fun onActivityDestroyed(activity: Activity) {
+        visibility.destroyed(activity)
+        client.windowGone(activity)
+    }
+
+    /** Also after the first frame of a dialog that the activity opens as it is made. */
+    private fun afterFirstFrame(activity: Activity, work: () -> Unit) {
+        val decor = activity.window.decorView
+        decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                decor.viewTreeObserver.removeOnPreDrawListener(this)
+                decor.post(work)
+                return true
+            }
+        })
+    }
 }
 
 private class MemoryCallbacks(private val client: FSLClient) : ComponentCallbacks2 {

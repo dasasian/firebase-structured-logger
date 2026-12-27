@@ -7,7 +7,13 @@ import org.junit.Test
 
 class GlueLogicTest {
     private val seen = mutableListOf<String>()
-    private val visibility = Visibility({ seen += "back" }, { seen += "gone" })
+    private val windows = mutableListOf<String>()
+    private val visibility = Visibility(
+        { seen += "back" },
+        { seen += "gone" },
+        { windows += "covered $it" },
+        { windows += "shown again $it" },
+    )
 
     @Test
     fun theLaunchIsNoComingBackAndMovingBetweenActivitiesIsNothing() {
@@ -33,6 +39,36 @@ class GlueLogicTest {
         visibility.stopped("earlier", isChangingConfigurations = false)
         visibility.started("earlier")
         assertEquals(listOf("gone", "back"), seen)
+    }
+
+    private fun start(activity: String) {
+        visibility.started(activity)
+        visibility.resumed(activity)
+    }
+
+    @Test
+    fun anActivityIsCoveredByOneThatIsResumedOverItAndShownAgainWhenItStarts() {
+        start("list")
+        visibility.paused("list")
+        start("item")
+        visibility.stopped("list", isChangingConfigurations = false)
+        visibility.paused("item")
+        start("list")
+        visibility.stopped("item", isChangingConfigurations = false)
+        visibility.destroyed("item")
+        assertEquals(listOf("covered list", "shown again list", "covered item"), windows)
+    }
+
+    @Test
+    fun anAppThatGoesToTheBackgroundCoversNoActivity() {
+        start("list")
+        visibility.paused("list")
+        start("dialog-like")
+        visibility.paused("dialog-like")
+        visibility.stopped("list", isChangingConfigurations = false)
+        visibility.stopped("dialog-like", isChangingConfigurations = false)
+        assertEquals(emptyList<String>(), windows)
+        assertEquals(listOf("gone"), seen)
     }
 
     @Test

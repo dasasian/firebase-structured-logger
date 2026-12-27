@@ -148,18 +148,37 @@ internal class FSLClient(
         if (places.nameByCallAsAlreadyStepped(named)) addScreenStep(named, clock.nowMillis())
     }
 
-    fun screenAppeared(id: Any, screen: NamedScreen, enclosing: List<Any> = emptyList(), coversTheOthers: Boolean = false) =
-        changePlaces { places.showScreen(id, screen, enclosing, coversTheOthers, clock.nowMillis()) }
+    fun screenAppeared(
+        id: Any,
+        screen: NamedScreen,
+        enclosing: List<Any> = emptyList(),
+        coversTheOthers: Boolean = false,
+        window: Any? = null,
+    ) = changePlaces { places.showScreen(id, screen, enclosing, coversTheOthers, clock.nowMillis(), window) }
 
     fun screenChanged(id: Any, screen: NamedScreen, coversTheOthers: Boolean = false) =
         changePlaces { places.changeScreen(id, screen, coversTheOthers, clock.nowMillis()) }
 
     fun screenDisappeared(id: Any) = changePlaces { places.hideScreen(id, clock.nowMillis()) }
 
-    fun viewAppeared(id: Any, name: String, enclosing: List<Any> = emptyList()) =
-        changePlaces { places.showView(id, name, enclosing) }
+    fun viewAppeared(id: Any, name: String, enclosing: List<Any> = emptyList(), window: Any? = null) =
+        changePlaces { places.showView(id, name, enclosing, window) }
+
+    fun viewChanged(id: Any, name: String) = changePlaces { places.changeView(id, name) }
 
     fun viewDisappeared(id: Any) = changePlaces { places.hideView(id) }
+
+    fun markIsLeaving(id: Any) = changePlaces { places.keepUntilShownAgain(id) }
+
+    val hasLeavingMarks: Boolean get() = synchronized(lock) { places.hasLeavingMarks }
+
+    fun forgetLeavingMarks() = changePlaces { places.forgetLeavingMarks(clock.nowMillis()) }
+
+    fun windowCovered(window: Any) = changePlaces { places.coverWindow(window, clock.nowMillis()) }
+
+    fun windowShownAgain(window: Any) = changePlaces { places.showWindowAgain(window, clock.nowMillis()) }
+
+    fun windowGone(window: Any): Unit = synchronized(lock) { places.forgetWindow(window) }
 
     fun currentPlaceLabels(): Map<String, String?> = synchronized(lock) { places.labels }
 

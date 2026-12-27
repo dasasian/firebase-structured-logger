@@ -1,5 +1,6 @@
 plugins {
     id("com.android.library")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 group = "com.dasasian"
@@ -13,7 +14,7 @@ android {
         minSdk = 31
         consumerProguardFiles("consumer-rules.pro")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        aarMetadata { minCompileSdk = 31 }
+        aarMetadata { minCompileSdk = 34 }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -46,6 +47,8 @@ kotlin {
 
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+    api("androidx.compose.ui:ui:1.6.0")
+    implementation("androidx.lifecycle:lifecycle-common:2.6.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")

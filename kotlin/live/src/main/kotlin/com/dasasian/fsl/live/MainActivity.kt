@@ -1,17 +1,14 @@
 package com.dasasian.fsl.live
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import com.dasasian.fsl.Consent
 import com.dasasian.fsl.FSL
 import com.dasasian.fsl.LogSeverity
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -32,9 +29,10 @@ internal sealed class CheckoutError(message: String) : Exception(message) {
 }
 
 /** Android makes an activity anew when it likes, as when the phone finds its network. The visit is made once. */
-internal class MainActivity : Activity() {
+internal class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setContent { ScreenOfTheVisit() }
         if (hasStarted) return
         hasStarted = true
         LiveRun(applicationContext, Settings(intent)).start()
@@ -50,7 +48,6 @@ internal class MainActivity : Activity() {
  * outcome is one line in logcat, which `typescript/smoke/androidClient.ts` reads.
  */
 private class LiveRun(private val context: Context, private val settings: Settings) {
-    private val screens = ScreensUntilTheMarks()
     private val sends = Sends(settings)
 
     fun start() {
@@ -103,12 +100,8 @@ private class LiveRun(private val context: Context, private val settings: Settin
     }
 
     private suspend fun show(screen: String) {
-        screens.show(screen)
-        turnOfTheMainThreadEnds()
-    }
-
-    private suspend fun turnOfTheMainThreadEnds() = suspendCoroutine { waiting ->
-        Handler(Looper.getMainLooper()).post { waiting.resume(Unit) }
+        screenOfTheVisit.value = screen
+        check(isSoInTime { FSL.currentPlaceLabels()["screen"] == screen }) { "the screen $screen was not shown" }
     }
 
     private fun leaveForTheHomeScreen() = context.startActivity(

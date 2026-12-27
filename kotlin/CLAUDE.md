@@ -11,7 +11,11 @@ waiting entries, feedback, traces. This file holds what is different on Android.
 The app passes `logFunction`, which sends a payload, or `FSL.httpsLogFunction(url, token, headers)`
 for a server of its own. It is a `suspend` function, and a send failed when it throws. So the library
 needs Kotlin's coroutines, and Compose for the marks, and nothing else: every app that is written in
-Compose has both.
+Compose has both. Of Compose it takes `ui`, with the runtime that it brings, and no foundation and no Material. An
+app with no Compose gets the two as well, and builds and runs with them.
+
+**Compose 1.6.0 or later, so `compileSdk` 34 or later.** That is the oldest Compose with everything the marks use in
+its public API, and the library's AAR asks for no more than it does. An app on a newer Compose keeps its own.
 
 **Android 12 (API 31) or later.** From 12 on, Android keeps the stack of a crash in native code, so one way of
 reading crashes covers every version. Before it, fsl would need a crash catcher of its own for native code.
@@ -145,12 +149,47 @@ moved code, which no real stack holds. R8's rule for a `NullPointerException` (`
 ## Screens, views and actions are marks
 
 `Modifier.fslScreen("Checkout")` is a place the person is in and `Modifier.fslView("Discount sheet")` is a label only,
-with the rules of iOS: the screen in front names the entry, and the one beneath is in front again when it goes.
+with the rules of iOS: the screen in front names the entry, and the one beneath is in front again when it goes. Of one
+inside another the innermost counts, and `inFront` is for what is drawn over everything, as on iOS. The model of what
+is on show is plain Kotlin, which the shared cases drive, and the step of a new screen waits for the turn of the main
+thread to end, so screens that change places in one turn leave one step.
+
+**A mark counts while some of it can be seen.** It is a modifier node that is told where it is, and asks how much of
+its bounds is left after every parent has clipped it. So a page that a pager keeps ready beside the screen, a row that
+a lazy list holds but does not show, a closed drawer and a mark of no size are not on show. A mark goes on the
+container that fills the screen: on a title, it goes when the title scrolls away. This costs a little work for each
+marked node in a frame in which it moves, and none in any other. iOS counts every view that appeared, also one in a
+plain scroll view that is out of sight.
+
+**A layout that stops placing a child, and keeps it composed, keeps its mark.** Compose tells of that only from
+version 1.10 on, which needs `compileSdk` 35. Pagers and lazy lists are not such layouts. Nor does fsl hear of a
+`ComposeView` that the app makes invisible, or of something drawn over a mark.
+
+**A mark is first counted when its lifecycle owner is resumed.** A navigation library gives each destination one, and
+it is resumed when the transition to it ends. So a back gesture that shows the screen beneath and is taken back adds no
+step, with Navigation 2 and 3, and fsl depends on neither. Until the transition ends, entries name the screen that is
+leaving. `AnimatedContent` and `Crossfade` have no lifecycle of their own: the new screen counts at once. Under an
+activity that lets it show through, an activity is paused, so what loads there is not in front until it is resumed.
+
+**A dialog, a bottom sheet and a popup are windows of their own.** Their screens are in front because they came
+last. Compose's node tree ends at the window, so a screen in a dialog is not known to be inside the one that opened
+it. That matters for `inFront` only: a dialog over such a screen says `inFront` too.
+
+**An activity that is covered is a hidden window of iOS.** One that stops while another of the app's is resumed has
+its marks set aside, and one that is started again counts as shown at that moment. So an activity with no mark does
+not borrow the screen beneath it, and `FirstActivity` is in front in its `onResume`, before the one that left is
+destroyed. An app that goes to the background covers none, and keeps its marks.
+
+**An activity that is made anew keeps its marks until they are there again.** For a new configuration, and when the
+system destroyed it in the background, a mark that goes is kept, and the same mark of the new activity takes its
+place, so there is no step and no view twice. What is not there again is forgotten after the first frame.
 
 **An action is named on the function that runs it:** `onClick = fslAction("tap_pay") { pay() }`. It adds the step and
 then runs the app's code, so an error thrown there has the step in its trail. iOS needs a form of `Button` and one of
-`Binding`; in Compose every control takes a function, so one form serves a button, a switch and the
-app's own controls.
+`Binding`; in Compose every control takes a function, so one form serves a button, a switch and the app's own
+controls. `fslAction` is a composable and remembers its function: Compose compares a function parameter by instance,
+and a new one each time would recompose the control with every change of its parent. A control that hands over a value
+has a lambda that names it, `{ isOn -> }`; with no name, Kotlin takes it for a button's and refuses to compile.
 
 **A router names its screens once it is connected,** as on the web: opening order 42 gives `screen: Order`,
 `route: /order/:id` and `path: /order/42`, with one `nav` step. Google has two routers, and each has a small library
@@ -166,10 +205,6 @@ through, leave a step.
 Kotlin has no type for a text that is fixed in the code, so the guide says what Swift's compiler enforces: a step's
 name holds no id and no person's data.
 
-The model of what is on show is in the library before the marks are, and the shared cases drive it: screens and
-views told apart by an id, each with the ids it is inside, and a screen that covers the others. The step of a new
-screen waits for the turn of the main thread to end, so screens that change places in one turn leave one step.
-
 ## Labels only a phone has
 
 `platform` is `android`, with `deviceModel` and `osVersion`, as on iOS.
@@ -179,6 +214,10 @@ screen waits for the turn of the main thread to end, so screens that change plac
 The logic is plain Kotlin and is tested on the Mac with no emulator, the shared cases among it. What only Android has
 runs on an emulator: the marks, a real crash, a real freeze, the connection, the background. Before a release that is
 Android 12 and the newest one.
+
+The marks' device tests are a module of their own, `composeTests`, which calls only what an app can call. It runs on the
+newest Compose, and with `-PcomposeInTests=oldest` on 1.6.0; before a release, both. A change to what keeps the marks
+of an activity that the system destroys is tried by hand with "Don't keep activities" on: a test cannot set it.
 
 **The live test runs the real library too.** `live/` is a small app, no part of what is published, that `npm run smoke`
 and `npm run smoke:local` build and start beside the web and the iOS client. It does what they do, sends through the
@@ -223,6 +262,11 @@ fun sendFeedback(text: String, labels: Map<String, String?> = emptyMap(),
                  attachments: Map<String, ByteArray> = emptyMap())
 fun sendTestLog()
 fun currentPlaceLabels(): Map<String, String?>                    // screen, route, path, view
+fun Modifier.fslScreen(name: String, route: String? = null, ids: List<String> = emptyList(),
+                       inFront: Boolean = false): Modifier     // outside FSL, as are the next three
+fun Modifier.fslView(name: String): Modifier
+@Composable fun fslAction(name: String, action: () -> Unit): () -> Unit
+@Composable fun <T> fslAction(name: String, action: (T) -> Unit): (T) -> Unit
 fun configureTraces(limits: Map<String, TraceLimits>)
 inline fun <T> trace(name: String, body: (Trace) -> T): T
 fun startTrace(name: String): Trace
@@ -247,7 +291,8 @@ class LogPayload.ErrorPayload { val message: String; val stack: String; val name
 
 `trace` and `step` are inline, so one function serves a coroutine and plain code, and the closure runs where the
 caller runs. `Trace.beginStep` and `Trace.finishStep` are in the compiled class because an inline function calls
-them, and cannot be written in an app's code.
+them, and cannot be written in an app's code. The `$stable` fields in `api/public-names.api` are the Compose
+compiler's.
 
 In `com.dasasian.fsl.testing`, from `firebase-structured-logger-testing`:
 

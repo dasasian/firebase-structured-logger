@@ -1,7 +1,9 @@
 package com.dasasian.fsl
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlacesTest : FSLTestCase() {
@@ -68,5 +70,75 @@ class PlacesTest : FSLTestCase() {
     fun thePlaceLabelsAreAllThereWithOrWithoutAValue() {
         client.navigatedTo("Item", "/item/:id", listOf("7"))
         assertEquals(mapOf("screen" to "Item", "route" to "/item/:id", "path" to "/item/7", "view" to null), FSL.currentPlaceLabels())
+    }
+
+    @Test
+    fun aMarkShownAgainTakesThePlaceOfTheOneThatIsLeavingWithNoStep() {
+        configure()
+        client.screenAppeared("list", NamedScreen("List"))
+        platform.runMain()
+        client.screenAppeared("item", NamedScreen("Item"))
+        client.viewAppeared("card", "Card")
+        platform.runMain()
+        client.markIsLeaving("item")
+        client.markIsLeaving("card")
+        client.markIsLeaving("list")
+        assertTrue(client.hasLeavingMarks)
+        assertEquals(listOf("nav:List", "nav:Item") to "Item", trailAndScreen())
+        client.screenAppeared("item anew", NamedScreen("Item"))
+        client.screenAppeared("list anew", NamedScreen("List"))
+        client.viewAppeared("card anew", "Card")
+        assertEquals("Card", FSL.currentPlaceLabels()["view"])
+        assertFalse(client.hasLeavingMarks)
+        assertEquals(listOf("nav:List", "nav:Item") to "Item", trailAndScreen())
+    }
+
+    @Test
+    fun aLeavingMarkThatIsNotShownAgainIsForgotten() {
+        configure()
+        client.screenAppeared("list", NamedScreen("List"))
+        platform.runMain()
+        client.screenAppeared("detail", NamedScreen("Detail"))
+        client.viewAppeared("card", "Card")
+        platform.runMain()
+        client.markIsLeaving("detail")
+        client.markIsLeaving("card")
+        client.forgetLeavingMarks()
+        assertNull(FSL.currentPlaceLabels()["view"])
+        assertEquals(listOf("nav:List", "nav:Detail", "nav:List") to "List", trailAndScreen())
+    }
+
+    @Test
+    fun theMarksOfACoveredWindowDoNotCountAndAreShownAgainWithItInTheirOwnOrder() {
+        configure()
+        client.screenAppeared("first", NamedScreen("First"), window = "A")
+        client.screenAppeared("second", NamedScreen("Second"), window = "A")
+        client.viewAppeared("card", "Card", window = "A")
+        platform.runMain()
+        client.screenAppeared("other", NamedScreen("Other"), window = "B")
+        platform.runMain()
+        client.windowCovered("A")
+        assertNull(FSL.currentPlaceLabels()["view"])
+        client.windowShownAgain("A")
+        assertEquals("Card", FSL.currentPlaceLabels()["view"])
+        assertEquals(listOf("nav:Second", "nav:Other", "nav:Second") to "Second", trailAndScreen())
+    }
+
+    @Test
+    fun aCoveredWindowThatIsMadeAnewLeavesNothingBehind() {
+        configure()
+        client.screenAppeared("under", NamedScreen("Under"), window = "A")
+        client.windowCovered("A")
+        client.markIsLeaving("under")
+        assertFalse(client.hasLeavingMarks)
+        assertNull(FSL.currentPlaceLabels()["screen"])
+    }
+
+    @Test
+    fun aViewThatIsRenamedKeepsItsPlace() {
+        client.viewAppeared("a", "Old")
+        client.viewAppeared("b", "Toast")
+        client.viewChanged("a", "New")
+        assertEquals("New › Toast", FSL.currentPlaceLabels()["view"])
     }
 }

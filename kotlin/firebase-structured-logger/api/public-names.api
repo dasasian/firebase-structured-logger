@@ -8,6 +8,7 @@ public final class com/dasasian/fsl/Consent : java/lang/Enum {
 }
 
 public final class com/dasasian/fsl/FSL {
+	public static final field $stable I
 	public static final field INSTANCE Lcom/dasasian/fsl/FSL;
 	public final fun clearUser ()V
 	public final fun configure (Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Lcom/dasasian/fsl/Consent;Lcom/dasasian/fsl/LogSeverity;Lcom/dasasian/fsl/RateLimitConfig;ILkotlin/jvm/functions/Function2;)V
@@ -36,6 +37,7 @@ public final class com/dasasian/fsl/FSL {
 }
 
 public final class com/dasasian/fsl/FSL$EntryRefused : java/lang/Exception {
+	public static final field $stable I
 	public fun <init> (Ljava/lang/String;Z)V
 	public synthetic fun <init> (Ljava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAnswer ()Ljava/lang/String;
@@ -43,16 +45,26 @@ public final class com/dasasian/fsl/FSL$EntryRefused : java/lang/Exception {
 }
 
 public final class com/dasasian/fsl/FSL$bc {
+	public static final field $stable I
 	public static final field INSTANCE Lcom/dasasian/fsl/FSL$bc;
 	public final fun action (Ljava/lang/String;)V
 	public final fun handledError (Ljava/lang/Throwable;)V
 	public final fun state (Ljava/lang/String;)V
 }
 
+public final class com/dasasian/fsl/FSLMarks {
+	public static final fun fslAction (Ljava/lang/String;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)Lkotlin/jvm/functions/Function0;
+	public static final fun fslAction (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;I)Lkotlin/jvm/functions/Function1;
+	public static final fun fslScreen (Landroidx/compose/ui/Modifier;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Z)Landroidx/compose/ui/Modifier;
+	public static synthetic fun fslScreen$default (Landroidx/compose/ui/Modifier;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ZILjava/lang/Object;)Landroidx/compose/ui/Modifier;
+	public static final fun fslView (Landroidx/compose/ui/Modifier;Ljava/lang/String;)Landroidx/compose/ui/Modifier;
+}
+
 public abstract interface annotation class com/dasasian/fsl/InternalFslApi : java/lang/annotation/Annotation {
 }
 
 public final class com/dasasian/fsl/LogPayload {
+	public static final field $stable I
 	public final fun getAttachments ()Ljava/util/Map;
 	public final fun getBreadcrumbs ()Ljava/util/List;
 	public final fun getContext ()Ljava/util/Map;
@@ -66,6 +78,7 @@ public final class com/dasasian/fsl/LogPayload {
 }
 
 public final class com/dasasian/fsl/LogPayload$Breadcrumb {
+	public static final field $stable I
 	public final fun getData ()Ljava/util/Map;
 	public final fun getName ()Ljava/lang/String;
 	public final fun getTimestamp ()J
@@ -83,6 +96,7 @@ public final class com/dasasian/fsl/LogPayload$Breadcrumb$Kind : java/lang/Enum 
 }
 
 public final class com/dasasian/fsl/LogPayload$ErrorPayload {
+	public static final field $stable I
 	public final fun getCause ()Ljava/lang/String;
 	public final fun getMessage ()Ljava/lang/String;
 	public final fun getName ()Ljava/lang/String;
@@ -101,18 +115,21 @@ public final class com/dasasian/fsl/LogSeverity : java/lang/Enum {
 }
 
 public final class com/dasasian/fsl/RateLimitConfig {
+	public static final field $stable I
 	public fun <init> ()V
 	public fun <init> (IIIII)V
 	public synthetic fun <init> (IIIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
 public final class com/dasasian/fsl/TestingAccess {
+	public static final field $stable I
 	public static final field INSTANCE Lcom/dasasian/fsl/TestingAccess;
 	public final fun resetSession ()V
 	public final fun settled (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class com/dasasian/fsl/Trace {
+	public static final field $stable I
 	public final fun beginStep (Ljava/lang/String;)Z
 	public final fun end ()V
 	public final fun finishStep (Ljava/lang/String;Ljava/lang/Throwable;)V
@@ -121,12 +138,14 @@ public final class com/dasasian/fsl/Trace {
 }
 
 public final class com/dasasian/fsl/TraceLimits {
+	public static final field $stable I
 	public fun <init> ()V
 	public synthetic fun <init> (Lkotlin/time/Duration;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Lkotlin/time/Duration;Ljava/util/Map;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
 public final class com/dasasian/fsl/TraceStep {
+	public static final field $stable I
 	public final fun end (Ljava/lang/Throwable;)V
 	public static synthetic fun end$default (Lcom/dasasian/fsl/TraceStep;Ljava/lang/Throwable;ILjava/lang/Object;)V
 }
