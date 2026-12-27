@@ -1,0 +1,2 @@
+-keepnames class * extends java.lang.Throwable
+-keepclassmembers class com.google.firebase.functions.FirebaseFunctionsException { *** getCode(); }

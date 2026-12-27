@@ -1,0 +1,59 @@
+plugins {
+    id("com.android.library")
+}
+
+group = "com.dasasian"
+
+android {
+    namespace = "com.dasasian.fsl"
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
+    defaultConfig {
+        minSdk = 31
+        consumerProguardFiles("consumer-rules.pro")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        aarMetadata { minCompileSdk = 31 }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+android {
+    sourceSets {
+        getByName("test") {
+            kotlin.directories.add("src/sharedTest/kotlin")
+            kotlin.directories.add("../publicNames")
+        }
+        getByName("androidTest") { kotlin.directories.add("src/sharedTest/kotlin") }
+    }
+    testOptions {
+        unitTests.all {
+            val repository = rootDir.parentFile
+            it.inputs.dir(repository.resolve("payload-cases")).withPathSensitivity(PathSensitivity.RELATIVE)
+            it.inputs.file(repository.resolve("typescript/src/shared/types.ts")).withPathSensitivity(PathSensitivity.RELATIVE)
+            it.systemProperty("fsl.repository", repository.path)
+            it.inputs.dir(projectDir.resolve("api")).withPathSensitivity(PathSensitivity.RELATIVE)
+        }
+    }
+}
+
+kotlin {
+    explicitApi()
+}
+
+dependencies {
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
+    testImplementation("org.jetbrains.kotlinx:binary-compatibility-validator:0.18.1")
+    testImplementation("org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
+    testImplementation("org.ow2.asm:asm-tree:9.9.1")
+
+    androidTestImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test:core:1.7.0")
+}

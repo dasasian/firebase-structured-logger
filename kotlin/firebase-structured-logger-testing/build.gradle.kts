@@ -1,0 +1,51 @@
+plugins {
+    id("com.android.library")
+}
+
+group = "com.dasasian"
+
+android {
+    namespace = "com.dasasian.fsl.testing"
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
+    defaultConfig {
+        minSdk = 31
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        aarMetadata { minCompileSdk = 31 }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+android {
+    sourceSets {
+        getByName("test") { kotlin.directories.add("../publicNames") }
+    }
+    testOptions {
+        unitTests.all {
+            it.inputs.dir(projectDir.resolve("api")).withPathSensitivity(PathSensitivity.RELATIVE)
+        }
+    }
+}
+
+kotlin {
+    explicitApi()
+}
+
+dependencies {
+    api(project(":firebase-structured-logger"))
+
+    androidTestImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+    testImplementation("org.jetbrains.kotlinx:binary-compatibility-validator:0.18.1")
+    testImplementation("org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
+    testImplementation("org.ow2.asm:asm-tree:9.9.1")
+}
