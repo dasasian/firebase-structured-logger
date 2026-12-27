@@ -192,15 +192,32 @@ and a new one each time would recompose the control with every change of its par
 has a lambda that names it, `{ isOn -> }`; with no name, Kotlin takes it for a button's and refuses to compile.
 
 **A router names its screens once it is connected,** as on the web: opening order 42 gives `screen: Order`,
-`route: /order/:id` and `path: /order/42`, with one `nav` step. Google has two routers, and each has a small library
-of its own here, so an app that uses neither carries nothing for it. Navigation 2 tells a listener of each change.
-In Navigation 3 the app owns the list of open screens, so fsl marks each screen as it is shown. The marks work with
-both and with none, and stay for what a router does not know: a sheet, a lock screen. A mark inside a router's
-screen names the entry, as the innermost screen always does.
+`route: /order/:id` and `path: /order/42`, with one `nav` step. The name is `fslScreens` for both of Google's routers,
+said once: `fslScreens(navController)` for Navigation 2, and `entryProvider = fslScreens(entryProvider { … })` for
+Navigation 3. Each is a small library of its own, so an app that uses neither carries nothing for it. A router's
+screen follows the rules of a mark. A mark inside it, or on a sheet or a lock screen over it, names the entry.
 
-To be proven on a release build before the names are settled: R8 shortens class names, and a screen that is named by
-its class must not arrive as `b3`. Nor may a back gesture that is taken back, or a screen that a redirect passes
-through, leave a step.
+**The name comes from the route and never from the class.** R8 shortens a class name, and `Order` arrives as `o60`. What a
+serializable route is called, its serial name, stays, and so does the text of a route. So:
+
+| Route | `screen` | `route` | `path` |
+|---|---|---|---|
+| the typed `Order(id = 42)` | `Order` | `/order/:id` | `/order/42` |
+| the typed `Search(query = "tea")`, where `query` has a default | `Search` | `/search` | `/search` |
+| the text `order/{id}` | `/order/:id` | `/order/:id` | `/order/42` |
+
+A text route has no name, so `screen` is the pattern, as on the web. A name made from its first word would be a guess.
+A key of Navigation 3 that is not serializable, and that `adjust` does not name, names nothing, with one line in
+logcat. Its `toString` is not used: an app can write anything into it.
+
+**The path holds what the app put in the route.** A required value fills it, whatever it is, and one with a default or
+a list is left out, as the web leaves out the query. fsl does not judge which value is personal: the app decides,
+with `adjust`, which is given the router's answer and returns the one to use, as on the web. The guide says that an
+email in a route is in the logs.
+
+Two mechanisms, because the routers differ. In Navigation 3 fsl wraps the content of each entry in a mark. Navigation 2
+lets nobody wrap every destination, so fsl follows the lifecycle of each one, and a mark knows which it is
+inside. A listener alone would add a step for each rotation.
 
 Kotlin has no type for a text that is fixed in the code, so the guide says what Swift's compiler enforces: a step's
 name holds no id and no person's data.
