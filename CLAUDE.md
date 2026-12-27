@@ -618,7 +618,8 @@ fsl has clients and receivers in more than one language, in this one repo, and o
 number covers them all: 1.8 on iOS does what 1.8 on the web does. Each language has one
 folder, made when its code arrives and not before. `Package.swift` is the exception, at the
 top, because Swift finds a package only there. A Swift release is the git tag; there is no
-upload.
+upload. A Kotlin release is an upload to Maven Central, as npm's is to npm; its design is in
+`kotlin/CLAUDE.md`.
 
 **The same name for the same thing.** An API, a parameter or a label starts from the web's
 name. Another name is right only where the thing itself differs, and then it is the word the
