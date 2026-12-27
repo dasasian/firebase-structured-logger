@@ -164,6 +164,17 @@ The logic is plain Kotlin and is tested on the Mac with no emulator, the shared 
 runs on an emulator: the marks, a real crash, a real freeze, the connection, the background. Before a release that is
 Android 12 and the newest one.
 
+**The live test runs the real library too.** `live/` is a small app, no part of what is published, that `npm run smoke`
+and `npm run smoke:local` build and start beside the web and the iOS client. It does what they do, sends through the
+Firebase function and to the Go server, and is held against the same list of checks. It is a release build, shortened
+by R8, because that is what people have: the checks for Android alone are `platform`, `deviceModel`, `osVersion`, an
+error class that kept its name, and a stack that names its build. The run starts an emulator of its own, with no
+window, whose disk is thrown away, and stops it at the end; a phone or an emulator that is open is not touched.
+
+The app goes to the background, which sends its summaries, and is then killed and started again, which sends the
+entry whose first send failed. So those two paths, which the other clients' programs do not have, are tried here. On a
+machine with no Android SDK, no emulator or no Java the leg is reported as not run, never as passed.
+
 `firebase-structured-logger-testing` is a library of its own for an app's tests, with `captureEntries()`, `settled()`
 and `resetSession()`. A test pins every public name.
 
