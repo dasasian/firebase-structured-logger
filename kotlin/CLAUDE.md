@@ -114,24 +114,33 @@ R8 renames the code of a release build and moves its lines, and writes a mapping
 source map is to a web build, so the design is the root `CLAUDE.md`'s, "The build uploads its maps". The app adds
 one Gradle plugin, `com.dasasian.fsl`, and names the bucket.
 
-**The plugin gives each build an id,** puts it in the app, and uploads the build's map to
-`sourcemaps/<build id>/`. The entry carries the id, and the receiver, Node and Go, finds the map by it. The release id cannot do
-that: two builds of one version can differ.
+**R8 names each build itself, and fsl uses that name.** It writes the build's id into its mapping file and into every
+shortened line of a stack, `at h6.f(r8-map-id-2ee5…:3)`. So the plugin only uploads, to `sourcemaps/<id>/`, the
+app holds nothing for it, and the payload has no field for it: the receiver, Node and Go, reads the id from the stack.
+The release id cannot do that: two builds of one version can differ.
 
 **Only an app bundle uploads.** Google Play takes a bundle, and nobody needs one otherwise, so it is what an archive
 is on iOS. A release APK is often a trial on one's own phone and uploads nothing, and the plugin says so in one
 line. An app that is given out as an APK sets `FSL_UPLOAD_MAPS=on`; `off` stops a bundle's upload. A bundle whose
 map cannot be uploaded stops the build.
 
-**The map is converted to a source map when it is uploaded,** as a dSYM is, so that Node and Go read one format. This
-is to be proven before anything else is built, on a real R8 build. What it must hold:
+**The map stays R8's own and is uploaded in 256 pieces.** A source map finds a position in a file. A line of an Android
+stack gives a class, a method and a line, so no position is there to look up, and a conversion would have to invent
+one. The section of a class goes to the piece that a hash of its shortened name gives, and the receiver opens only the
+pieces that a stack needs. For a map of 15.7 MB half the pieces are under 28 KB, and the largest is about 1 MB. A piece
+also holds the source file of each class that its lines refer to, which can be in another piece.
 
-- One line of the release can be several calls, because R8 puts a function's code inside its caller.
+What the reader holds to, as Google's `retrace` does:
+
+- One line of the release can be several calls, because R8 puts a function's code inside its caller. They are written
+  innermost first.
 - R8 can move code that repeats into a function of its own. The line in it is known only with the line that
-  called it.
+  called it, so it is carried to the next line of the stack.
 - A frame that R8 made itself is left out.
+- An original line 0 means that no line is known. A class with no source file gets the file its name suggests.
 
-If the format cannot hold one of these, the receiver reads R8's own file, and this section changes.
+A trial reader gave what `retrace` gives for 103,983 of 104,460 lines. The others are placeholder positions of
+moved code, which no real stack holds. R8's rule for a `NullPointerException` (`rewriteFrame`) is not tried yet.
 
 ## Screens, views and actions are marks
 
