@@ -152,9 +152,16 @@ then runs the app's code, so an error thrown there has the step in its trail. iO
 `Binding`; in Compose every control takes a function, so one form serves a button, a switch and the
 app's own controls.
 
-fsl does not listen to a router yet. Google has two, Navigation 2 and Navigation 3, which work differently, and the
-marks work with both and with none. A listener comes when an app that uses fsl has chosen one, as an addition: the
-marks stay.
+**A router names its screens once it is connected,** as on the web: opening order 42 gives `screen: Order`,
+`route: /order/:id` and `path: /order/42`, with one `nav` step. Google has two routers, and each has a small library
+of its own here, so an app that uses neither carries nothing for it. Navigation 2 tells a listener of each change.
+In Navigation 3 the app owns the list of open screens, so fsl marks each screen as it is shown. The marks work with
+both and with none, and stay for what a router does not know: a sheet, a lock screen. A mark inside a router's
+screen names the entry, as the innermost screen always does.
+
+To be proven on a release build before the names are settled: R8 shortens class names, and a screen that is named by
+its class must not arrive as `b3`. Nor may a back gesture that is taken back, or a screen that a redirect passes
+through, leave a step.
 
 Kotlin has no type for a text that is fixed in the code, so the guide says what Swift's compiler enforces: a step's
 name holds no id and no person's data.
