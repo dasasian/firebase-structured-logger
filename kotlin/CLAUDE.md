@@ -23,7 +23,17 @@ the one parameter that the other clients do not have: files and the connection a
 library's own manifest asks for the internet and for the state of the network, two permissions that Android
 grants without asking the person.
 
-The default floor is `DEBUG` in an app that can be debugged and `WARNING` in any other.
+The default floor is `DEBUG` in an app that can be debugged and `WARNING` in any other. `minSeverity`,
+`rateLimitOptions` and `maxAttachmentBytes` are optional, as on iOS. An entry's attachments are taken in the
+order the app gives them, as on the web. `logFunction` is called off the main thread, one entry at a time.
+
+Before `configure`, a step is kept and an entry is dropped, with one line in logcat. So the unit test of an
+app, which has no `Context`, can call fsl and nothing fails.
+
+**A label is named by a text,** `labels = mapOf("orderId" to id)`. There is no `LabelKey`, which iOS has so
+that a declared name can be written `.orderId`: a `const val` does that in Kotlin. A `null` value means "no
+value". `context` is read as the call is made: texts, numbers, booleans, `null`, maps and lists stay what they
+are, and anything else is sent as its `toString()`.
 
 `consent` has no default, as on iOS. Google Play asks an app to say what it collects, in its data safety form, and
 the app answers for its libraries. The guide says which answers each part of fsl means; the answers are the
@@ -33,6 +43,25 @@ Waiting entries are files in the app's folder that is left out of backups. They 
 connection comes back, on the minute timer while the app is in front, and when it goes to the background. What
 Android stops there goes at the next start. fsl adds no background job: that is one more library, and an entry
 that waits is not lost.
+
+The folder is `com.dasasian.fsl/waiting` under `noBackupFilesDir`. **A process of the app's other than its main
+one has a folder of its own,** `waiting-<process name>`: two processes on one folder would delete each other's
+files and send entries twice. An entry that such a process left goes when that process next starts.
+
+**"In front" is one of the app's activities being started.** The first start of a run is the launch and no step,
+and an activity that is made anew for a new configuration never left. A run that began with no activity, for a
+push say, is not known to be out of sight, so its minute timer runs.
+
+**Short memory is `onLowMemory`, and `onTrimMemory` with `RUNNING_LOW`, `RUNNING_CRITICAL` or `COMPLETE`.** The
+other levels say only that the app went out of sight. From Android 14 on the system sends none of the three, so
+there `memory_warning` comes from `onLowMemory` alone, which Android promises for no case.
+
+A callable's refusal is a `FirebaseFunctionsException` with the code `INVALID_ARGUMENT`, known by its class name
+and read with no Firebase, so the library's R8 rules keep its `getCode`. Its 413 cannot be told from another
+failure.
+
+`httpsLogFunction` uses `HttpURLConnection` and gives a server a minute in which nothing moves, as on iOS, while
+the body is written too. An app that sends to a plain `http` address allows it in its own manifest.
 
 ## An error is the app's sentence and the error
 
@@ -49,6 +78,10 @@ and part of what tells repeats apart, all written on the phone. Shortened, each 
 and the server would have to repair it in all those places.
 
 A cancelled call is a `CancellationException`, and is no failure of a step.
+
+With no error given, `errorType` is `Error`, as on the web, and the stack begins `java.lang.Error: <sentence>`
+and goes on with the calls, the app's own first. An error's `message` is the error's own, and its `errorType` where
+it has none. There is no `nativeStack`, and no file or line parameter: the stack has them.
 
 ## Crashes and freezes
 
@@ -117,6 +150,10 @@ marks stay.
 Kotlin has no type for a text that is fixed in the code, so the guide says what Swift's compiler enforces: a step's
 name holds no id and no person's data.
 
+The model of what is on show is in the library before the marks are, and the shared cases drive it: screens and
+views told apart by an id, each with the ids it is inside, and a screen that covers the others. The step of a new
+screen waits for the turn of the main thread to end, so screens that change places in one turn leave one step.
+
 ## Labels only a phone has
 
 `platform` is `android`, with `deviceModel` and `osVersion`, as on iOS.
@@ -129,6 +166,70 @@ Android 12 and the newest one.
 
 `firebase-structured-logger-testing` is a library of its own for an app's tests, with `captureEntries()`, `settled()`
 and `resetSession()`. A test pins every public name.
+
+The Gradle project is this folder. The logic is plain Kotlin behind `Clock`, `Folder` and `Platform`, and
+`android/` holds what only Android has. The public names of both modules are pinned in each one's
+`api/public-names.api`, which `PublicNamesTest` holds them against. The binary compatibility check that Kotlin's
+own Gradle plugin brings reads no class of an Android library with the Kotlin that is built into the Android
+plugin, so the test reads the compiled classes with the validator's library.
+
+## Every public name
+
+A name that is not here is not public. All are in `com.dasasian.fsl`.
+
+```kotlin
+object FSL
+fun configure(context: Context, appId: String, releaseId: String, consent: Consent,
+              minSeverity: LogSeverity? = null, rateLimitOptions: RateLimitConfig = RateLimitConfig(),
+              maxAttachmentBytes: Int = 7_000_000, logFunction: suspend (LogPayload) -> Unit)
+fun httpsLogFunction(url: String, token: (suspend () -> String?)? = null,
+                     headers: (suspend () -> Map<String, String>)? = null): suspend (LogPayload) -> Unit
+class FSL.EntryRefused(val answer: String, val tooLarge: Boolean = false) : Exception
+fun setConsent(consent: Consent)
+fun setUser(userId: String, labels: Map<String, String?> = emptyMap())
+fun clearUser()
+fun setLabels(labels: Map<String, String?>)
+fun error(message: String, error: Throwable? = null, labels: Map<String, String?> = emptyMap(),
+          context: Map<String, Any?> = emptyMap(), attachments: Map<String, ByteArray> = emptyMap())
+fun warning(message: String, labels, context, attachments)       // also info and debug
+fun sendFeedback(text: String, labels: Map<String, String?> = emptyMap(),
+                 attachments: Map<String, ByteArray> = emptyMap())
+fun sendTestLog()
+fun currentPlaceLabels(): Map<String, String?>                    // screen, route, path, view
+fun configureTraces(limits: Map<String, TraceLimits>)
+inline fun <T> trace(name: String, body: (Trace) -> T): T
+fun startTrace(name: String): Trace
+object FSL.bc { fun action(name: String); fun state(name: String); fun handledError(error: Throwable) }
+
+enum class Consent { PENDING, GRANTED, NOT_GRANTED }
+enum class LogSeverity { ERROR, WARNING, NOTICE, INFO, DEBUG }
+class RateLimitConfig(burstLimit: Int = 50, rechargeSecondsPerLog: Int = 60, reservedForErrors: Int = 10,
+                      duplicateLimit: Int = 3, summaryIntervalMinutes: Int = 60)
+class TraceLimits(warnAfter: Duration? = null, steps: Map<String, Duration> = emptyMap())   // kotlin.time
+class Trace { inline fun <T> step(name: String, body: () -> T): T; fun startStep(name: String): TraceStep; fun end() }
+class TraceStep { fun end(failure: Throwable? = null) }
+class LogPayload { val message; val severity; val labels: Map<String, String>; val breadcrumbs: List<Breadcrumb>?
+                   val context: Map<String, Any?>; val error: ErrorPayload?; val attachments: Map<String, ByteArray>
+                   val timestamp: String?; val jsonObject: Map<String, Any?>; fun toJson(): String }
+class LogPayload.Breadcrumb { val timestamp: Long; val type: Kind; val name: String; val data: Map<String, String> }
+enum class LogPayload.Breadcrumb.Kind { NAV, ACTION, STATE, ERROR }
+class LogPayload.ErrorPayload { val message: String; val stack: String; val name: String; val cause: String? }
+
+@InternalFslApi object TestingAccess { suspend fun settled(); fun resetSession() }   // for the testing library
+```
+
+`trace` and `step` are inline, so one function serves a coroutine and plain code, and the closure runs where the
+caller runs. `Trace.beginStep` and `Trace.finishStep` are in the compiled class because an inline function calls
+them, and cannot be written in an app's code.
+
+In `com.dasasian.fsl.testing`, from `firebase-structured-logger-testing`:
+
+```kotlin
+fun captureEntries(): Capture
+class Capture { val entries: List<LogPayload>; val logFunction: suspend (LogPayload) -> Unit
+                fun clear(); suspend fun settled() }
+fun resetSession()
+```
 
 ## Publishing
 

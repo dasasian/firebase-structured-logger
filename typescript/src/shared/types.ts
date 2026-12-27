@@ -11,7 +11,7 @@ export interface BaseLabels {
   userId?: string
   /** The screen name, from navigation, `navigatedTo()` or the deprecated `setScreen()`. */
   screen?: string
-  /** The browser's platform: `ios`, `android`, `macos`, `windows`, `linux`, `web` when none match, or `unknown` outside a browser. The iOS client writes `ios` too; an entry with `browser` came from a web page. Client entries only. */
+  /** The browser's platform: `ios`, `android`, `macos`, `windows`, `linux`, `web` when none match, or `unknown` outside a browser. The iOS client writes `ios` too and the Android client `android`; an entry with `browser` came from a web page. Client entries only. */
   platform?: string
   /** The browser family, e.g. `Chrome`. Client entries only. */
   browser?: string
@@ -87,9 +87,9 @@ export interface BaseLabels {
    * The values are in the body under `ignoredFields`, and in the full copy of a shortened entry.
    */
   ignoredFields?: string
-  /** The phone's hardware model, e.g. `iPhone18,1`. iOS client entries only. */
+  /** The phone's model, e.g. `iPhone18,1` or `Pixel 9`. iOS and Android client entries only. */
   deviceModel?: string
-  /** The version of iOS, e.g. `27.2`. iOS client entries only. */
+  /** The version of iOS or Android, e.g. `27.2` or `16`. iOS and Android client entries only. */
   osVersion?: string
 }
 

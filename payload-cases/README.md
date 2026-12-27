@@ -4,7 +4,8 @@ Each `.json` file here is one session of an app: what happened, when, and every 
 must be sent. Every fsl client has a runner that plays all of them through its real logger.
 Why they exist is in the root `CLAUDE.md`, "The shared cases".
 
-The web runner is `typescript/tests/payloadCases.ts`.
+The web runner is `typescript/tests/payloadCases.ts`, and the Android runner
+`kotlin/firebase-structured-logger/src/test/kotlin/com/dasasian/fsl/SharedCaseTest.kt`.
 
 ## A case
 
