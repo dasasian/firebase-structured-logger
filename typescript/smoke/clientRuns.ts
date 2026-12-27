@@ -1,6 +1,6 @@
 /**
- * Runs the real clients of both platforms as programs of their own: the web's `realClient.ts`
- * and the Mac program in `swift/live/`. The addresses hold the project, so they go in through
+ * Runs the real clients of every platform as programs of their own: the web's `realClient.ts`, the
+ * Mac program in `swift/live/` and the Android app of `androidClient.ts`. The addresses hold the project, so they go in through
  * the environment, as the token does, and are scrubbed from anything a program printed.
  */
 
@@ -10,43 +10,23 @@ import path from 'path'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { fileURLToPath } from 'url'
-import { planClientRun, type ClientName, type ClientRun, type ReceiverName } from './checks.js'
+import { runAndroidClient } from './androidClient.js'
+import { planClientRun, type ClientName } from './checks.js'
+import { scrubbed, whatTheBuildPrinted, type ClientProblem, type ClientSettings, type Destination, type FinishedClient } from './clientProgram.js'
 
 const execFileAsync = promisify(execFile)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SWIFT_PACKAGE = path.join(HERE, '../../swift/live')
 const PROGRAM_TIME_LIMIT_MS = 240_000
 
-export interface Destination {
-  receiver: ReceiverName
-  url: string
-  token?: string
-}
-
-export interface FinishedClient {
-  run: ClientRun
-  exitCode: number
-  output: string
-}
-
 export interface StartedClients {
-  /** Why the iOS client was not run, on a machine that cannot run it. */
-  iosNotRun?: string
-  /** What `swift build` printed, when the program did not build. */
-  iosBuildError?: string
-  finished: Promise<FinishedClient[]>
-}
-
-export interface ClientSettings {
-  base: string
-  appId: string
-  releaseId: string
+  finished: Promise<{ clients: FinishedClient[]; problems: ClientProblem[] }>
 }
 
 interface SwiftProgram {
   path?: string
   notRun?: string
-  buildError?: string
+  failure?: string
 }
 
 async function buildSwiftProgram(): Promise<SwiftProgram> {
@@ -62,18 +42,8 @@ async function buildSwiftProgram(): Promise<SwiftProgram> {
     const { stdout } = await execFileAsync('swift', ['build', '--show-bin-path'], inPackage)
     return { path: path.join(stdout.trim(), 'FSLLive') }
   } catch (err) {
-    const failed = err as { stdout?: string; stderr?: string }
-    return { buildError: `${failed.stdout ?? ''}${failed.stderr ?? ''}`.slice(-4_000) }
+    return { failure: whatTheBuildPrinted(err) }
   }
-}
-
-function scrubbed(text: string, destination: Destination): string {
-  const secrets: Array<[string, string]> = [
-    [destination.url, '<url>'],
-    [new URL(destination.url).host, '<host>'],
-    ...(destination.token ? [[destination.token, '<token>'] as [string, string]] : []),
-  ]
-  return secrets.reduce((scrubbing, [secret, name]) => scrubbing.split(secret).join(name), text)
 }
 
 async function runClient(
@@ -122,12 +92,31 @@ async function runSwiftClient(program: string, destination: Destination, setting
   }
 }
 
-/** Builds the iOS program, then starts every client at every destination together. */
-export async function startClients(destinations: Destination[], settings: ClientSettings): Promise<StartedClients> {
-  const web = destinations.map((destination) =>
-    runClient('web', destination, settings, process.execPath, ['--import', 'tsx', path.join(HERE, 'realClient.ts')], {}))
-  const swift = await buildSwiftProgram()
-  const program = swift.path
-  const ios = program ? destinations.map((destination) => runSwiftClient(program, destination, settings)) : []
-  return { iosNotRun: swift.notRun, iosBuildError: swift.buildError, finished: Promise.all([...web, ...ios]) }
+async function runWebClient(destinations: Destination[], settings: ClientSettings): Promise<FinishedClient[]> {
+  const args = ['--import', 'tsx', path.join(HERE, 'realClient.ts')]
+  return Promise.all(destinations.map((destination) => runClient('web', destination, settings, process.execPath, args, {})))
+}
+
+async function runIosClient(
+  destinations: Destination[],
+  settings: ClientSettings,
+): Promise<{ problem?: ClientProblem; finished: FinishedClient[] }> {
+  const { path: program, notRun, failure } = await buildSwiftProgram()
+  if (!program) return { problem: { client: 'ios', notRun, failure }, finished: [] }
+  return { finished: await Promise.all(destinations.map((destination) => runSwiftClient(program, destination, settings))) }
+}
+
+/** Starts every client together, each at every destination. */
+export function startClients(destinations: Destination[], settings: ClientSettings): StartedClients {
+  const running = Promise.all([
+    runWebClient(destinations, settings),
+    runIosClient(destinations, settings),
+    runAndroidClient(destinations, settings),
+  ])
+  return {
+    finished: running.then(([web, ios, android]) => ({
+      clients: [...web, ...ios.finished, ...android.finished],
+      problems: [ios.problem, android.problem].filter((problem) => problem !== undefined),
+    })),
+  }
 }

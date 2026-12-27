@@ -134,7 +134,7 @@ nothing else. Run it before a release — it is how the `firebase-admin` import 
 had passed.
 
 **`npm run smoke:local`** plays the live test's clients and checks against servers on this machine, and
-reads the clients' feedback back from a local log file after restarts, in about a minute, with no cloud. Run it before the merge of a change to `smoke/`, `swift/live/` or
+reads the clients' feedback back from a local log file after restarts, in about a minute, with no cloud. Run it before the merge of a change to `smoke/`, `swift/live/`, `kotlin/live/` or
 `go/smoke/`: no other test runs those programs.
 
 Support modules, not suites themselves, besides `typeScriptProcess` above:

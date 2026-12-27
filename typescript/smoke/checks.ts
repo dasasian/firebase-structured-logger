@@ -31,7 +31,7 @@ export interface SmokeEntry {
 
 export type Check = (name: string, condition: boolean, detail?: string) => void
 
-export type ClientName = 'web' | 'ios'
+export type ClientName = 'web' | 'ios' | 'android'
 export type ReceiverName = 'callable' | 'go'
 
 /** One client sending to one receiver, and the words its entries are known by. */
@@ -74,6 +74,9 @@ export const ENTRIES_OF_A_CLIENT_RUN = FULL_COPIES + SUMMARIES + 2
 const SUMMARY_TIME_TOLERANCE_MS = 1_000
 const LATE_TIME_TOLERANCE_MS = 2_000
 const NATIVE_STACK_LINE = /^\S+ [0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12} 0x[0-9a-f]+( pc)?$/
+const OS_VERSION = { ios: /^\d+\.\d+/, android: /^\d+/ }
+const STACK_LINE_OF_A_SHORTENED_BUILD = /^\tat [\w.$]+\(r8-map-id-[0-9a-f]{64}:\d+\)$/m
+export const ANDROID_APP = 'com.dasasian.fsl.live'
 
 export function actionsSinceLastNav(entry: SmokeEntry): string[] {
   const crumbs = entry.data?.breadcrumbs ?? []
@@ -167,13 +170,22 @@ export async function checkClientRun(run: ClientRun, entries: SmokeEntry[], fact
     `filed ${sentLate?.metadata?.timestamp}, written ${new Date(Number(labelsOf(sentLate).smokeWrittenAt) || 0).toISOString()}`)
   check('it carries the trail', holdsTheWholeTrail(sentLate), `got ${JSON.stringify(sentLate?.data?.breadcrumbs)}`)
 
-  if (run.client !== 'ios') return
-  every('every entry has platform ios, deviceModel and osVersion', entries, (e) =>
-    labelsOf(e).platform === 'ios' && !!labelsOf(e).deviceModel && /^\d+\.\d+/.test(labelsOf(e).osVersion ?? ''))
-  every("every full copy has a nativeStack that names the program", fullCopies, (e) => {
-    const lines = String(e.data?.error?.nativeStack ?? '').split('\n')
-    return lines.every((line) => NATIVE_STACK_LINE.test(line)) && lines.some((line) => line.startsWith('FSLLive '))
-  })
+  if (run.client === 'web') return
+  const osVersion = OS_VERSION[run.client]
+  every(`every entry has platform ${run.client}, deviceModel and osVersion`, entries, (e) =>
+    labelsOf(e).platform === run.client && !!labelsOf(e).deviceModel && osVersion.test(labelsOf(e).osVersion ?? ''))
+  if (run.client === 'ios') {
+    every('every full copy has a nativeStack that names the program', fullCopies, (e) => {
+      const lines = String(e.data?.error?.nativeStack ?? '').split('\n')
+      return lines.every((line) => NATIVE_STACK_LINE.test(line)) && lines.some((line) => line.startsWith('FSLLive '))
+    })
+    return
+  }
+  every('every full copy kept the name of its error class', fullCopies, (e) =>
+    labelsOf(e).errorType === 'CheckoutError.Declined'
+      && String(e.data?.stack_trace ?? '').startsWith(`${ANDROID_APP}.CheckoutError$Declined: `))
+  every('every full copy has a stack that names its shortened build', fullCopies, (e) =>
+    STACK_LINE_OF_A_SHORTENED_BUILD.test(String(e.data?.stack_trace ?? '')))
 }
 
 export const WORK_TRACE = 'fsl_smoke_work'

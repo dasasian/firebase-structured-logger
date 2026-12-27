@@ -38,7 +38,8 @@ import {
   type SmokeEntryData,
   type SmokeEntryMeta,
 } from './checks.js'
-import { startClients, type Destination, type StartedClients } from './clientRuns.js'
+import type { Destination } from './clientProgram.js'
+import { startClients, type StartedClients } from './clientRuns.js'
 import { buildAndRunPage, THROWING_LINE } from './viteBuild.js'
 
 // --- config ---------------------------------------------------------------
@@ -1018,18 +1019,20 @@ async function savedContent(logId: string, fileName: string): Promise<string | u
 }
 
 /**
- * The real working-tree clients, web and iOS, send through the callable and to the Go server,
+ * The real working-tree clients, web, iOS and Android, send through the callable and to the Go server,
  * and one list of checks (`checks.ts`) reads what Google stored for all of them: what a client
  * decided is checked where it ends up. Google's delay is waited for once, for all of them.
  */
 async function realClientsLeg(clients: StartedClients): Promise<void> {
   console.log('\n  --- the real clients, end to end ---')
-  if (clients.iosNotRun) {
-    console.log(`  NOT RUN: the iOS client, because ${clients.iosNotRun}`)
-    notRun++
+  const { clients: finished, problems } = await clients.finished
+  for (const { client, notRun: reason, failure } of problems) {
+    if (reason) {
+      console.log(`  NOT RUN: the ${client} client, because ${reason}`)
+      notRun++
+    }
+    assert(`the ${client} client was built and started`, failure === undefined, failure)
   }
-  assert('the iOS program built', clients.iosBuildError === undefined, clients.iosBuildError)
-  const finished = await clients.finished
   for (const { run, exitCode, output } of finished) {
     const who = `${run.client} to ${run.receiver}`
     for (const line of output.split('\n').filter(Boolean)) console.log(`  ${who}: ${line}`)

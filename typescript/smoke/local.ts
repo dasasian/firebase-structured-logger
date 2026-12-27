@@ -8,7 +8,7 @@
  * print are given to the checks in `checks.ts`. Then each thing the checks look for is broken
  * in turn, and the check that should see it has to fail. The clients' requests also go to a
  * second set of servers with a local log folder (`localLog.ts`). Nothing is sent to Google. It
- * needs Go, and on a Mac with Swift it runs the iOS client too.
+ * needs Go, and runs the iOS client on a Mac with Swift and the Android client where there is an emulator.
  */
 
 import fs from 'fs'
@@ -27,6 +27,7 @@ import {
   checkWorkTrace,
   type Check,
   type ClientFacts,
+  type ClientName,
   type ClientRun,
   type SmokeEntry,
   type SmokeEntryData,
@@ -224,7 +225,7 @@ interface Breakage {
   failingCheck: string
   break(entries: SmokeEntry[]): SmokeEntry[]
   facts?: Partial<ClientFacts>
-  onlyFor?: 'ios'
+  onlyFor?: ClientName[]
 }
 
 function change(entries: SmokeEntry[], which: (entry: SmokeEntry) => boolean, edit: (entry: SmokeEntry) => void): SmokeEntry[] {
@@ -255,9 +256,11 @@ function clientBreakages(run: ClientRun): Breakage[] {
     { what: 'a summary filed at the wrong time', failingCheck: 'every summary is filed at its lastSeen', break: (e) => change(e, isSummary, (entry) => later(entry, 8_000)) },
     { what: 'the late entry filed when it arrived', failingCheck: 'filed at the time it was written', break: (e) => change(e, isLate, (entry) => later(entry, 8_000)) },
     { what: 'the late entry not marked', failingCheck: 'it is marked sentLate', break: (e) => change(e, isLate, (entry) => void delete labels(entry).sentLate) },
-    { what: 'no deviceModel', failingCheck: 'deviceModel and osVersion', onlyFor: 'ios', break: (e) => change(e, isFullCopy, (entry) => void delete labels(entry).deviceModel) },
-    { what: 'no osVersion', failingCheck: 'deviceModel and osVersion', onlyFor: 'ios', break: (e) => change(e, isLate, (entry) => void delete labels(entry).osVersion) },
-    { what: 'no nativeStack', failingCheck: 'has a nativeStack', onlyFor: 'ios', break: (e) => change(e, isFullCopy, (entry) => void delete entry.data!.error!.nativeStack) },
+    { what: 'no deviceModel', failingCheck: 'deviceModel and osVersion', onlyFor: ['ios', 'android'], break: (e) => change(e, isFullCopy, (entry) => void delete labels(entry).deviceModel) },
+    { what: 'no osVersion', failingCheck: 'deviceModel and osVersion', onlyFor: ['ios', 'android'], break: (e) => change(e, isLate, (entry) => void delete labels(entry).osVersion) },
+    { what: 'no nativeStack', failingCheck: 'has a nativeStack', onlyFor: ['ios'], break: (e) => change(e, isFullCopy, (entry) => void delete entry.data!.error!.nativeStack) },
+    { what: 'a shortened name of the error class', failingCheck: 'kept the name of its error class', onlyFor: ['android'], break: (e) => change(e, isFullCopy, (entry) => void (labels(entry).errorType = 'b')) },
+    { what: 'a stack with no build', failingCheck: 'names its shortened build', onlyFor: ['android'], break: (e) => change(e, isFullCopy, (entry) => void (entry.data!.stack_trace = entry.data!.stack_trace!.replace(/r8-map-id-/g, ''))) },
   ]
 }
 
@@ -269,7 +272,7 @@ async function failuresOf(checking: (check: Check) => void | Promise<void>): Pro
 
 async function breakClientChecks(run: ClientRun, entries: SmokeEntry[], facts: ClientFacts): Promise<void> {
   const unseen: string[] = []
-  const breakages = clientBreakages(run).filter((b) => !b.onlyFor || b.onlyFor === run.client)
+  const breakages = clientBreakages(run).filter((b) => !b.onlyFor || b.onlyFor.includes(run.client))
   for (const breakage of breakages) {
     const broken = breakage.break(structuredClone(entries))
     const failures = await failuresOf((check) => checkClientRun(run, broken, { ...facts, ...breakage.facts }, check))
@@ -394,16 +397,16 @@ async function main(folder: string, children: ChildProcess[], listening: http.Se
   }
 
   console.log('\n  --- the real clients ---')
-  const clients = await startClients(
+  const started = startClients(
     [
       { receiver: 'callable', url: callableForClients },
       { receiver: 'go', url: `${clientGateUrl}/fsl-client-logs`, token: IDENTITY_TOKEN },
     ],
     { base: ulid(), appId: APP_ID, releaseId: RELEASE_ID },
   )
-  if (clients.iosNotRun) console.log(`  NOT RUN: the iOS client, because ${clients.iosNotRun}`)
-  assert('the iOS program built', clients.iosBuildError === undefined, clients.iosBuildError)
-  const finished = await clients.finished
+  const { clients: finished, problems } = await started.finished
+  for (const { client, notRun } of problems) if (notRun) console.log(`  NOT RUN: the ${client} client, because ${notRun}`)
+  for (const { client, failure } of problems) assert(`the ${client} client was built and started`, failure === undefined, failure)
   await new Promise((resolve) => setTimeout(resolve, 500))
 
   const facts: ClientFacts = {
@@ -422,7 +425,9 @@ async function main(folder: string, children: ChildProcess[], listening: http.Se
   }
 
   console.log('\n  --- the local log file, read back after restarts ---')
-  if (clients.iosNotRun) console.log(`  NOT RUN: the iOS client's feedback in the local log, because ${clients.iosNotRun}`)
+  for (const { client, notRun } of problems) {
+    if (notRun) console.log(`  NOT RUN: the ${client} client's feedback in the local log, because ${notRun}`)
+  }
   await Promise.all(localServers.map(restartAndLogEachTime))
   for (const local of localServers) {
     const left = {

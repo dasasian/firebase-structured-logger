@@ -111,12 +111,13 @@ the leg that found both of these, after the unit suites had passed:
 ## The real clients
 
 Every other leg posts a payload the harness built by hand. This one runs the real loggers from
-the working tree: the web's `/client` in jsdom (`smoke/realClient.ts`), and the iOS package in a
-small program for the Mac (`../swift/live/`). So what a client decides (which copy is a repeat,
+the working tree: the web's `/client` in jsdom (`smoke/realClient.ts`), the iOS package in a
+small program for the Mac (`../swift/live/`), and the Android library in a small app on an emulator
+(`../kotlin/live/`). So what a client decides (which copy is a repeat,
 what a summary carries, which breadcrumbs go with an entry) is checked where it ends up: in
 Cloud Logging.
 
-Each client sends to both receivers, so there are four runs, each with a `smokeRunId` of its own:
+Each client sends to both receivers, so there are six runs, each with a `smokeRunId` of its own:
 
 | Receiver | How the entry is sent |
 |---|---|
@@ -136,7 +137,7 @@ without the arrival the actions of attempt 1 and attempts 2 to 4 differ. Then th
 feedback with a file, and one warning is logged whose first send the program refuses, so fsl
 sends it again later.
 
-`smoke/checks.ts` holds one list of checks for all four runs: the 10 entries and their labels,
+`smoke/checks.ts` holds one list of checks for all six runs: the 10 entries and their labels,
 6 full copies under 2 `repeatKey`s with each path's actions, 2 summaries filed at their
 `lastSeen`, the feedback with its trail and its saved file, and the late entry marked
 `sentLate` and filed at the time it was written. For iOS alone it also checks `platform`,
@@ -152,6 +153,18 @@ late entry go on fsl's minute timer, because a Mac has no background to go to.
 
 On a machine that is no Mac or has no Swift, the iOS client is reported as `NOT RUN`, and the
 results line counts it. It is never counted as passed.
+
+The Android app is a release build, shortened by R8 (`smoke/androidClient.ts` builds it and starts it).
+The run starts an emulator of its own with no window, whose disk is thrown away, and stops it at the end.
+It takes the last one that `emulator -list-avds` names in alphabetical order, or the one in `FSL_SMOKE_AVD`.
+The app visits, goes to the background, which sends its summaries, and is then killed and started again,
+which sends its late entry. For Android alone the checks look for `platform`, `deviceModel`, `osVersion`,
+an error class that kept its name, and a stack that names its build. It needs the Android SDK
+(`ANDROID_HOME`, or its usual place on a Mac), Java (`JAVA_HOME`, or Homebrew's) and an emulator; without one
+of them the Android client is reported as `NOT RUN`.
+
+What the Android app does not try: the marks, crash reports, and a real Firebase callable, whose form it
+posts by hand as the iOS program does.
 
 What the iOS program does not try: the SwiftUI marks (`.fslScreen`, `.fslView`, `fslAction:`),
 the summaries that go when an app goes to the background, and crash reports.

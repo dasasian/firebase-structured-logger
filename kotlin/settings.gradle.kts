@@ -16,4 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "fsl-android"
 
-include(":firebase-structured-logger", ":firebase-structured-logger-testing")
+include(":firebase-structured-logger", ":firebase-structured-logger-testing", ":live")
