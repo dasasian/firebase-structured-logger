@@ -50,6 +50,7 @@ tasks.test {
     val repository = rootDir.parentFile.parentFile
     val androidSdk = providers.environmentVariable("ANDROID_HOME").orElse("")
     inputs.dir(repository.resolve("go/testdata/r8maps")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(repository.resolve("kotlin/CAPABILITIES.md")).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property("androidSdk", androidSdk)
     systemProperty("fsl.repository", repository.path)
     systemProperty("fsl.plugin", rootDir.path)

@@ -19,4 +19,4 @@ rootProject.name = "fsl-android"
 
 include(":firebase-structured-logger", ":firebase-structured-logger-testing", ":live")
 include(":firebase-structured-logger-navigation2", ":firebase-structured-logger-navigation3")
-include(":composeTests")
+include(":composeTests", ":guide")

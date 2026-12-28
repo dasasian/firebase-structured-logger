@@ -201,7 +201,8 @@ file in `build/outputs/bundle/`, so a build that fails there writes no new bundl
 nothing else does: the bucket may not have the map of a bundle that Gradle did not build again. The APK's task runs
 after `assemble`, since only `FSL_UPLOAD_MAPS=on` uploads there. Both work with the configuration cache. The build
 also stops when there is no bucket, when the upload fails, and when the build's dex does not hold `r8-map-id-<id>`:
-a rule with `-renamesourcefileattribute` replaces the id in every stack, and such a map would never be found.
+`-renamesourcefileattribute` with `-keepattributes SourceFile` replaces the id in every stack, and such a map would
+never be found. Without the second rule the first changes nothing.
 
 **The sign-in and the upload are `gcloud`'s, as on iOS.** `FSL_GCLOUD`, else the `gcloud` on the build's path, else
 on that of the person's login shell, since Android Studio is often started without one. A key file named in
@@ -443,6 +444,14 @@ The app goes to the background, which sends its summaries, and is then killed an
 entry whose first send failed. So those two paths, which the other clients' programs do not have, are tried here. On a
 machine with no Android SDK, no emulator or no Java the leg is reported as not run, never as passed.
 
+**The guide for coding agents is `CAPABILITIES.md` here,** in the shape of the iOS one. Its Kotlin blocks are the text
+of the files in `guide/src/test/kotlin/`, a module that is not published, and its Gradle blocks configure an app in the
+plugin's tests. `CapabilitiesTest` holds that every public name of every module is in it.
+
+**A plain unit test of an app cannot see what was sent:** it has no `Context` to call `configure` with. Under
+Robolectric it has one, and the guide's example of a test is run that way. Robolectric 4.18.1 runs on JDK 27, 4.16.1
+does not.
+
 `firebase-structured-logger-testing` is a library of its own for an app's tests, with `captureEntries()`, `settled()`
 and `resetSession()`. A test pins every public name.
 
@@ -542,7 +551,7 @@ fun resetSession()
 Maven Central, signed, by the maintainer and never from a script that runs by itself. A version there cannot be
 changed or removed, so a fault is fixed in the next one. The version is the one of all of fsl, and a release candidate
 is `X.Y.Z-rc.N`, which an app gets only when it names it. It is said once, as `fslVersion` in `gradle.properties`, for
-the four libraries and the Gradle plugin.
+the four libraries and the Gradle plugin, and a test holds the versions in `CAPABILITIES.md` to it.
 
 **A candidate is tried from a folder first,** so an app on the same machine can test it with nothing published:
 
@@ -566,3 +575,6 @@ published is what was tried, so publish to Maven Central from the same commit.
 `publishing.gradle.kts` holds what the two Gradle builds share, the POM and the folder. The set-up for Maven Central is
 not there: it asks for signatures and for a `-javadoc.jar` beside each library, and the maintainer adds both with his
 credentials.
+
+`CAPABILITIES.md` is packed at the top of the library's AAR, which is how an agent in an app reads the guide of the
+version the app has: an app does not get this repo.

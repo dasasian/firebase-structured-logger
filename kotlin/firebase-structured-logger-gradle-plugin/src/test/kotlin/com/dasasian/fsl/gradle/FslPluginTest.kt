@@ -301,6 +301,27 @@ class FslPluginTest {
     }
 
     @Test
+    fun `the build file blocks of the guide configure an app`() {
+        val guide = File(System.getProperty("fsl.repository"), "kotlin/CAPABILITIES.md").readText()
+        val blocks = guide.split("\n```kts\n").drop(1).map { it.substringBefore("\n```") }
+        val (ofThePlugins, others) = blocks.partition { it.startsWith("plugins {") }
+        val application = "id(\"com.android.application\")"
+        val plugins = ofThePlugins.single().replace(application, "$application version \"$NEWEST_ANDROID_PLUGIN\"")
+        val android = """
+            android {
+                namespace = "example.shop"
+                compileSdk { version = release(37) { minorApiLevel = 0 } }
+                buildToolsVersion = "36.0.0"
+                defaultConfig { minSdk = 31; targetSdk = 35; versionCode = 1 }
+            }
+        """.trimIndent()
+        File(project, "app/build.gradle.kts").writeText((listOf(plugins, android) + others).joinToString("\n\n"))
+
+        assertTrue(others.size >= 4)
+        build(":app:help")
+    }
+
+    @Test
     fun `the oldest Android plugin that this Gradle runs uploads too`() {
         writeApp(androidPlugin = OLDEST_ANDROID_PLUGIN_THIS_GRADLE_RUNS)
 

@@ -10,6 +10,11 @@ import kotlin.time.Duration.Companion.seconds
  * is later. It is removed when its send has succeeded, so one that could not be sent goes later,
  * after a restart too. A call before [configure] never fails the app: a step is kept, an entry is
  * dropped.
+ *
+ * The guide for coding agents, for each capability what it gives, when it fits, how to add it and
+ * the mistakes to avoid, is `CAPABILITIES.md` at the top of this library's AAR, of the same version
+ * as the library: `unzip -p <the AAR> CAPABILITIES.md`. Gradle keeps a downloaded AAR under
+ * `~/.gradle/caches/modules-2/files-2.1/com.dasasian/firebase-structured-logger/`.
  */
 public object FSL {
     /**

@@ -3,7 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-description = "fsl for Android: structured logs, user feedback and crash reports from an app to Google Cloud Logging."
+description = "fsl for Android: structured logs, user feedback and crash reports from an app to Google Cloud Logging. The guide for coding agents is CAPABILITIES.md at the top of the AAR."
 
 android {
     namespace = "com.dasasian.fsl"
@@ -45,6 +45,10 @@ android {
 }
 
 apply(from = rootDir.resolve("publishing.gradle.kts"))
+
+tasks.withType<Zip>().matching { it.name.startsWith("bundle") && it.name.endsWith("Aar") }.configureEach {
+    from(rootDir.resolve("CAPABILITIES.md"))
+}
 
 kotlin {
     explicitApi()
