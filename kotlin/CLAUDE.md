@@ -541,4 +541,28 @@ fun resetSession()
 
 Maven Central, signed, by the maintainer and never from a script that runs by itself. A version there cannot be
 changed or removed, so a fault is fixed in the next one. The version is the one of all of fsl, and a release candidate
-is `X.Y.Z-rc.N`, which an app gets only when it names it.
+is `X.Y.Z-rc.N`, which an app gets only when it names it. It is said once, as `fslVersion` in `gradle.properties`, for
+the four libraries and the Gradle plugin.
+
+**A candidate is tried from a folder first,** so an app on the same machine can test it with nothing published:
+
+```bash
+./gradlew publishToFolder -PfslRepository=/an/absolute/path
+```
+
+It writes the libraries, their sources, the plugin and the plugin's marker, unsigned, as a Maven repository. The app
+adds one line to `pluginManagement { repositories }` and one to `dependencyResolutionManagement { repositories }` of
+its settings file, and names the version:
+
+```kotlin
+maven { url = uri("/an/absolute/path"); content { includeGroupByRegex("com\\.dasasian.*") } }
+```
+
+Going to Maven Central is removing those two lines, where `mavenCentral()` is there already. Nothing else in the app
+changes: the group, the artifact names, the plugin id and the version are the same. A folder is not Maven Central in
+one thing: a version can be published to it again. Then the app's next build takes the new files; a build of what was
+published is what was tried, so publish to Maven Central from the same commit.
+
+`publishing.gradle.kts` holds what the two Gradle builds share, the POM and the folder. The set-up for Maven Central is
+not there: it asks for signatures and for a `-javadoc.jar` beside each library, and the maintainer adds both with his
+credentials.

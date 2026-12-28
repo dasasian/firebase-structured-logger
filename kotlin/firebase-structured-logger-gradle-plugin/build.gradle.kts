@@ -5,7 +5,9 @@ plugins {
     id("org.jetbrains.kotlin.jvm") version "2.5.0"
 }
 
-group = "com.dasasian"
+description = "Uploads the R8 map of an Android app's release, so fsl's receiver reads its stacks."
+
+apply(from = rootDir.parentFile.resolve("publishing.gradle.kts"))
 
 val oldestAndroidGradlePlugin = "8.12.0"
 val kotlinOfTheOldestGradle = "2.0.21"
@@ -15,6 +17,8 @@ gradlePlugin {
     plugins {
         create("fsl") {
             id = "com.dasasian.fsl"
+            displayName = "fsl map upload"
+            description = project.description
             implementationClass = "com.dasasian.fsl.gradle.FslPlugin"
         }
     }
@@ -23,6 +27,7 @@ gradlePlugin {
 java {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
+    withSourcesJar()
 }
 
 kotlin {

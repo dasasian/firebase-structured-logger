@@ -11,3 +11,15 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.5.0" apply false
     id("org.jetbrains.kotlin.plugin.serialization") version "2.5.0" apply false
 }
+
+tasks.register("publishToFolder") {
+    group = "publishing"
+    description = "Publishes the libraries and the Gradle plugin to the folder -PfslRepository names."
+    listOf("", "-testing", "-navigation2", "-navigation3").forEach {
+        dependsOn(":firebase-structured-logger$it:publishAllPublicationsToFolderRepository")
+    }
+    dependsOn(
+        gradle.includedBuild("firebase-structured-logger-gradle-plugin")
+            .task(":publishAllPublicationsToFolderRepository"),
+    )
+}

@@ -3,7 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-group = "com.dasasian"
+description = "Names every screen of a Navigation 2 NavController in fsl's logs."
 
 android {
     namespace = "com.dasasian.fsl.navigation2"
@@ -18,6 +18,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    publishing {
+        singleVariant("release") { withSourcesJar() }
+    }
 }
 
 android {
@@ -30,6 +33,8 @@ android {
         }
     }
 }
+
+apply(from = rootDir.resolve("publishing.gradle.kts"))
 
 kotlin {
     explicitApi()

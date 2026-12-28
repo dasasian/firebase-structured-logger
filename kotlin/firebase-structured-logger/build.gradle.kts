@@ -3,7 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-group = "com.dasasian"
+description = "fsl for Android: structured logs, user feedback and crash reports from an app to Google Cloud Logging."
 
 android {
     namespace = "com.dasasian.fsl"
@@ -19,6 +19,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    publishing {
+        singleVariant("release") { withSourcesJar() }
     }
 }
 
@@ -40,6 +43,8 @@ android {
         }
     }
 }
+
+apply(from = rootDir.resolve("publishing.gradle.kts"))
 
 kotlin {
     explicitApi()

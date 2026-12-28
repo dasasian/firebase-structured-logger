@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-group = "com.dasasian"
+description = "Names every screen of a Navigation 3 NavDisplay in fsl's logs."
 
 android {
     namespace = "com.dasasian.fsl.navigation3"
@@ -19,6 +19,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    publishing {
+        singleVariant("release") { withSourcesJar() }
+    }
 }
 
 android {
@@ -31,6 +34,8 @@ android {
         }
     }
 }
+
+apply(from = rootDir.resolve("publishing.gradle.kts"))
 
 kotlin {
     explicitApi()

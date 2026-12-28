@@ -2,7 +2,7 @@ plugins {
     id("com.android.library")
 }
 
-group = "com.dasasian"
+description = "What an app's tests use to read what fsl sent."
 
 android {
     namespace = "com.dasasian.fsl.testing"
@@ -18,6 +18,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    publishing {
+        singleVariant("release") { withSourcesJar() }
+    }
 }
 
 android {
@@ -30,6 +33,8 @@ android {
         }
     }
 }
+
+apply(from = rootDir.resolve("publishing.gradle.kts"))
 
 kotlin {
     explicitApi()
