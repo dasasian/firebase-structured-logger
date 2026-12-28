@@ -102,7 +102,8 @@ in every run: a run that did not call it is not reported. Called before `configu
 
 **An uncaught error is saved as it happens,** with its trail, its place and its labels, and sent at the next start,
 with its own time and `sentLate`. Nothing is sent as the app dies: the process has moments left. The entry is a
-file of its own, written whole before the handler returns, and it becomes a waiting entry at the next start. The
+file of its own, written whole before the handler returns, and it becomes a waiting entry at the next start. A run
+that dies while it still reads the crashes of earlier runs leaves its own for the next, which can ask for its files. The
 handler takes no lock of the client's, since another thread can hold it for ever: it reads the run's record as it
 is in memory. It then calls the handler that was there before it, also when its own part fails, so another crash
 tool and Android's own dialog work as without fsl. A tool that sets its handler later must call fsl's. An
@@ -457,9 +458,10 @@ and `resetSession()`. A test pins every public name.
 
 The Gradle project is this folder. The logic is plain Kotlin behind `Clock`, `Folder` and `Platform`, and
 `android/` holds what only Android has. The routers' libraries are `firebase-structured-logger-navigation2` and
-`-navigation3`. The public names of each module are pinned in its own `api/public-names.api`, which `PublicNamesTest` holds them against. The binary compatibility check that Kotlin's
-own Gradle plugin brings reads no class of an Android library with the Kotlin that is built into the Android
-plugin, so the test reads the compiled classes with the validator's library.
+`-navigation3`. The public names of each module are pinned in its own `api/public-names.api`, which
+`PublicNamesTest` holds them against. The binary compatibility check that Kotlin's own Gradle plugin brings reads
+no class of an Android library with the Kotlin that is built into the Android plugin, so the test reads the
+compiled classes with the validator's library.
 
 ## Every public name
 
@@ -533,9 +535,10 @@ fun <T : Any> fslScreens(entryProvider: (T) -> NavEntry<T>,
 ```
 
 `trace` and `step` are inline, so one function serves a coroutine and plain code, and the closure runs where the
-caller runs. `Trace.beginStep` and `Trace.finishStep` are in the compiled class because an inline function calls
-them, and cannot be written in an app's code. The `$stable` fields in `api/public-names.api` are the Compose
-compiler's.
+caller runs. An app can put their code in its own only when it is built for the same Java or a later one, so the
+libraries are built for Java 11, and the guide's examples are compiled for it. `Trace.beginStep` and
+`Trace.finishStep` are in the compiled class because an inline function calls them, and cannot be written in an
+app's code. The `$stable` fields in `api/public-names.api` are the Compose compiler's.
 
 In `com.dasasian.fsl.testing`, from `firebase-structured-logger-testing`:
 

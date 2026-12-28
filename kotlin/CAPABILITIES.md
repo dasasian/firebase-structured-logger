@@ -649,7 +649,7 @@ tasks.withType<com.dasasian.fsl.gradle.FslMapTask>().configureEach {
 - Callbacks that end work another function began, such as `addOnCompleteListener`.
 
 ### Add
-Set the limits at launch, before the first run. `trace` and `step` are inline, so the app compiles for Java 17: `compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }`.
+Set the limits at launch, before the first run.
 ```kotlin
 import com.dasasian.fsl.FSL
 import com.dasasian.fsl.TraceLimits
@@ -681,7 +681,7 @@ fun sync(upload: (onDone: (Throwable?) -> Unit) -> Unit) {
 ```
 
 ### Mistakes
-- `FSL.trace(` or `step(` in an app whose JVM target is below 17 → `Cannot inline bytecode built with JVM target 17` → set `compileOptions` to 17.
+- `FSL.trace(` or `step(` in an app whose JVM target is below 11 → `Cannot inline bytecode built with JVM target 11` → set `compileOptions` to 11 or later.
 - A trace with no entry in `configureTraces(` → never reported → give it limits.
 - `configureTraces(` after the first run started, or a second call with only the new names → limits are read when a run starts, and each call replaces them all → one call at launch.
 - `startTrace(` with a path that returns without `end()` → reported as slow once its limit passes → end it on every path, or use `FSL.trace`.
