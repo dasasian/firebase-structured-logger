@@ -17,6 +17,8 @@ public final class com/dasasian/fsl/FSL {
 	public final fun currentPlaceLabels ()Ljava/util/Map;
 	public final fun debug (Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;)V
 	public static synthetic fun debug$default (Lcom/dasasian/fsl/FSL;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;ILjava/lang/Object;)V
+	public final fun enableCrashReports (Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun enableCrashReports$default (Lcom/dasasian/fsl/FSL;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public final fun error (Ljava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;)V
 	public static synthetic fun error$default (Lcom/dasasian/fsl/FSL;Ljava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;ILjava/lang/Object;)V
 	public final fun httpsLogFunction (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function2;
@@ -100,6 +102,7 @@ public final class com/dasasian/fsl/LogPayload$ErrorPayload {
 	public final fun getCause ()Ljava/lang/String;
 	public final fun getMessage ()Ljava/lang/String;
 	public final fun getName ()Ljava/lang/String;
+	public final fun getNativeStack ()Ljava/lang/String;
 	public final fun getStack ()Ljava/lang/String;
 }
 

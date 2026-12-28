@@ -97,20 +97,61 @@ of them only, or a crash would arrive twice.
 | an error in Kotlin or Java that nothing caught | the handler that fsl sets for uncaught errors | as the app dies |
 | the app not responding, a crash in native code | Android's own record, `ApplicationExitInfo` | at the next start |
 
-**An uncaught error is saved as it happens,** with its trail, its place, its labels and its files, and sent at the
-next start, with its own time and `sentLate`. Nothing is sent as the app dies: the process has moments left. The
-handler then calls the one that was there before it, so another crash tool and Android's own dialog work as
-without fsl.
+Without the call fsl sets no handler, keeps no record of the run and reads none of Android's. It is called at launch,
+in every run: a run that did not call it is not reported. Called before `configure`, it takes effect there.
 
-**The other two are matched to the run that ended,** by its process id, from the record of each run that iOS keeps
-too. The entry has that run's trail, place, labels and release, and the time that Android gives. A record that
-was read is not read again.
+**An uncaught error is saved as it happens,** with its trail, its place and its labels, and sent at the next start,
+with its own time and `sentLate`. Nothing is sent as the app dies: the process has moments left. The entry is a
+file of its own, written whole before the handler returns, and it becomes a waiting entry at the next start. The
+handler takes no lock of the client's, since another thread can hold it for ever: it reads the run's record as it
+is in memory. It then calls the handler that was there before it, also when its own part fails, so another crash
+tool and Android's own dialog work as without fsl. A tool that sets its handler later must call fsl's. An
+`OutOfMemoryError` and a `StackOverflowError` are errors like any other. An `OutOfMemoryError` with nothing left to
+allocate is lost.
+
+**A checked exception keeps its own name.** Kotlin has none, but Java does, and what leaves the main thread
+checked reaches the handler inside a `RuntimeException` of the code that started the process. Reported as it
+arrives, every such crash would be one `RuntimeException`, so fsl takes it out of that wrapper and of no other.
+
+**The other two are matched to the run that ended,** by its process id: of the runs of this process, the newest
+that had started by the time Android gives, if it had that id. So an id that Android used again takes the run that
+had it, and a record of a run that fsl has no record of is not sent: the first start with `enableCrashReports`
+sends nothing that is older. Such a record says no release, and the release of today could be the wrong one. A
+record that was read is remembered, the last 50, and not read again.
+
+A run leaves a record, as on iOS: its trail, its labels and its screen, written as they change, on the thread that
+changes them, because a run that is killed gets no last word. The last 5 are kept, in
+`com.dasasian.fsl/runs` under `noBackupFilesDir`, since a record holds the user id. A process other than the main
+one has its own, `runs-<process name>`, and reads only the exit records of its own name. A record costs about
+0.4 ms on an emulator for each step of a full trail, where a step alone is a few microseconds.
 
 A crash and a freeze are both an `ERROR`, because a freeze is in Android's record only when it ended the app. So
 there is no `hangSeverity`, which iOS has for a freeze that the app came back from. One that the person waited out
-is not reported.
+is not reported, nor is one they ended in any other way than "Close app". The entry has the run's trail and place,
+which iOS leaves off a freeze: the run ended there. The messages are fixed, `The app crashed` and `The app froze`.
+Android does not say for how long. They spend no budget and are not counted as repeats, as on iOS. A crash loop is
+bounded by the waiting entries: 50.
 
-`attachments` is the function that iOS has, asked at the next start under the same rules.
+| Entry | `errorType` | `error.message` | `error.stack` |
+|---|---|---|---|
+| uncaught error | the class, `SaveError.DiskFull` | the error's own | as Java writes it, with each cause |
+| freeze | `Hang`, as on iOS | `freeze` | `Hang: freeze`, then the main thread's Java frames, `\tat …` |
+| crash in native code | the signal, `SIGSEGV` | `crash` | `SIGSEGV: crash`, then one place, as iOS writes it |
+
+A crash has `errorCategory: crash`. Each block of a stack holds 100 lines at most, so an endless recursion cannot
+make an entry large. The shortened names and `r8-map-id-…` of a release build are in a freeze's frames as in an
+uncaught error's.
+
+**A crash in native code is read from Android's tombstone,** a protobuf, by a reader of fsl's own that takes the
+signal and the crashing thread's frames, so the library has no protobuf. The place is the first frame in the app's
+own code, a library or compiled Kotlin and Java, or else the first: `at libpay.so.charge (libpay.so:1:1)`, or
+`at libpay.so+0x45dc (libpay.so:1:1)` where Android gives no function name. `error.nativeStack` holds every frame,
+`<binary> <build id> 0x<offset> pc`, with `-` where there is no build id. Android's build id is not a UUID, so the
+receivers leave these lines as they are. `abort_message` is not read: it can hold anything.
+
+`attachments` is the function that iOS has, asked at the next start under the same rules: once for each report,
+on a thread of its own, oldest first, never when consent is `NOT_GRANTED`. The report is on disk before the call
+and held for a minute at most. A function that throws costs the files and not the report.
 
 ## Release builds
 
@@ -264,6 +305,11 @@ The logic is plain Kotlin and is tested on the Mac with no emulator, the shared 
 runs on an emulator: the marks, a real crash, a real freeze, the connection, the background. Before a release that is
 Android 12 and the newest one.
 
+**A process that dies takes its instrumentation with it,** so the crash tests end processes of the test app's own,
+one for each way of dying: an uncaught error, a freeze and a signal. The test reads what the next start of that
+process sends. The traces and tombstones in `src/test/resources/crashes/` are Android's own, from emulators with
+12 and 17, with the threads and tables that no test reads taken out.
+
 A `NavDisplay` inside a destination of Navigation 2 names the entry because its screen is shown last: fsl cannot tell
 that one is inside the other. A device test holds it.
 
@@ -281,7 +327,8 @@ of an activity that the system destroys is tried by hand with "Don't keep activi
 and `npm run smoke:local` build and start beside the web and the iOS client. It does what they do, sends through the
 Firebase function and to the Go server, and is held against the same list of checks. It is a release build, shortened
 by R8, because that is what people have: the checks for Android alone are `platform`, `deviceModel`, `osVersion`, an
-error class that kept its name, and a stack that names its build. The run starts an emulator of its own, with no
+error class that kept its name, a stack that names its build, and an error that nothing catches, which ends the
+visit and arrives after the restart. The run starts an emulator of its own, with no
 window, whose disk is thrown away, and stops it at the end; a phone or an emulator that is open is not touched.
 
 The app goes to the background, which sends its summaries, and is then killed and started again, which sends the
@@ -319,6 +366,7 @@ fun warning(message: String, labels, context, attachments)       // also info an
 fun sendFeedback(text: String, labels: Map<String, String?> = emptyMap(),
                  attachments: Map<String, ByteArray> = emptyMap())
 fun sendTestLog()
+fun enableCrashReports(attachments: ((LogPayload) -> Map<String, ByteArray>)? = null)
 fun currentPlaceLabels(): Map<String, String?>                    // screen, route, path, view
 fun Modifier.fslScreen(name: String, route: String? = null, ids: List<String> = emptyList(),
                        inFront: Boolean = false): Modifier     // outside FSL, as are the next three
@@ -342,7 +390,8 @@ class LogPayload { val message; val severity; val labels: Map<String, String>; v
                    val timestamp: String?; val jsonObject: Map<String, Any?>; fun toJson(): String }
 class LogPayload.Breadcrumb { val timestamp: Long; val type: Kind; val name: String; val data: Map<String, String> }
 enum class LogPayload.Breadcrumb.Kind { NAV, ACTION, STATE, ERROR }
-class LogPayload.ErrorPayload { val message: String; val stack: String; val name: String; val cause: String? }
+class LogPayload.ErrorPayload { val message: String; val stack: String; val name: String; val cause: String?
+                                val nativeStack: String? }
 
 data class NavigationLabels(screen: String? = null, route: String? = null, path: String? = null)   // a router's answer
 

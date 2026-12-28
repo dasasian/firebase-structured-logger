@@ -1,11 +1,28 @@
 package com.dasasian.fsl
 
+internal class ProcessExit(
+    val processId: Int,
+    val atMillis: Long,
+    val kind: Kind,
+    val trace: () -> ByteArray?,
+) {
+    enum class Kind { FREEZE, NATIVE_CRASH }
+
+    val fingerprint: String get() = "$processId:$atMillis"
+}
+
 /** What the logger asks of the device it runs on. */
 internal interface Platform {
     /** Where waiting entries are kept. It is left out of backups. */
     val waitingFolder: Folder
 
     val isDebuggable: Boolean
+
+    val runsFolder: Folder
+
+    val processId: Int
+
+    fun pastExits(): List<ProcessExit>
 
     /** `platform`, `deviceModel` and `osVersion`. */
     val deviceLabels: Map<String, String>

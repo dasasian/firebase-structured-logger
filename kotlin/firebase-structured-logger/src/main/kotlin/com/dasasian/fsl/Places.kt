@@ -236,11 +236,16 @@ internal class Places {
 
     /** A screen that came in front since the last call, and when it did. */
     fun takeNewScreenInFront(): Pair<NamedScreen, Long>? {
-        val changedAt = screenChangedAt ?: return null
+        if (screenChangedAt == null) return null
+        val next = newScreenNotYetTaken()
         screenChangedAt = null
+        screenOfTheLastStep = screenInFront
+        return next
+    }
+
+    fun newScreenNotYetTaken(): Pair<NamedScreen, Long>? {
+        val changedAt = screenChangedAt ?: return null
         val front = screenInFront
-        if (front == screenOfTheLastStep) return null
-        screenOfTheLastStep = front
-        return front?.let { it to changedAt }
+        return if (front == screenOfTheLastStep) null else front?.let { it to changedAt }
     }
 }

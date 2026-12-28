@@ -2,6 +2,7 @@ package com.dasasian.fsl
 
 import com.dasasian.fsl.LogPayload.Breadcrumb
 import java.util.UUID
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -63,6 +64,19 @@ internal class FSLClient(
     private var consentRefusals = 0
     private var resets = 0
     private var newestSend: Job? = null
+    private val startedAtMillis = clock.nowMillis()
+    private var areCrashReportsOn = false
+    private var filesForCrashReports: ((LogPayload) -> Map<String, ByteArray>)? = null
+    private var runs: RunRecords? = null
+    private var deliveringCrashReports: Job? = null
+    private val reportsAwaitingFiles = LinkedHashMap<String, Entry>()
+    private var askingForFilesSince: Duration? = null
+    private val filesThread = singleThread("fsl-crash-files")
+    private var handlerBefore: Thread.UncaughtExceptionHandler? = null
+    private var crashHandler: Thread.UncaughtExceptionHandler? = null
+
+    @Volatile
+    private var recorded: RunRecord? = null
 
     private val recordsTheTrail: Boolean get() = consent != Consent.NOT_GRANTED
 
@@ -79,7 +93,7 @@ internal class FSLClient(
         if (rateLimitOptions.reservedForErrors > rateLimitOptions.burstLimit / 2) {
             Diagnostics.warning("reservedForErrors above half of burstLimit counts as half, so warnings always have room")
         }
-        val isFirst = synchronized(lock) {
+        val isFirst = changing {
             val isFirst = this.platform == null
             if (!isFirst) {
                 userId = null
@@ -94,8 +108,10 @@ internal class FSLClient(
             val entries = waiting ?: WaitingEntries(device.waitingFolder).also { waiting = it }
             entries.load(clock.nowMillis())
             entries.makeEveryEntryDue()
+            if (runs == null) runs = RunRecords(device.runsFolder)
             apply(consent)
             sendWhatWaits()
+            deliverCrashReports()
             isFirst
         }
         if (isFirst) {
@@ -109,20 +125,20 @@ internal class FSLClient(
         }
     }
 
-    fun setConsent(consent: Consent) = synchronized(lock) { apply(consent) }
+    fun setConsent(consent: Consent) = changing { apply(consent) }
 
-    fun setLabels(labels: Map<String, String?>): Unit = synchronized(lock) {
+    fun setLabels(labels: Map<String, String?>): Unit = changing {
         for ((name, value) in labels) {
             if (value == null) appLabels.remove(name) else appLabels[name] = value
         }
     }
 
-    fun setUser(userId: String, labels: Map<String, String?>): Unit = synchronized(lock) {
+    fun setUser(userId: String, labels: Map<String, String?>): Unit = changing {
         this.userId = userId
         userLabels = labels.toMap()
     }
 
-    fun clearUser(): Unit = synchronized(lock) {
+    fun clearUser(): Unit = changing {
         userId = null
         userLabels = emptyMap()
         settleScreen()
@@ -135,14 +151,14 @@ internal class FSLClient(
 
     fun addHandledError(error: Throwable) = addStep(Breadcrumb.Kind.ERROR, ErrorDescribing.errorType(error))
 
-    private fun addStep(type: Breadcrumb.Kind, name: String) = synchronized(lock) { addToTrail(type, name) }
+    private fun addStep(type: Breadcrumb.Kind, name: String) = changing { addToTrail(type, name) }
 
     private fun addToTrail(type: Breadcrumb.Kind, name: String) {
         settleScreen()
         if (recordsTheTrail) trail.add(type, name, clock.nowMillis())
     }
 
-    fun navigatedTo(screen: String, route: String? = null, ids: List<String> = emptyList()): Unit = synchronized(lock) {
+    fun navigatedTo(screen: String, route: String? = null, ids: List<String> = emptyList()): Unit = changing {
         settleScreen()
         val named = NamedScreen.of(screen, route, ids)
         if (places.nameByCallAsAlreadyStepped(named)) addScreenStep(named, clock.nowMillis())
@@ -186,7 +202,7 @@ internal class FSLClient(
 
     fun windowShownAgain(window: Any) = changePlaces { places.showWindowAgain(window, clock.nowMillis()) }
 
-    fun windowGone(window: Any): Unit = synchronized(lock) { places.forgetWindow(window) }
+    fun windowGone(window: Any): Unit = changing { places.forgetWindow(window) }
 
     fun currentPlaceLabels(): Map<String, String?> = synchronized(lock) { places.labels }
 
@@ -195,12 +211,12 @@ internal class FSLClient(
      * change places in one update leave one step. A call to the logger settles it at once.
      */
     private fun changePlaces(change: () -> Unit) {
-        val device = synchronized(lock) {
+        val device = changing {
             change()
             platform
         }
         val settle = {
-            synchronized(lock) {
+            changing {
                 places.forgetScreensThatLeftTheirRouter(clock.nowMillis())
                 settleScreen()
             }
@@ -279,7 +295,7 @@ internal class FSLClient(
     ) {
         val contextValues = plainContext(context)
         val files = attachments.mapValues { it.value.copyOf() }
-        synchronized(lock) {
+        changing {
             val settings = settings ?: return Diagnostics.error("A log entry is dropped: FSL.configure has not been called")
             if (!isFeedback && (severity > settings.minSeverity || consent == Consent.NOT_GRANTED)) return
             val writtenAt = clock.nowMillis()
@@ -337,7 +353,7 @@ internal class FSLClient(
 
     fun connectionStartsAs(isOnline: Boolean) = synchronized(lock) { this.isOnline = isOnline }
 
-    fun connectionChanged(isOnline: Boolean): Unit = synchronized(lock) {
+    fun connectionChanged(isOnline: Boolean): Unit = changing {
         if (this.isOnline == isOnline) return
         this.isOnline = isOnline
         addToTrail(Breadcrumb.Kind.STATE, if (isOnline) "connection_back" else "connection_lost")
@@ -346,7 +362,7 @@ internal class FSLClient(
         sendWhatWaits()
     }
 
-    fun memoryRanShort(): Unit = synchronized(lock) {
+    fun memoryRanShort(): Unit = changing {
         settleScreen()
         if (recordsTheTrail) trail.addStateUnlessNewest("memory_warning", clock.nowMillis())
     }
@@ -367,7 +383,7 @@ internal class FSLClient(
         synchronized(lock) { sendWhatWaits() }
     }
 
-    private fun visibilityChanged(isInBackground: Boolean): Unit = synchronized(lock) {
+    private fun visibilityChanged(isInBackground: Boolean): Unit = changing {
         judgedRuns.clear()
         if (this.isInBackground == isInBackground) return
         this.isInBackground = isInBackground
@@ -376,6 +392,7 @@ internal class FSLClient(
 
     /** Returns once every send already started has reached the log function or failed. */
     suspend fun settled() {
+        synchronized(lock) { deliveringCrashReports }?.join()
         var waitedFor: Job? = null
         while (true) {
             val newest = synchronized(lock) { newestSend }
@@ -385,17 +402,24 @@ internal class FSLClient(
         }
     }
 
-    fun resetSession(): Unit = synchronized(lock) {
+    fun resetSession(): Unit = changing {
         trail.clear()
         places.forgetEveryScreenAndView()
         limiter = limiter?.let { RateLimiter(it.config, clock.nowMillis()) }
         waiting?.clear()
+        forgetReportsAwaitingFiles()
+        runs?.deleteEveryRecordAndCrash()
+        recorded = null
         resets += 1
     }
 
     /** Ends this run, as the death of its process does: nothing it still has to do is done. */
     fun close() {
         scope.cancel()
+        filesThread.shutdown()
+        if (crashHandler != null && Thread.getDefaultUncaughtExceptionHandler() === crashHandler) {
+            Thread.setDefaultUncaughtExceptionHandler(handlerBefore)
+        }
         waiting?.attachments?.waitUntilDone()
     }
 
@@ -414,6 +438,9 @@ internal class FSLClient(
                 limiter?.forgetRepeatCounts()
                 consentRefusals += 1
                 waiting?.dropped?.forget()
+                forgetReportsAwaitingFiles()
+                runs?.deleteEveryRecordAndCrash()
+                recorded = null
             }
         }
     }
@@ -496,16 +523,227 @@ internal class FSLClient(
         val waitsForConsent = !entry.isFeedback && consent == Consent.PENDING
         if (!waitsForConsent) entries.sendStarts(entry.id)
         entries.add(entry, clock.nowMillis())
-        if (waitsForConsent) return
+        if (!waitsForConsent) queueTheFirstSend(entry)
+    }
+
+    private fun queueTheFirstSend(entry: Entry) {
         firstAttemptsQueued += entry.id
         queue { sendForTheFirstTime(entry) }
     }
 
     private fun sendWhatWaits() {
+        releaseReportsWhoseFilesAreOverdue()
         val entries = waiting ?: return
         if (settings == null || isPassQueued || entries.ids.all { it in firstAttemptsQueued }) return
         isPassQueued = true
         queue { sendWaitingOneAtATime() }
+    }
+
+    fun enableCrashReports(attachments: ((LogPayload) -> Map<String, ByteArray>)?): Unit = changing {
+        filesForCrashReports = attachments
+        if (!areCrashReportsOn) {
+            areCrashReportsOn = true
+            setTheCrashHandler()
+            deliverCrashReports()
+        }
+    }
+
+    private fun setTheCrashHandler() {
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        val handler = Thread.UncaughtExceptionHandler { thread, error ->
+            try {
+                saveUncaught(error)
+            } catch (failure: Throwable) {
+                runCatching { Diagnostics.error("An uncaught error could not be saved") }
+            } finally {
+                before?.uncaughtException(thread, error)
+            }
+        }
+        handlerBefore = before
+        crashHandler = handler
+        Thread.setDefaultUncaughtExceptionHandler(handler)
+    }
+
+    private fun saveUncaught(error: Throwable) {
+        val run = recorded ?: return
+        val records = runs ?: return
+        val now = clock.nowMillis()
+        val described = ErrorDescribing.payload(asTheAppThrewIt(error))
+        val labels = run.labels + mapOf(
+            "errorType" to described.name,
+            "errorCategory" to "crash",
+            "sentLate" to "true",
+            "clientEntryId" to UUID.randomUUID().toString(),
+        )
+        val payload = LogPayload(
+            message = CRASH_MESSAGE,
+            severity = LogSeverity.ERROR,
+            labels = labels,
+            breadcrumbs = run.trail.filter { Trail.isStillKept(it, now) },
+            error = LogPayload.ErrorPayload(
+                described.message, withShortenedBlocks(described.stack), described.name, described.cause,
+            ),
+            timestamp = iso8601Of(now),
+        )
+        records.saveCrash(payload, now, run.isAskingTheAppForFiles)
+    }
+
+    private fun deliverCrashReports() {
+        if (!areCrashReportsOn || settings == null || deliveringCrashReports != null) return
+        val device = platform ?: return
+        val records = runs ?: return
+        deliveringCrashReports = scope.launch {
+            val read = records.delivered()
+            val exits = device.pastExits().filter { it.fingerprint !in read }.map { it to stackOf(it) }
+            val saved = records.savedCrashes()
+            val reports = saved.map { crash -> crash.payload.timestamp.orEmpty() to { deliver(records, crash) } } +
+                exits.map { (exit, stack) -> iso8601Of(exit.atMillis) to { deliver(records, exit, stack) } }
+            for ((_, deliver) in reports.sortedBy { it.first }) changing { deliver() }
+        }
+    }
+
+    private fun deliver(records: RunRecords, crash: SavedCrash) {
+        if (consent == Consent.NOT_GRANTED) return
+        deliverReport(crash.payload, crash.didItsRunAskForFiles)
+        records.deleteCrash(crash)
+    }
+
+    private fun deliver(records: RunRecords, exit: ProcessExit, stack: CrashStack) {
+        val run = records.recordOfTheRun(exit.processId, exit.atMillis, startedAtMillis)
+        if (run != null && consent != Consent.NOT_GRANTED) {
+            deliverReport(payloadOf(exit, stack, run), run.isAskingTheAppForFiles)
+        }
+        records.rememberDelivered(exit.fingerprint)
+    }
+
+    private class CrashStack(val errorType: String, val stack: String, val nativeStack: String? = null)
+
+    private fun stackOf(exit: ProcessExit): CrashStack {
+        val trace = exit.trace()
+        return when (exit.kind) {
+            ProcessExit.Kind.FREEZE -> {
+                val frames = trace?.let { mainThreadFrames(it.decodeToString(), exit.processId) }.orEmpty()
+                CrashStack("Hang", "Hang: freeze" + frames.joinToString("") { "\n\t$it" })
+            }
+            ProcessExit.Kind.NATIVE_CRASH -> {
+                val crash = trace?.let(Tombstone::read) ?: NativeCrash("", emptyList())
+                CrashStack(crash.errorType, crash.stack, crash.nativeStack)
+            }
+        }
+    }
+
+    private fun payloadOf(exit: ProcessExit, stack: CrashStack, run: RunRecord): LogPayload {
+        val isFreeze = exit.kind == ProcessExit.Kind.FREEZE
+        val labels = buildMap {
+            putAll(run.labels)
+            put("errorType", stack.errorType)
+            if (!isFreeze) put("errorCategory", "crash")
+            put("sentLate", "true")
+            put("clientEntryId", UUID.randomUUID().toString())
+        }
+        return LogPayload(
+            message = if (isFreeze) "The app froze" else CRASH_MESSAGE,
+            severity = LogSeverity.ERROR,
+            labels = labels,
+            breadcrumbs = run.trail,
+            error = LogPayload.ErrorPayload(
+                message = if (isFreeze) "freeze" else "crash",
+                stack = stack.stack,
+                name = stack.errorType,
+                nativeStack = stack.nativeStack,
+            ),
+            timestamp = iso8601Of(exit.atMillis),
+        )
+    }
+
+    private fun deliverReport(payload: LogPayload, didItsRunAskForFiles: Boolean) {
+        if (settings == null) return
+        val entry = Entry(payload, clock.nowMillis(), false, consentRefusals, resets)
+        val files = filesForCrashReports
+        if (files == null || didItsRunAskForFiles || isAskingForFilesOverdue()) return saveAndSend(entry)
+        firstAttemptsQueued += entry.id
+        reportsAwaitingFiles[entry.id] = entry
+        waiting?.add(entry, clock.nowMillis())
+        filesThread.execute { askForFiles(entry.id, files) }
+    }
+
+    private fun askForFiles(id: String, files: (LogPayload) -> Map<String, ByteArray>) {
+        val report = changing {
+            val entry = reportsAwaitingFiles[id] ?: return@changing null
+            askingForFilesSince = clock.elapsed()
+            entry.payload
+        } ?: return
+        val attachments = try {
+            files(report).mapValues { it.value.copyOf() }
+        } catch (failure: Throwable) {
+            Diagnostics.error("The files of a crash report could not be read: ${ErrorDescribing.errorType(failure)}")
+            emptyMap()
+        }
+        changing {
+            askingForFilesSince = null
+            releaseReport(id, attachments)
+        }
+    }
+
+    private fun releaseReport(id: String, attachments: Map<String, ByteArray>) {
+        val held = reportsAwaitingFiles.remove(id) ?: return
+        val settings = settings ?: return
+        val entries = waiting ?: return
+        firstAttemptsQueued -= id
+        if (!entries.contains(id)) return
+        val waitsForConsent = consent == Consent.PENDING
+        if (!waitsForConsent) entries.sendStarts(id)
+        var entry = held
+        if (attachments.isNotEmpty()) {
+            val payload = attached(held.payload, attachments, settings.maxAttachmentBytes)
+            entry = Entry(payload, held.writtenAtMillis, false, held.consentRefusalsBefore, held.resetsBefore)
+            entries.addAttachments(entry, clock.nowMillis())
+        }
+        if (!waitsForConsent) queueTheFirstSend(entry)
+    }
+
+    private fun isAskingForFilesOverdue(): Boolean =
+        askingForFilesSince?.let { clock.elapsed() - it >= LONGEST_A_REPORT_IS_HELD } == true
+
+    private fun releaseReportsWhoseFilesAreOverdue() {
+        if (reportsAwaitingFiles.isEmpty() || !isAskingForFilesOverdue()) return
+        Diagnostics.warning("The function for the files of a crash report has not returned in a minute; reports go without them")
+        for (id in reportsAwaitingFiles.keys.toList()) releaseReport(id, emptyMap())
+    }
+
+    private fun forgetReportsAwaitingFiles() {
+        firstAttemptsQueued -= reportsAwaitingFiles.keys
+        reportsAwaitingFiles.clear()
+    }
+
+    private inline fun <T> changing(change: () -> T): T = synchronized(lock) {
+        try {
+            change()
+        } finally {
+            keepRecord()
+        }
+    }
+
+    private fun keepRecord() {
+        if (!areCrashReportsOn || !recordsTheTrail) return
+        val settings = settings ?: return
+        val device = platform ?: return
+        val records = runs ?: return
+        val now = clock.nowMillis()
+        val pending = places.newScreenNotYetTaken()
+        var steps = trail.read(now)
+        if (pending != null) {
+            val (screen, changedAt) = pending
+            steps = (steps + Breadcrumb(changedAt, Breadcrumb.Kind.NAV, screen.name, screen.stepData))
+                .takeLast(Trail.STEPS_KEPT)
+        }
+        val record = RunRecord(
+            device.processId, startedAtMillis, withoutMissingValues(standingLabels(settings)), steps,
+            askingForFilesSince != null,
+        )
+        if (recorded?.holdsTheSameAs(record) == true) return
+        recorded = record
+        records.write(record)
     }
 
     private fun queue(send: suspend () -> Unit) {
@@ -638,6 +876,9 @@ internal class FSLClient(
     }
 
     companion object {
+        private const val CRASH_MESSAGE = "The app crashed"
+        private val LONGEST_A_REPORT_IS_HELD = 60.seconds
+
         @Volatile
         var shared = FSLClient()
     }

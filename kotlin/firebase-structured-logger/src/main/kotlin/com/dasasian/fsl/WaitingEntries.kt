@@ -161,6 +161,20 @@ internal class WaitingEntries(private val folder: Folder) {
         keepWithinLimits(nowMillis)
     }
 
+    fun addAttachments(entry: Entry, nowMillis: Long) {
+        replace(entry.id, StoredEntry.apartFromAttachments(entry.payload))
+        val item = find(entry.id) ?: return
+        val files = entry.payload.attachments
+        val inMemory = item.onlyInMemory
+        if (inMemory != null) {
+            inMemory.attachments = files
+            item.bytes = sizeOf(files)
+        } else {
+            write(files, item)
+        }
+        keepWithinLimits(nowMillis)
+    }
+
     private fun write(files: Map<String, ByteArray>, item: Item) {
         val attachedBytes = sizeOf(files)
         if (files.isEmpty() || item.bytes + attachedBytes > BYTE_LIMIT) return

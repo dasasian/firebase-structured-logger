@@ -193,6 +193,29 @@ public object FSL {
     public fun currentPlaceLabels(): Map<String, String?> = FSLClient.shared.currentPlaceLabels()
 
     /**
+     * Sends what ends the app: an error in Kotlin or Java that nothing catches, the app not
+     * responding, and a crash in native code. Each arrives at the next start, as an `ERROR` with the
+     * trail, screen, labels and release of the run it ended. Call it at launch, after [configure],
+     * in every run: a run that did not call it is not reported.
+     *
+     * For errors that nothing catches it sets the process's handler, which calls the one set before,
+     * so another crash reporter keeps working. A reporter set after this call must call it in turn.
+     * A freeze the app came back from, or that the person ended without "Close app", is not heard.
+     *
+     * @param attachments Files to send with a report, by name; `maxAttachmentBytes` holds for them as
+     *   for every attachment. It gets the report as it will be sent, with the labels of the run that
+     *   ended, at the next start. It is called once for each report, oldest first, one at a time and
+     *   off the main thread, so it may block and call fsl; while consent is `PENDING` too, and never
+     *   when it is `NOT_GRANTED`. The report is saved before the call, so a function that throws or
+     *   crashes costs the files and not the report, and is not asked about that crash. A report is
+     *   held for it for a minute: after that it goes without files, as do those behind it. A second
+     *   call of `enableCrashReports` replaces the function for the reports that come after.
+     */
+    public fun enableCrashReports(attachments: ((LogPayload) -> Map<String, ByteArray>)? = null) {
+        FSLClient.shared.enableCrashReports(attachments)
+    }
+
+    /**
      * The limits of each trace, by its name. Replaces every limit. Read when a run starts, so set
      * them before the first. A trace with no limits is never reported.
      */

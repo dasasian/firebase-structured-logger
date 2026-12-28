@@ -1,7 +1,9 @@
 package com.dasasian.fsl.android
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.Application
+import android.app.ApplicationExitInfo
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -12,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.view.ViewTreeObserver
 import com.dasasian.fsl.DiskFolder
 import com.dasasian.fsl.Diagnostics
@@ -19,12 +22,36 @@ import com.dasasian.fsl.ErrorDescribing
 import com.dasasian.fsl.FSLClient
 import com.dasasian.fsl.Folder
 import com.dasasian.fsl.Platform
+import com.dasasian.fsl.ProcessExit
 import java.io.File
 
 internal class AndroidPlatform(private val context: Context) : Platform {
     private val main = Handler(Looper.getMainLooper())
 
     override val waitingFolder: Folder by lazy { DiskFolder(folderOfWaitingEntries(context)) }
+
+    override val runsFolder: Folder by lazy { DiskFolder(folderOfRunRecords(context)) }
+
+    override val processId: Int get() = Process.myPid()
+
+    override fun pastExits(): List<ProcessExit> = try {
+        context.getSystemService(ActivityManager::class.java)
+            .getHistoricalProcessExitReasons(null, 0, 0)
+            .filter { it.processName == Application.getProcessName() }
+            .mapNotNull { exit ->
+                val kind = when (exit.reason) {
+                    ApplicationExitInfo.REASON_ANR -> ProcessExit.Kind.FREEZE
+                    ApplicationExitInfo.REASON_CRASH_NATIVE -> ProcessExit.Kind.NATIVE_CRASH
+                    else -> return@mapNotNull null
+                }
+                ProcessExit(exit.pid, exit.timestamp, kind) {
+                    runCatching { exit.traceInputStream?.use { it.readBytes() } }.getOrNull()
+                }
+            }
+    } catch (failure: RuntimeException) {
+        Diagnostics.warning("Android's records of past runs could not be read: ${ErrorDescribing.errorType(failure)}")
+        emptyList()
+    }
 
     override val isDebuggable: Boolean
         get() = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
@@ -67,9 +94,15 @@ internal class AndroidPlatform(private val context: Context) : Platform {
 }
 
 /** The folder Android leaves out of backups. A process other than the main one has its own. */
-internal fun folderOfWaitingEntries(context: Context, processName: String = Application.getProcessName()): File {
+internal fun folderOfWaitingEntries(context: Context, processName: String = Application.getProcessName()): File =
+    folderOfThisProcess(context, "waiting", processName)
+
+internal fun folderOfRunRecords(context: Context, processName: String = Application.getProcessName()): File =
+    folderOfThisProcess(context, "runs", processName)
+
+private fun folderOfThisProcess(context: Context, name: String, processName: String): File {
     val suffix = if (processName == context.packageName) "" else "-" + processName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-    return File(context.noBackupFilesDir, "com.dasasian.fsl/waiting$suffix")
+    return File(context.noBackupFilesDir, "com.dasasian.fsl/$name$suffix")
 }
 
 private class VisibilityCallbacks(private val client: FSLClient) : Application.ActivityLifecycleCallbacks {

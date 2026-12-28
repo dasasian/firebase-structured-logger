@@ -1,0 +1,62 @@
+Subject: Broadcast of Intent { flg=0x10400010 cmp=probe.app/probe.OtherBlock (has extras) }
+Timeout: 30016
+TimeoutStart: 202459
+RssHwmKb: 114348
+RssKb: 106984
+RssAnonKb: 47932
+RssShmemKb: 820
+VmSwapKb: 0
+BaseFsVerity: false
+
+
+----- pid 3723 at 2026-12-27 18:07:17.879492652-0700 -----
+Cmd line: probe.app:other
+Build fingerprint: 'Android/sdk_phone64_arm64/emu64a:17/CE4A.260930.018/17096306:userdebug/test-keys'
+ABI: 'arm64'
+Build type: optimized
+DALVIK THREADS (12):
+"main" prio=5 tid=1 Sleeping
+  | group="main" sCount=1 ucsCount=0 flags=1 obj=0x71e1ff60 self=0xb40000778ea09380
+  | sysTid=3723 nice=0 cgrp=foreground sched=0/0 handle=0x789e3f5048
+  | state=S schedstat=( 12760416 27561209 39 ) utm=1 stm=0 core=2 HZ=100
+  | stack=0x7fd1e3d000-0x7fd1e3f000 stackSize=8188KB
+  | held mutexes=
+  at java.lang.Thread.sleep(Native method)
+  - sleeping on <0x0518454c> (a java.lang.Object)
+  at java.lang.Thread.sleep0(Thread.java:687)
+  - locked <0x0518454c> (a java.lang.Object)
+  at java.lang.Thread.sleep(Thread.java:665)
+  at java.lang.Thread.sleep(Thread.java:578)
+  at b.c(r8-map-id-cd79bf8873f365d3fad3ec304d5851fe8a34420ef063dfea041f5c0057402048:4)
+  at b.e(r8-map-id-cd79bf8873f365d3fad3ec304d5851fe8a34420ef063dfea041f5c0057402048:40)
+  at probe.OtherBlock.onReceive(r8-map-id-cd79bf8873f365d3fad3ec304d5851fe8a34420ef063dfea041f5c0057402048:7)
+  at android.app.ActivityThread.handleReceiver(ActivityThread.java:5663)
+  at android.app.ActivityThread.-$$Nest$mhandleReceiver(unavailable:0)
+  at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2708)
+  at android.os.Handler.dispatchMessageImpl(Handler.java:142)
+  at android.os.Handler.dispatchMessage(Handler.java:126)
+  at android.os.Looper.loopOnce(Looper.java:285)
+  at android.os.Looper.loop(Looper.java:390)
+  at android.app.ActivityThread.main(ActivityThread.java:9884)
+  at java.lang.reflect.Method.invoke(Native method)
+  at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:575)
+  at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:906)
+DumpLatencyMs: 0.267875
+
+"ReferenceQueueDaemon" daemon prio=5 tid=5 Waiting
+  | group="system" sCount=1 ucsCount=0 flags=1 obj=0x20001e8 self=0xb40000778ea102c0
+  | sysTid=3728 nice=4 cgrp=background sched=0/0 handle=0x75a16d80c0
+  | state=S schedstat=( 353874 3089375 2 ) utm=0 stm=0 core=1 HZ=100
+  | stack=0x75a15d5000-0x75a15d7000 stackSize=1036KB
+  | held mutexes=
+  at java.lang.Object.wait(Native method)
+  - waiting on <0x053ad995> (a java.lang.Class<java.lang.ref.ReferenceQueue>)
+  at java.lang.Object.wait(Object.java:390)
+  at java.lang.Object.wait(Object.java:528)
+  at java.lang.Daemons$ReferenceQueueDaemon.runInternal(Daemons.java:260)
+  - locked <0x053ad995> (a java.lang.Class<java.lang.ref.ReferenceQueue>)
+  at java.lang.Daemons$Daemon.run(Daemons.java:135)
+  at java.lang.Thread.run(Thread.java:1571)
+DumpLatencyMs: 59.2246
+
+----- end 3723 -----

@@ -89,6 +89,11 @@ public class LogPayload internal constructor(
         public val name: String,
         /** The underlying error, if there is one. */
         public val cause: String? = null,
+        /**
+         * Of a crash in native code, the frames of the thread that crashed, one line each:
+         * `<binary> <build id> 0x<offset> pc`.
+         */
+        public val nativeStack: String? = null,
     ) {
         internal val json: Map<String, Any?>
             get() = buildMap {
@@ -96,6 +101,7 @@ public class LogPayload internal constructor(
                 put("stack", stack)
                 put("name", name)
                 cause?.let { put("cause", it) }
+                nativeStack?.let { put("nativeStack", it) }
             }
     }
 
@@ -166,6 +172,7 @@ public class LogPayload internal constructor(
                         stack = it["stack"] as? String ?: return@let null,
                         name = it["name"] as? String ?: return@let null,
                         cause = it["cause"] as? String,
+                        nativeStack = it["nativeStack"] as? String,
                     )
                 },
                 timestamp = fields["timestamp"] as? String,

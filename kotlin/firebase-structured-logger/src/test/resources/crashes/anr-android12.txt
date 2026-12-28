@@ -1,0 +1,48 @@
+
+----- pid 2380 at 2026-12-27 18:06:56.488211101-0700 -----
+Cmd line: probe.app:other
+Build fingerprint: 'Android/sdk_phone64_arm64/emulator64_arm64:12/SE1A.220621.001/8752307:userdebug/test-keys'
+ABI: 'arm64'
+Build type: optimized
+DALVIK THREADS (13):
+"main" prio=5 tid=1 Sleeping
+  | group="main" sCount=1 ucsCount=0 flags=1 obj=0x72b9a548 self=0xb40000742bfdb380
+  | sysTid=2380 nice=0 cgrp=background sched=0/0 handle=0x756d3d74f8
+  | state=S schedstat=( 28149670 17550829 31 ) utm=0 stm=2 core=3 HZ=100
+  | stack=0x7fe470c000-0x7fe470e000 stackSize=8188KB
+  | held mutexes=
+  at java.lang.Thread.sleep(Native method)
+  - sleeping on <0x0c2ea117> (a java.lang.Object)
+  at java.lang.Thread.sleep(Thread.java:451)
+  - locked <0x0c2ea117> (a java.lang.Object)
+  at java.lang.Thread.sleep(Thread.java:356)
+  at b.c(r8-map-id-cd79bf8873f365d3fad3ec304d5851fe8a34420ef063dfea041f5c0057402048:4)
+  at b.e(r8-map-id-cd79bf8873f365d3fad3ec304d5851fe8a34420ef063dfea041f5c0057402048:40)
+  at probe.OtherBlock.onReceive(r8-map-id-cd79bf8873f365d3fad3ec304d5851fe8a34420ef063dfea041f5c0057402048:7)
+  at android.app.ActivityThread.handleReceiver(ActivityThread.java:4308)
+  at android.app.ActivityThread.access$1600(ActivityThread.java:247)
+  at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2064)
+  at android.os.Handler.dispatchMessage(Handler.java:106)
+  at android.os.Looper.loopOnce(Looper.java:201)
+  at android.os.Looper.loop(Looper.java:288)
+  at android.app.ActivityThread.main(ActivityThread.java:7839)
+  at java.lang.reflect.Method.invoke(Native method)
+  at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:548)
+  at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:1003)
+
+"Jit thread pool worker thread 0" daemon prio=5 tid=7 Native
+  | group="system" sCount=1 ucsCount=0 flags=1 obj=0x12c40520 self=0xb40000742c003330
+  | sysTid=2388 nice=9 cgrp=background sched=0/0 handle=0x7254510cb0
+  | state=S schedstat=( 73583 2322250 1 ) utm=0 stm=0 core=1 HZ=100
+  | stack=0x7254411000-0x7254413000 stackSize=1023KB
+  | held mutexes=
+  native: #00 pc 000000000004c35c  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+28)
+  native: #01 pc 000000000038a4ec  /apex/com.android.art/lib64/libart.so (art::ConditionVariable::WaitHoldingLocks(art::Thread*)+148)
+  native: #02 pc 000000000070a4f0  /apex/com.android.art/lib64/libart.so (art::ThreadPool::GetTask(art::Thread*)+128)
+  native: #03 pc 000000000070a2bc  /apex/com.android.art/lib64/libart.so (art::ThreadPoolWorker::Run()+72)
+  native: #04 pc 000000000070a1cc  /apex/com.android.art/lib64/libart.so (art::ThreadPoolWorker::Callback(void*)+164)
+  native: #05 pc 00000000000b1910  /apex/com.android.runtime/lib64/bionic/libc.so (__pthread_start(void*)+264)
+  native: #06 pc 00000000000513f0  /apex/com.android.runtime/lib64/bionic/libc.so (__start_thread+64)
+  (no managed stack frames)
+
+----- end 2380 -----

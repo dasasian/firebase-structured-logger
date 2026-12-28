@@ -40,12 +40,13 @@ internal class Trail {
     fun clear() = steps.clear()
 
     private fun dropExpired(nowMillis: Long) {
-        val cutoff = nowMillis - STEP_AGE_MILLIS
-        steps.removeAll { it.timestamp <= cutoff }
+        steps.removeAll { !isStillKept(it, nowMillis) }
     }
 
-    private companion object {
+    companion object {
+        fun isStillKept(step: Breadcrumb, nowMillis: Long): Boolean = step.timestamp > nowMillis - STEP_AGE_MILLIS
+
         const val STEPS_KEPT = 50
-        const val STEP_AGE_MILLIS = 5 * 60 * 1000L
+        private const val STEP_AGE_MILLIS = 5 * 60 * 1000L
     }
 }

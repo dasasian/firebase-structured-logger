@@ -125,7 +125,8 @@ export interface ErrorPayload {
    * The call stack of a native client as addresses, one frame on each line:
    * `<binary> <build UUID> 0x<offset>`, with ` pc` after it for the instruction that was running.
    * Without ` pc` the offset is where a call returns to. The offset counts from the binary's load
-   * address. Reading it needs the build's symbols.
+   * address. Reading it needs the build's symbols. Android sends its build id, or `-`, in the place
+   * of the UUID, and the receiver leaves such a line as it is.
    */
   nativeStack?: string
   /**

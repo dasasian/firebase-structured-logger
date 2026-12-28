@@ -5,5 +5,16 @@
         <activity
             android:name="com.dasasian.fsl.TestActivity"
             android:exported="true" />
+
+        <!-- A process of its own for each way of dying, because one that dies takes its instrumentation with it. -->
+        <receiver
+            android:name="com.dasasian.fsl.ThrowingApp"
+            android:process=":throws" />
+        <receiver
+            android:name="com.dasasian.fsl.FreezingApp"
+            android:process=":freezes" />
+        <receiver
+            android:name="com.dasasian.fsl.NativeCrashingApp"
+            android:process=":segfaults" />
     </application>
 </manifest>

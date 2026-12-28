@@ -54,11 +54,14 @@ internal class DiskFolder(private val folder: File) : Folder {
     }
 }
 
+internal fun singleThread(name: String): ThreadPoolExecutor =
+    ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS, LinkedBlockingQueue()) { work ->
+        Thread(work, name).apply { isDaemon = true }
+    }.apply { allowCoreThreadTimeOut(true) }
+
 /** Writes, reads and deletes the attachments of waiting entries on a thread of its own, in order. */
 internal class AttachmentFiles(private val folder: Folder) {
-    private val queue = ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS, LinkedBlockingQueue()) { work ->
-        Thread(work, "fsl-attachments").apply { isDaemon = true }
-    }.apply { allowCoreThreadTimeOut(true) }
+    private val queue = singleThread("fsl-attachments")
 
     fun writeLater(attachments: Map<String, ByteArray>, name: String) {
         queue.execute {

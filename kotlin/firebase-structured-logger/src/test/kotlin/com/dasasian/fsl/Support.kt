@@ -96,7 +96,12 @@ internal class TestPlatform(
     folder: File,
     override val isDebuggable: Boolean = false,
     override val waitingFolder: Folder = DiskFolder(folder),
+    override val runsFolder: Folder = DiskFolder(runsFolderBesideThe(folder)),
+    override val processId: Int = 100,
+    private val exits: List<ProcessExit> = emptyList(),
 ) : Platform {
+    override fun pastExits(): List<ProcessExit> = exits
+
     override val deviceLabels = mapOf("platform" to "android", "deviceModel" to "Test phone", "osVersion" to "12")
     var signalsStarted = 0
     val postedToMain = mutableListOf<() -> Unit>()
@@ -115,6 +120,8 @@ internal class TestPlatform(
         posted.forEach { it() }
     }
 }
+
+fun runsFolderBesideThe(folder: File): File = File(folder.parentFile, "${folder.name}-runs")
 
 fun temporaryFolder(): File = Files.createTempDirectory("fsl-tests").toFile()
 
@@ -140,12 +147,21 @@ abstract class FSLTestCase {
         client.close()
         folder.setWritable(true)
         folder.deleteRecursively()
+        runsFolderBesideThe(folder).deleteRecursively()
     }
 
-    internal fun startNewClient(isDebuggable: Boolean = false, waitingFolder: Folder? = null): FSLClient {
+    internal fun startNewClient(
+        isDebuggable: Boolean = false,
+        waitingFolder: Folder? = null,
+        runsFolder: Folder? = null,
+        processId: Int = 100,
+        exits: List<ProcessExit> = emptyList(),
+    ): FSLClient {
         client = FSLClient(clock, runsTimers = false)
         FSLClient.shared = client
-        platform = TestPlatform(folder, isDebuggable, waitingFolder ?: DiskFolder(folder))
+        platform = TestPlatform(
+            folder, isDebuggable, waitingFolder ?: DiskFolder(folder), runsFolder ?: DiskFolder(runsFolderBesideThe(folder)), processId, exits,
+        )
         return client
     }
 
