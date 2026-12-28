@@ -62,6 +62,7 @@ class FslPluginTest {
             android.useAndroidX=true
             android.builder.sdkDownload=false
             org.gradle.configuration-cache=true
+            org.gradle.vfs.watch=false
             org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=1g
             """,
         )
