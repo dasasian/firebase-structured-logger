@@ -201,7 +201,7 @@ func writeAndSave(ctx context.Context, headers http.Header, entry receivedEntry)
 			found = found.clone()
 			found.set("stack", readableStack(ctx, releaseID, found.text("stack")))
 		}
-		entry.payload.set("error", readNativeStack(ctx, found))
+		entry.payload.set("error", readShortenedStack(ctx, readNativeStack(ctx, found)))
 	}
 	writeReceived(WithTraceHeaders(ctx, headers), saves, entry)
 	return true

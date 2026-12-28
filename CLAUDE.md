@@ -493,9 +493,10 @@ handler must let it through.
 
 A browser's stack, an iPhone's and a release build's of an Android app have one problem: the build
 holds positions or short names, and a second file says which code they are. On the web that file is the
-source map, on iOS the dSYM, on Android R8's mapping. So there is one design: **the build that makes the
-file uploads it to the app's bucket, and the receiver reads it when an entry arrives.** Left to a separate command, the part that is forgotten is the upload, and
-nothing says so until a stack is unreadable.
+source map, on iOS the dSYM, on Android R8's mapping. So there is one design: **the build that makes
+the file uploads it to the app's bucket, and the receiver reads it when an entry arrives.** Left to a
+separate command, the part that is forgotten is the upload, and nothing says so until a stack is
+unreadable.
 
 | | Web | iOS | Android |
 |---|---|---|---|
@@ -616,7 +617,9 @@ carries `x_fsl: 1`, the version of this layout, so a later one can differ.
 
 A crash of a release build arrives as `at h6.f(r8-map-id-2ee5…:3)` and is written
 `at com.shop.Checkout.pay(Checkout.kt:42)`, with each call that R8 put inside another. A class name of an
-exception, in the first line or a cause, gets its original name too.
+exception, in the first line or a cause, gets its original name too. The constructors of the thrown exception,
+which the map gives back at the top of a trace, are left out, as the runtime leaves them out of any other stack.
+Node and Go write the same bytes.
 
 **`stack` is rewritten in place, as a browser's is**, and the original is not kept. An Android stack has no
 second field as iOS has: its lines are one stack in the form every reader knows, and Error Reporting groups

@@ -238,13 +238,20 @@ receiver writes for them. The plugin's test holds its pieces to those files, and
 ### What the reader does
 
 - A stack that does not hold `(r8-map-id-` costs nothing and asks for nothing.
-- A frame is `<spaces>at <class>.<method>(r8-map-id-<64 hex, small letters>[:<line>])`. A line of the stack with
+- Where this list says spaces, it means what JavaScript's `\s` matches, the Unicode spaces too.
+- A frame is `<spaces>at <class>.<method>(r8-map-id-<64 hex, small letters>[:<line>])`, the line of at most 9
+  digits, the class and the method with no parenthesis and the method with no dot. A line of the stack with
   an exception's class is the first one, unless it is `Hang: freeze`, or one that starts, after spaces, with
-  `Caused by: ` or `Suppressed: `. The class is written with its original name. It names no build, so it is read
+  `Caused by: ` or `Suppressed: `. The class on it is all up to a space, a colon or a parenthesis, and after it
+  comes nothing or a colon. The class is written with its original name. It names no build, so it is read
   with the id of the next frame below it, else of the first. A name under `java.`, `javax.`, `android.` or
   `dalvik.` is not looked up.
-- A line of more than 1000 characters is not read, and only the first 200 frames and exception lines are, a frame
-  being one that names a build. So one entry asks for 200 pieces at most, which is 400 Storage requests.
+- A line of more than 1000 characters, counted in UTF-16 units as JavaScript does, is not read, and only the first
+  200 frames and exception lines are, a frame being one that names a build. So one entry asks for 200 pieces at most.
+- One shortened line is written as 100 frames at most.
+- A line of a section whose first character after spaces is `#` is a comment, a JSON object from after the `#`, for
+  the method line above it. One that is no JSON is passed over. Any other line that is no method line ends the method
+  that comments are read for.
 - A frame's methods are those of the ranges `from:to` of its class and shortened name that hold its line, else of
   the lines with no range. Consecutive lines with one range are one line of the release that is several calls,
   because R8 puts a function's code inside its caller. They are written innermost first.
@@ -278,14 +285,15 @@ receiver writes for them. The plugin's test holds its pieces to those files, and
 - When two readings of one line differ, the line stays as it came. So does every line that cannot be read: a class,
   a method or a line that the map does not hold, a piece that is missing, damaged or of another `x_fsl`.
 
-On a map of 15.7 MB, 116,646 of 117,594 one-frame and two-frame stacks came out as from Google's `retrace`
+Node and Go wrote the same bytes for 157,594 stacks of that map, stacks of up to 13 lines with causes, system lines
+and constructors among them. On a map of 15.7 MB, 116,646 of 117,594 one-frame and two-frame stacks came out as from Google's `retrace`
 (cmdline-tools 9.6.0-alpha15), before the constructors were left out, which is where fsl differs on purpose:
 `retrace` keeps them. The 948 others are of three kinds: 914 keep one more outer frame, where `retrace`
 drops the function that was really called; 28 have one answer where `retrace` adds a placeholder position as a
 second; and in 6 `retrace` takes a moved line from another method of the same name.
 
-A cold stack of 200 lines took 114 ms of the receiver's time, with pieces from disk, and about 33 MB of memory. A
-stack that was seen before takes about 1 ms and needs no map.
+A cold stack of 200 lines took, with pieces from this machine, 114 ms and about 33 MB of memory in Node, and
+165 ms and 40 to 55 MB in Go. A stack that was seen before takes about 1 ms and needs no map.
 
 ## Screens, views and actions are marks
 

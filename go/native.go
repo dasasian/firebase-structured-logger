@@ -94,17 +94,17 @@ func (s *mapStore) warnOncePerBuild(uuid string, warn func()) {
 	}
 }
 
-func (s *mapStore) warnNoBuildMap(line nativeLine, fileName string) {
+func (s *mapStore) warnNoBuildMap(buildID, of, cost, fileName string) {
 	if writesLocalFile(currentSettings().LogLocalDir) {
 		return
 	}
-	place := placeOfMap(line.uuid, fileName)
+	place := placeOfMap(buildID, fileName)
 	storage := "not available (no bucket or no sign-in)"
 	if place.bucket != "" && openBucket(place.bucket) != nil {
 		storage = "gs://" + place.bucket + "/" + place.object + " (not found)"
 	}
-	s.warnOncePerBuild(line.uuid, func() {
-		notice("No source map for build %s of '%s', so its lines of the call stack stay addresses.", line.uuid, line.binary)
+	s.warnOncePerBuild(buildID, func() {
+		notice("No source map for build %s of %s, so %s.", buildID, of, cost)
 		notice("  storage: %s", storage)
 		notice("  Check that the build uploaded its maps, and that their prefix and bucket match " +
 			"Config.SourceMaps. Nothing verifies that for you.")
@@ -171,7 +171,8 @@ func (s *mapStore) lookUp(ctx context.Context, lines []*nativeLine, appBuilds ma
 		loaded := read[piece]
 		if loaded == nil {
 			if appBuilds[line.uuid] {
-				s.warnNoBuildMap(*line, strconv.Itoa(piece.number))
+				s.warnNoBuildMap(line.uuid, "'"+line.binary+"'", "its lines of the call stack stay addresses",
+					strconv.Itoa(piece.number))
 			}
 			continue
 		}

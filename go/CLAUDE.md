@@ -253,6 +253,12 @@ a map is missing or cannot be read.
 The answers are remembered as on Node, the last 5000, and a map's answers are copies, or each would keep
 the whole text of its map.
 
+So is the Java stack of a release build of an Android app, whose lines name their build, with the pieces of R8's
+mapping. The pieces and what a line becomes are in `kotlin/CLAUDE.md`, "Release builds", and `shortened.go` writes
+what Node writes, byte for byte: both are held to `testdata/r8maps/`. A piece is kept parsed in the cache of maps as
+any other map, and the classes of it that a stack needs are read for that stack and dropped with it. What is
+remembered of a line is a copy, or each answer would keep the whole text of its class.
+
 The library has open faults: some maps make it panic, and some positions give the line of another. So a
 panic there leaves the stack as it came, and a test looks up the same positions in the same maps with
 Go and with Node's library and fails where they differ.
