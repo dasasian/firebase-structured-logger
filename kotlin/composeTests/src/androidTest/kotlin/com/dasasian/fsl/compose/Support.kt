@@ -26,6 +26,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 
 private const val WAIT_AT_MOST_MILLIS = 15_000L
@@ -150,7 +151,10 @@ abstract class MarkTestCase {
         entryNow().breadcrumbs.orEmpty().filter { it.type == LogPayload.Breadcrumb.Kind.NAV }.map { it.name }
 
     protected fun goHome() {
-        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        assertTrue(
+            "Android did not take the Home action",
+            instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME),
+        )
         awaitEquals("app_background") { steps().lastOrNull() }
     }
 

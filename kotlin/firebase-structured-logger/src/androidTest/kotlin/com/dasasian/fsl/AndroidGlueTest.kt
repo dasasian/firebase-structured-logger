@@ -134,7 +134,10 @@ class AndroidGlueTest {
             scenario.recreate()
             instrumentation.waitForIdleSync()
             assertEquals(emptyList<String>(), trailNow())
-            instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            assertTrue(
+                "Android did not take the Home action",
+                instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME),
+            )
             waitForTrail("app_background")
             context.startActivity(
                 Intent(context, TestActivity::class.java)
