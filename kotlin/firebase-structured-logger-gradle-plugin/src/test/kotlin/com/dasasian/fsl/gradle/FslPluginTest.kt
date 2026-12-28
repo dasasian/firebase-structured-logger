@@ -21,7 +21,11 @@ private val FAKE_GCLOUD = """
     echo "${'$'}@" >> "${'$'}FAKE_BUCKET/commands"
     echo "${'$'}CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE" >> "${'$'}FAKE_BUCKET/keys"
     for argument; do case "${'$'}argument" in gs://*|--*|storage|cp) ;; *) tree="${'$'}argument";; esac; done
+    until mkdir "${'$'}FAKE_BUCKET/.copying" 2>/dev/null; do sleep 0.05; done
     cp -R "${'$'}tree" "${'$'}FAKE_BUCKET/"
+    copied=${'$'}?
+    rmdir "${'$'}FAKE_BUCKET/.copying"
+    exit ${'$'}copied
 """.trimIndent() + "\n"
 
 class FslPluginTest {
