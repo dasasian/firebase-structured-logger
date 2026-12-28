@@ -390,8 +390,6 @@ internal class FSLClient(
         places.forgetEveryScreenAndView()
         limiter = limiter?.let { RateLimiter(it.config, clock.nowMillis()) }
         waiting?.clear()
-        isOnline = null
-        isInBackground = null
         resets += 1
     }
 

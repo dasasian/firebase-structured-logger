@@ -44,6 +44,18 @@ class TrailTest : FSLTestCase() {
     }
 
     @Test
+    fun aResetKeepsWhatIsTrueOfTheDevice() {
+        client.connectionStartsAs(true)
+        configure()
+        client.enteredBackground()
+        client.enteredForeground()
+        client.resetSession()
+        client.connectionChanged(isOnline = true)
+        client.enteredForeground()
+        assertEquals(emptyList<String>(), trailNow())
+    }
+
+    @Test
     fun twoMemoryWarningsInARowAreOneStep() {
         configure()
         client.memoryRanShort()
