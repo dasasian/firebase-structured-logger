@@ -292,9 +292,8 @@ machine with no Android SDK, no emulator or no Java the leg is reported as not r
 and `resetSession()`. A test pins every public name.
 
 The Gradle project is this folder. The logic is plain Kotlin behind `Clock`, `Folder` and `Platform`, and
-`android/` holds what only Android has. The routers' libraries are `firebase-structured-logger-navigation2` and `-navigation3`. The public names of each module
-are pinned in its own
-`api/public-names.api`, which `PublicNamesTest` holds them against. The binary compatibility check that Kotlin's
+`android/` holds what only Android has. The routers' libraries are `firebase-structured-logger-navigation2` and
+`-navigation3`. The public names of each module are pinned in its own `api/public-names.api`, which `PublicNamesTest` holds them against. The binary compatibility check that Kotlin's
 own Gradle plugin brings reads no class of an Android library with the Kotlin that is built into the Android
 plugin, so the test reads the compiled classes with the validator's library.
 

@@ -104,6 +104,15 @@ class Navigation2ScreensTest : MarkTestCase() {
     }
 
     @Test
+    fun aDestinationThatTakesAnotherIdInItsPlaceIsOneStep() = started {
+        go("order/1")
+        onMain { navigation.navigate("order/2") { launchSingleTop = true } }
+        letItSettle()
+        assertEquals("/order/2", label("path"))
+        assertEquals(listOf("/home", ORDER, ORDER), screenSteps())
+    }
+
+    @Test
     fun aDestinationThatIsPoppedToAndPastIsNoStep() = started {
         go("order/1")
         go("account")

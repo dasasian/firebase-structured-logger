@@ -34,9 +34,10 @@ public fun <T : Any> fslScreens(
 
 @Composable
 private fun <T : Any> NamedEntry(entry: NavEntry<T>, key: T, adjust: ((NavigationLabels, T) -> NavigationLabels)?) {
-    val labels = remember(key) { adjusted(KeyNaming.labelsOf(key), key, adjust) }
+    val ofTheKey = remember(key) { KeyNaming.labelsOf(key) }
+    val labels = remember(key) { adjusted(ofTheKey, key, adjust) }
     if (labels.screen == null) {
-        warnThatItNamesNothing(key.javaClass)
+        if (ofTheKey.screen == null) warnThatItNamesNothing(key.javaClass)
         entry.Content()
     } else {
         Layout({ entry.Content() }, RouterAccess.mark(Modifier, labels)) { measurables, constraints ->
