@@ -32,8 +32,8 @@ import {
   type ClientRun,
   type SmokeEntry,
   type SmokeEntryData,
-  ANDROID_APP,
 } from './checks.js'
+import { crashFramesOfTheAndroidApp } from './androidClient.js'
 import { startClients } from './clientRuns.js'
 import {
   RESTARTS_THAT_EACH_LOG_AN_ENTRY,
@@ -129,15 +129,6 @@ function fakeGcloud(program: string, folder: string): string {
   fs.mkdirSync(folder, { recursive: true })
   fs.writeFileSync(program, `${script.join('\n')}\n`, { mode: 0o755 })
   return program
-}
-
-/** The calls of the Android app's crash as its source has them, the innermost first. */
-function crashFramesOfTheAndroidApp(): string {
-  const source = fs.readFileSync(path.join(PACKAGE, '../kotlin/live/src/main/kotlin', ANDROID_APP.replaceAll('.', '/'), 'MainActivity.kt'), 'utf8')
-  const lines = source.split('\n')
-  const frame = (method: string, code: string) =>
-    `\tat ${ANDROID_APP}.LiveRun.${method}(MainActivity.kt:${lines.findIndex((line) => line.trim() === code) + 1})`
-  return [frame('takeTheLastCard', 'throw CheckoutError.Unhandled()'), frame('payTheLastOrder', 'takeTheLastCard()')].join('\n')
 }
 
 interface PrintedLine {
@@ -254,6 +245,7 @@ interface Breakage {
   break(entries: SmokeEntry[]): SmokeEntry[]
   facts?: Partial<ClientFacts>
   onlyFor?: ClientName[]
+  onlyWhenStacksAreRead?: true
 }
 
 function change(entries: SmokeEntry[], which: (entry: SmokeEntry) => boolean, edit: (entry: SmokeEntry) => void): SmokeEntry[] {
@@ -289,6 +281,7 @@ function clientBreakages(run: ClientRun): Breakage[] {
     { what: 'no nativeStack', failingCheck: 'has a nativeStack', onlyFor: ['ios'], break: (e) => change(e, isFullCopy, (entry) => void delete entry.data!.error!.nativeStack) },
     { what: 'a shortened name of the error class', failingCheck: 'kept the name of its error class', onlyFor: ['android'], break: (e) => change(e, isFullCopy, (entry) => void (labels(entry).errorType = 'b')) },
     { what: 'a stack with no line of its build', failingCheck: 'every full copy has a stack', onlyFor: ['android'], break: (e) => change(e, isFullCopy, (entry) => void (entry.data!.stack_trace = entry.data!.stack_trace!.replace(/r8-map-id-|\.kt:/g, ''))) },
+    { what: 'a crash whose top frame is a constructor of its exception', failingCheck: 'as a debug build writes them', onlyFor: ['android'], onlyWhenStacksAreRead: true, break: (e) => change(e, (entry) => entry.data?.message === 'The app crashed', (entry) => void (entry.data!.stack_trace = entry.data!.stack_trace!.replace('\n', '\n\tat com.dasasian.fsl.live.CheckoutError.<init>(MainActivity.kt:29)\n'))) },
     { what: 'no route from the router', failingCheck: 'the route and the path', onlyFor: ['android'], break: (e) => change(e, isFeedback, (entry) => void delete labels(entry).route) },
     { what: 'the crash missing', failingCheck: 'nothing caught arrived once', onlyFor: ['android'], break: (e) => e.filter((entry) => entry.data?.message !== 'The app crashed') },
     { what: 'a crash with no trail', failingCheck: 'the trail of the run it ended', onlyFor: ['android'], break: (e) => change(e, (entry) => entry.data?.message === 'The app crashed', (entry) => without(entry, (c) => c.type === 'nav')) },
@@ -304,7 +297,9 @@ async function failuresOf(checking: (check: Check) => void | Promise<void>): Pro
 
 async function breakClientChecks(run: ClientRun, entries: SmokeEntry[], facts: ClientFacts): Promise<void> {
   const unseen: string[] = []
-  const breakages = clientBreakages(run).filter((b) => !b.onlyFor || b.onlyFor.includes(run.client))
+  const breakages = clientBreakages(run).filter(
+    (b) => (!b.onlyFor || b.onlyFor.includes(run.client)) && (!b.onlyWhenStacksAreRead || facts.readCrashFrames !== undefined),
+  )
   for (const breakage of breakages) {
     const broken = breakage.break(structuredClone(entries))
     const failures = await failuresOf((check) => checkClientRun(run, broken, { ...facts, ...breakage.facts }, check))
@@ -464,8 +459,7 @@ async function main(folder: string, children: ChildProcess[], listening: http.Se
     assert(`${who}: the program sent every entry and exited 0`, exitCode === 0, `exit code ${exitCode}`)
     const server = run.receiver === 'go' ? go : callable
     const entries = server.entries.filter((e) => e.metadata?.labels?.smokeRunId === run.runId)
-    const readsAndroidStacks = run.client === 'android' && run.receiver === 'callable'
-    const factsOfTheRun = readsAndroidStacks ? { ...facts, readCrashFrames: crashFramesOfTheAndroidApp() } : facts
+    const factsOfTheRun = run.client === 'android' ? { ...facts, readCrashFrames: crashFramesOfTheAndroidApp() } : facts
     await checkClientRun(run, entries, factsOfTheRun, assert)
     await breakClientChecks(run, entries, factsOfTheRun)
   }

@@ -39,6 +39,7 @@ import {
   type SmokeEntryMeta,
 } from './checks.js'
 import type { Destination } from './clientProgram.js'
+import { crashFramesOfTheAndroidApp } from './androidClient.js'
 import { startClients, type StartedClients } from './clientRuns.js'
 import { buildAndRunPage, THROWING_LINE } from './viteBuild.js'
 
@@ -1009,6 +1010,7 @@ async function startRealClients(): Promise<StartedClients> {
     base: CLIENT_RUNS_BASE,
     appId: env.FSL_SMOKE_APP_ID ?? 'smoke-app',
     releaseId: RELEASE_ID,
+    androidBuildEnv: { FSL_UPLOAD_MAPS: 'on', FIREBASE_STORAGE_BUCKET: BUCKET! },
   })
 }
 
@@ -1054,7 +1056,10 @@ async function realClientsLeg(clients: StartedClients): Promise<void> {
   }
 
   const facts = { appId: env.FSL_SMOKE_APP_ID ?? 'smoke-app', releaseId: RELEASE_ID, savedFile: savedContent }
-  for (const { run } of finished) await checkClientRun(run, entriesOf(entries, run.runId), facts, assert)
+  for (const { run } of finished) {
+    const factsOfTheRun = run.client === 'android' ? { ...facts, readCrashFrames: crashFramesOfTheAndroidApp() } : facts
+    await checkClientRun(run, entriesOf(entries, run.runId), factsOfTheRun, assert)
+  }
 }
 
 // --- A function that never calls initializeApp() (#153) ---

@@ -64,8 +64,8 @@ export interface ClientFacts {
   /** The content of a saved attachment, or undefined when it is not there. */
   savedFile(logId: string, fileName: string): Promise<string | undefined>
   /**
-   * Given when the receiver reads the Android app's stacks with its uploaded R8 map: the lines the
-   * stack of its crash must then hold, which are calls that R8 put inside one another.
+   * Given when the receiver reads the Android app's stacks with its uploaded R8 map: the top lines
+   * the stack of its crash must then have, which hold calls that R8 put inside one another.
    */
   readCrashFrames?: string
 }
@@ -224,8 +224,8 @@ export async function checkClientRun(run: ClientRun, entries: SmokeEntry[], fact
     crashStack.startsWith(`${ANDROID_APP}.CheckoutError$Unhandled: `) && isStackOfTheBuild(crashStack),
     `got ${crashStack.slice(0, 600)}`)
   if (readCrashFrames !== undefined) {
-    check('its stack has each call that R8 put inside another, at its own line',
-      crashStack.includes(readCrashFrames), `got ${crashStack.slice(0, 600)}`)
+    check('its stack begins with the calls as a debug build writes them',
+      crashStack.includes(`nothing caught this\n${readCrashFrames}\n`), `got ${crashStack.slice(0, 600)}`)
   }
   check('it has the trail of the run it ended', holdsTheWholeTrail(crash), `got ${JSON.stringify(crash?.data?.breadcrumbs)}`)
 }

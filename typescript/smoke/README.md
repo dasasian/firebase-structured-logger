@@ -161,7 +161,8 @@ It takes the last one that `emulator -list-avds` names in alphabetical order, or
 The app visits, goes to the background, which sends its summaries, and is then killed and started again,
 which sends its late entry. The visit ends with an error that nothing catches, which `enableCrashReports()`
 sends after the restart. For Android alone the checks look for `platform`, `deviceModel`, `osVersion`,
-an error class that kept its name, a stack that names its build, and that crash with its trail. It needs the Android SDK
+an error class that kept its name, a stack that the receiver read with the R8 map that this build uploaded to the
+bucket with `gcloud`, and that crash with its trail. It needs the Android SDK
 (`ANDROID_HOME`, or its usual place on a Mac), Java (`JAVA_HOME`, or Homebrew's) and an emulator; without one
 of them the Android client is reported as `NOT RUN`.
 

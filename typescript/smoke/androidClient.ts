@@ -20,6 +20,19 @@ const BOOT_TIME_LIMIT_MS = 180_000
 const OUTCOME_TIME_LIMIT_MS = 200_000
 const PORTS_OF_EMULATORS = Array.from({ length: 16 }, (_, i) => 5584 - 2 * i)
 
+/** The top of the stack of the Android app's crash as a debug build writes it. */
+export function crashFramesOfTheAndroidApp(): string {
+  const source = fs.readFileSync(path.join(GRADLE_PROJECT, 'live/src/main/kotlin', ANDROID_APP.replaceAll('.', '/'), 'MainActivity.kt'), 'utf8')
+  const lines = source.split('\n')
+  const frame = (method: string, code: string) =>
+    `\tat ${ANDROID_APP}.LiveRun.${method}(MainActivity.kt:${lines.findIndex((line) => line.trim() === code) + 1})`
+  return [
+    frame('takeTheLastCard', 'throw CheckoutError.Unhandled()'),
+    frame('payTheLastOrder', 'takeTheLastCard()'),
+    frame('crash$lambda$0', 'Handler(Looper.getMainLooper()).post { payTheLastOrder() }'),
+  ].join('\n')
+}
+
 interface Tools {
   sdk: string
   java: string
