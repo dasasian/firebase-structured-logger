@@ -157,35 +157,124 @@ and held for a minute at most. A function that throws costs the files and not th
 
 R8 renames the code of a release build and moves its lines, and writes a mapping file that says how. It is what a
 source map is to a web build, so the design is the root `CLAUDE.md`'s, "The build uploads its maps". The app adds
-one Gradle plugin, `com.dasasian.fsl`, and names the bucket.
+one Gradle plugin, `com.dasasian.fsl`, and names the bucket:
+
+```kotlin
+plugins {
+    id("com.android.application")
+    id("com.dasasian.fsl")
+}
+
+fsl { bucket = "my-app.firebasestorage.app" }
+```
+
+`prefix` is the folder in the bucket, `sourcemaps` unless the receiver was given another. `FIREBASE_STORAGE_BUCKET`
+wins over `bucket`. A variant with a bucket of its own, such as a staging flavour, sets it on its task:
+
+```kotlin
+tasks.withType<com.dasasian.fsl.gradle.FslMapTask>().configureEach {
+    if (variantName == "stagingRelease") bucket.set("my-staging.firebasestorage.app")
+}
+```
+
+The plugin is the Gradle build in `firebase-structured-logger-gradle-plugin/`, which this project includes.
+`../gradlew test` there runs its tests: they build a small app with a fake `gcloud` and take about half a
+minute, with no device.
 
 **R8 names each build itself, and fsl uses that name.** It writes the build's id into its mapping file and into every
-shortened line of a stack, `at h6.f(r8-map-id-2ee5…:3)`. So the plugin only uploads, to `sourcemaps/<id>/`, the
-app holds nothing for it, and the payload has no field for it: the receiver, Node and Go, reads the id from the stack.
-The release id cannot do that: two builds of one version can differ.
+shortened line of a stack, `at h6.f(r8-map-id-2ee5…:3)`, the id being 64 hex characters. So the plugin only uploads,
+to `sourcemaps/<id>/`, the app holds nothing for it, and the payload has no field for it: the receiver, Node and Go,
+reads the id from the stack. The release id cannot do that: two builds of one version can differ.
+
+**The oldest Android Gradle plugin is 8.12.** It brings R8 8.12, the first that writes such an id. An older one
+writes `SourceFile`, and the plugin stops a bundle's build and says so. The plugin is compiled against the API of
+8.12.0 and with metadata that the Kotlin of Gradle 8.13 reads. Its tests run 9.0.0 and 9.5.3 on Gradle 9.9.4.
+Android's 8.x plugins do not run on Gradle 9.6 or later, so 8.12 itself has not been run here.
 
 **Only an app bundle uploads.** Google Play takes a bundle, and nobody needs one otherwise, so it is what an archive
 is on iOS. A release APK is often a trial on one's own phone and uploads nothing, and the plugin says so in one
-line. An app that is given out as an APK sets `FSL_UPLOAD_MAPS=on`; `off` stops a bundle's upload. A bundle whose
-map cannot be uploaded stops the build.
+line. An app that is given out as an APK sets `FSL_UPLOAD_MAPS=on`; `off` stops a bundle's upload, and another
+value stops the build. A build that R8 does not shorten has no map and says so, and a debug build has no task.
+
+**No bundle comes out whose map was not uploaded.** The upload is a step between the Android plugin's bundle and the
+file in `build/outputs/bundle/`, so a build that fails there writes no new bundle. It runs in every build, also when
+nothing else does: the bucket may not have the map of a bundle that Gradle did not build again. The APK's task runs
+after `assemble`, since only `FSL_UPLOAD_MAPS=on` uploads there. Both work with the configuration cache. The build
+also stops when there is no bucket, when the upload fails, and when the build's dex does not hold `r8-map-id-<id>`:
+a rule with `-renamesourcefileattribute` replaces the id in every stack, and such a map would never be found.
+
+**The sign-in and the upload are `gcloud`'s, as on iOS.** `FSL_GCLOUD`, else the `gcloud` on the build's path, else
+on that of the person's login shell, since Android Studio is often started without one. A key file named in
+`GOOGLE_APPLICATION_CREDENTIALS` is used and nothing else is.
 
 **The map stays R8's own and is uploaded in 256 pieces.** A source map finds a position in a file. A line of an Android
 stack gives a class, a method and a line, so no position is there to look up, and a conversion would have to invent
-one. The section of a class goes to the piece that a hash of its shortened name gives, and the receiver opens only the
-pieces that a stack needs. For a map of 15.7 MB half the pieces are under 28 KB, and the largest is about 1 MB. A piece
-also holds the source file of each class that its lines refer to, which can be in another piece.
+one. The receiver opens only the pieces that a stack needs. For a map of 15.7 MB the pieces are 16.2 MB in all,
+half of them are under 28 KB, and the largest is 1.1 MB.
 
-What the reader holds to, as Google's `retrace` does:
+### The pieces
 
-- One line of the release can be several calls, because R8 puts a function's code inside its caller. They are written
-  innermost first.
-- R8 can move code that repeats into a function of its own. The line in it is known only with the line that
-  called it, so it is carried to the next line of the stack.
-- A frame that R8 made itself is left out.
-- An original line 0 means that no line is known. A class with no source file gets the file its name suggests.
+An object is `<prefix>/<id>/<n>.map`, with `n` from 0 to 255. **All 256 are written, also the empty ones**, so a
+piece that is not there is a map that is not there. An empty one is `{"x_fsl":1,"classes":{},"files":{}}`.
 
-A trial reader gave what `retrace` gives for 103,983 of 104,460 lines. The others are placeholder positions of
-moved code, which no real stack holds. R8's rule for a `NullPointerException` (`rewriteFrame`) is not tried yet.
+```json
+{"x_fsl":1,
+ "classes":{"a.b":"com.shop.Cart -> a.b:\n# {\"id\":\"sourceFile\",\"fileName\":\"Cart.kt\"}\n    1:1:int total():12:12 -> a\n"},
+ "files":{"com.shop.MoneyKt":"Money.kt"}}
+```
+
+- `x_fsl` is the version of this layout.
+- A class of the mapping is a header line, one that does not start with a space or `#` and is
+  `<original> -> <shortened>:`, and every line up to the next header. `classes` holds, under the shortened name,
+  those lines as they are, the header first and each ended by a line feed.
+- A class goes to the piece that FNV-1a of 32 bits gives for the UTF-8 bytes of its shortened name, modulo 256:
+  offset `0x811c9dc5`, prime `0x01000193`, unsigned.
+- `files` holds the source file of each class that a method line of the piece names with its class,
+  `com.shop.MoneyKt.format(…)`, and that has one. It can be a class of another piece.
+
+`go/testdata/r8maps/` holds a mapping of R8, its pieces (the ones that are not empty), and stacks with what every
+receiver writes for them. The plugin's test holds its pieces to those files, and the receivers' tests their stacks.
+
+### What the reader does
+
+- A stack that does not hold `(r8-map-id-` costs nothing and asks for nothing.
+- A frame is `<spaces>at <class>.<method>(r8-map-id-<64 hex, small letters>[:<line>])`. A line of the stack with
+  an exception's class is the first one, unless it is `Hang: freeze`, or one that starts, after spaces, with
+  `Caused by: ` or `Suppressed: `. The class is written with its original name. It names no build, so it is read
+  with the id of the next frame below it, else of the first. A name under `java.`, `javax.`, `android.` or
+  `dalvik.` is not looked up.
+- A line of more than 1000 characters is not read, and only the first 200 frames and exception lines are, a frame
+  being one that names a build. So one entry asks for 200 pieces at most, which is 400 Storage requests.
+- A frame's methods are those of the ranges `from:to` of its class and shortened name that hold its line, else of
+  the lines with no range. Consecutive lines with one range are one line of the release that is several calls,
+  because R8 puts a function's code inside its caller. They are written innermost first.
+- The original line is the line itself when the map gives none. With one number, or two that are equal, it is that
+  number. With a range it is `originalFrom + line - from`, no more than `originalTo`. 0 means that no line is known.
+- A frame is written `<spaces>at <class>.<method>(<file>[:<line>])`. The file of a method's class is its
+  `sourceFile`, from the section for the section's own class and else from `files`, else the name of the outer class
+  with `.java`, or for a name that ends with `Kt`, the rest with `.kt`.
+- A method that has the comment `com.android.tools.r8.synthesized` is one that R8 made, and its frames are left out.
+  A method is told from another by its return type, name and parameters.
+- `com.android.tools.r8.rewriteFrame` with `throws(L<class>;)` is for the exception the line above names, on its
+  first frame that the map holds. Its `removeInnerFrames(n)` leaves out the innermost `n`. The `n` of all rules that
+  match are added, and nothing is left out when that is more than there are.
+- R8 can move code that repeats into a function of its own, marked `com.android.tools.r8.outline`. Its line is known
+  only with the line that called it, so it is held, and the next frame's `com.android.tools.r8.outlineCallsite`
+  says which position of the caller it stands for. That position is looked up in the same method, where the methods
+  of one shortened name are told apart by their ranges: a new one begins where the name changes or `from` does not
+  grow. When the next line cannot say, the held line stays as it came.
+- A position that only an `outlineCallsite` stands for is no line of the code. A frame of a stack prefers any
+  other range that holds its line.
+- When two readings of one line differ, the line stays as it came. So does every line that cannot be read: a class,
+  a method or a line that the map does not hold, a piece that is missing, damaged or of another `x_fsl`.
+
+On a map of 15.7 MB, 116,646 of 117,594 one-frame and two-frame stacks came out as from Google's `retrace`
+(cmdline-tools 9.6.0-alpha15). The 948 others are of three kinds: 914 keep one more outer frame, where `retrace`
+drops the function that was really called; 28 have one answer where `retrace` adds a placeholder position as a
+second; and in 6 `retrace` takes a moved line from another method of the same name.
+
+A cold stack of 200 lines took 114 ms of the receiver's time, with pieces from disk, and about 33 MB of memory. A
+stack that was seen before takes about 1 ms and needs no map.
 
 ## Screens, views and actions are marks
 

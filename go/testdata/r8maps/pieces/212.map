@@ -1,0 +1,1 @@
+{"x_fsl":1,"classes":{"example.shop.a":"example.shop.Checkout$Cart -> example.shop.a:\n# {\"id\":\"sourceFile\",\"fileName\":\"Checkout.java\"}\n    1:1:void <init>():10:10 -> <init>\n"},"files":{}}

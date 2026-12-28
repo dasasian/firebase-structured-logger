@@ -1,0 +1,1 @@
+{"x_fsl":1,"classes":{"example.shop.b":"example.shop.Checkout$Declined -> example.shop.b:\n# {\"id\":\"sourceFile\",\"fileName\":\"Checkout.java\"}\n    1:1:void <init>(java.lang.String,java.lang.Throwable):6:6 -> <init>\n      # {\"id\":\"com.android.tools.r8.residualsignature\",\"signature\":\"(Ljava/lang/IllegalStateException;)V\"}\n"},"files":{}}

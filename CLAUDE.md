@@ -28,7 +28,9 @@ needs a Mac with Xcode, and `npm test` does not.
 The Android library is the Gradle project in `kotlin/`, with its design in `kotlin/CLAUDE.md`. It needs a JDK and
 the Android SDK (`JAVA_HOME`, `ANDROID_HOME`), and `npm test` needs neither. `./gradlew testDebugUnitTest` runs
 its logic tests and the shared cases on the Mac, `./gradlew connectedDebugAndroidTest` what only Android has, on
-the emulator or phone that is connected, and `./gradlew assembleRelease` builds the libraries.
+the emulator or phone that is connected, and `./gradlew assembleRelease` builds the libraries. The Gradle
+plugin that uploads R8's maps is a build of its own, `kotlin/firebase-structured-logger-gradle-plugin/`, with
+its tests under `../gradlew test` there.
 
 **TypeScript 6, not 7, on purpose.** Both were tried against this repo: the emitted `.js`
 is byte-identical across 5.9, 6.0 and 7.0, and 7 changes only quote style in one `.d.ts`.
@@ -489,18 +491,23 @@ handler must let it through.
 
 ## The build uploads its maps
 
-A browser's stack and an iPhone's have one problem: the build holds positions, and a second file says
-which code they are. On the web that file is the source map, on iOS the dSYM. So there is one design:
-**the build that makes the file uploads it as a source map to the app's bucket, and the receiver
-reads it when an entry arrives.** Left to a separate command, the part that is forgotten is the upload, and
+A browser's stack, an iPhone's and a release build's of an Android app have one problem: the build
+holds positions or short names, and a second file says which code they are. On the web that file is the
+source map, on iOS the dSYM, on Android R8's mapping. So there is one design: **the build that makes the
+file uploads it to the app's bucket, and the receiver reads it when an entry arrives.** Left to a separate command, the part that is forgotten is the upload, and
 nothing says so until a stack is unreadable.
 
-| | Web | iOS |
-|---|---|---|
-| The app adds | a Vite plugin, `/vite` | one build step in Xcode |
-| Folder in the bucket | `sourcemaps/<releaseId>/` | `sourcemaps/<build UUID>/` |
-| File in it | one for each bundle | one for each 256 KB of code |
-| Uploaded with | `@google-cloud/storage`, as `fsl upload-sourcemaps` does | `gcloud storage` |
+| | Web | iOS | Android |
+|---|---|---|---|
+| The app adds | a Vite plugin, `/vite` | one build step in Xcode | a Gradle plugin, `com.dasasian.fsl` |
+| Folder in the bucket | `sourcemaps/<releaseId>/` | `sourcemaps/<build UUID>/` | `sourcemaps/<R8's map id>/` |
+| File in it | one source map for each bundle | one source map for each 256 KB of code | 256 pieces of R8's mapping |
+| Uploaded with | `@google-cloud/storage`, as `fsl upload-sourcemaps` does | `gcloud storage` | `gcloud storage` |
+
+**Android's map is not a source map.** A source map answers for a position in a file, and a line of an
+Android stack gives a class, a method and a line: there is no position to look up. So R8's own text is
+uploaded, cut by class, with `x_fsl` as the version of the cut. The format, the reader's rules and the
+plugin's are in `kotlin/CLAUDE.md`, "Release builds". A release there is an app bundle.
 
 An example: a crash on iOS sends `MyApp <UUID> 0x45dc`. The receiver reads piece 0 of that UUID and
 writes `applyDiscount (Checkout.swift:42)`.

@@ -1,0 +1,55 @@
+# compiler: R8
+# compiler_version: 9.1.31
+# common_typos_disable
+# {"id":"com.android.tools.r8.mapping","version":"2.2"}
+# pg_map_id: ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f
+# pg_map_hash: SHA-256 ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f
+example.shop.Checkout -> example.shop.Checkout:
+# {"id":"sourceFile","fileName":"Checkout.java"}
+    1:1:void checkPercent(int):29:29 -> a
+    2:2:void lambda$main$0(java.lang.String[]):43:43 -> a
+    3:3:int discounted(example.shop.Checkout$Cart,int):23:23 -> a
+    3:3:void pay(example.shop.Checkout$Cart,int):35 -> a
+    3:3:void lambda$main$0(java.lang.String[]):43 -> a
+    4:4:int example.shop.Checkout$Cart.total():15:15 -> a
+    4:4:int discounted(example.shop.Checkout$Cart,int):24 -> a
+    4:4:void pay(example.shop.Checkout$Cart,int):35 -> a
+    4:4:void lambda$main$0(java.lang.String[]):43 -> a
+    5:5:void pay(example.shop.Checkout$Cart,int):37:37 -> a
+    5:5:void lambda$main$0(java.lang.String[]):43 -> a
+    1:1:void lambda$main$1(java.lang.String[]):44:44 -> b
+    2:3:int discounted(example.shop.Checkout$Cart,int):23:24 -> b
+    2:3:void lambda$main$1(java.lang.String[]):44 -> b
+    4:4:int example.shop.Checkout$Cart.total():15:15 -> b
+    4:4:int discounted(example.shop.Checkout$Cart,int):24 -> b
+    4:4:void lambda$main$1(java.lang.String[]):44 -> b
+    1:9:void main(java.lang.String[]):42:50 -> main
+example.shop.Checkout$Cart -> example.shop.a:
+# {"id":"sourceFile","fileName":"Checkout.java"}
+    1:1:void <init>():10:10 -> <init>
+example.shop.Checkout$Declined -> example.shop.b:
+# {"id":"sourceFile","fileName":"Checkout.java"}
+    1:1:void <init>(java.lang.String,java.lang.Throwable):6:6 -> <init>
+      # {"id":"com.android.tools.r8.residualsignature","signature":"(Ljava/lang/IllegalStateException;)V"}
+example.shop.Receipt$$ExternalSyntheticOutline0 -> example.shop.d:
+# {"id":"sourceFile","fileName":"R8$$SyntheticClass"}
+# {"id":"com.android.tools.r8.synthesized"}
+    1:2:java.lang.String m(java.lang.String,int):0:0 -> a
+      # {"id":"com.android.tools.r8.synthesized"}
+      # {"id":"com.android.tools.r8.outline"}
+example.shop.Receipt -> example.shop.c:
+# {"id":"sourceFile","fileName":"Receipt.kt"}
+    1:1:void example.shop.money.FormatKt.requireCents(int):8:8 -> a
+    1:1:java.lang.String example.shop.Receipt$Line.describe():21 -> a
+    1:1:void print$suspendImpl(int):40 -> a
+      # {"id":"com.android.tools.r8.rewriteFrame","conditions":["throws(Ljava/lang/NullPointerException;)"],"actions":["removeInnerFrames(1)"]}
+    1:1:void print(int):0 -> a
+      # {"id":"com.android.tools.r8.synthesized"}
+    2:2:java.lang.String header():50:50 -> b
+    3:3:java.lang.String header():0:0 -> b
+      # {"id":"com.android.tools.r8.outlineCallsite","positions":{"1":4,"2":5},"outline":"Lexample/shop/d;a(Ljava/lang/String;I)Ljava/lang/String;"}
+    4:4:java.lang.String header():51:51 -> b
+    5:5:java.lang.String example.shop.money.FormatKt.padded(java.lang.String):3:3 -> b
+    5:5:java.lang.String header():52 -> b
+example.shop.money.FormatKt -> R8$$REMOVED$$CLASS$$0:
+# {"id":"sourceFile","fileName":"Format.kt"}

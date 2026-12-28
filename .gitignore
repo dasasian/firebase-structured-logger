@@ -26,6 +26,7 @@ typescript/smoke/functions/package-lock.json
 !payload-cases/*.json
 !server-cases/*.json
 !server-cases/receiver/*.json
+!go/testdata/r8maps/*.json
 
 # Smoke test — real project ids and bucket names live in env files only
 typescript/smoke/.env.local

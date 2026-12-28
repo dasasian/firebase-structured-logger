@@ -1,4 +1,5 @@
 pluginManagement {
+    includeBuild("firebase-structured-logger-gradle-plugin")
     repositories {
         google()
         mavenCentral()
