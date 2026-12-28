@@ -7,6 +7,7 @@ import { readReceivedEntry } from './receivedEntry'
 import { configureSourceMapBucket, findSourceMap, mapLookupScope } from './sourceMapCache'
 import { answerKey, rememberAnswer, rememberedAnswer } from './answerCache'
 import { readNativeStack } from './nativeStack'
+import { readShortenedStack } from './shortenedStack'
 import {
   parseStackTrace,
   symbolicate,
@@ -236,6 +237,7 @@ export function createClientLogHandler(config: ClientLogHandlerConfig = {}) {
           processedError = await symbolicateError(releaseId, processedError, mapBucket, mapPrefix)
         }
         processedError = await readNativeStack(processedError, mapBucket, mapPrefix)
+        processedError = await readShortenedStack(processedError, mapBucket, mapPrefix)
       }
 
       runCollectingSaves(saves, () =>

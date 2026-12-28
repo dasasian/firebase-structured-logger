@@ -1,0 +1,42 @@
+[
+ {
+  "promise": "A cause, a shortened exception class, inlined calls and what a trace leaves out",
+  "stack": "example.shop.b: the card was declined\n\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:5)\n\tat example.shop.Checkout.main(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:7)\nCaused by: java.lang.IllegalStateException: percent is 120\n\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\n\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:3)\n\t... 1 more",
+  "written": "example.shop.Checkout$Declined: the card was declined\n\tat example.shop.Checkout.pay(Checkout.java:37)\n\tat example.shop.Checkout.lambda$main$0(Checkout.java:43)\n\tat example.shop.Checkout.main(Checkout.java:48)\nCaused by: java.lang.IllegalStateException: percent is 120\n\tat example.shop.Checkout.checkPercent(Checkout.java:29)\n\tat example.shop.Checkout.discounted(Checkout.java:23)\n\tat example.shop.Checkout.pay(Checkout.java:35)\n\tat example.shop.Checkout.lambda$main$0(Checkout.java:43)\n\t... 1 more"
+ },
+ {
+  "promise": "Lines that name no build stay among those that do",
+  "stack": "java.lang.NullPointerException: no cart\n\tat example.shop.Checkout.b(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:3)\n\tat android.os.Handler.handleCallback(Handler.java:958)\n\tat java.lang.reflect.Method.invoke(Native Method)\n\tat example.shop.a.total(Unknown Source:2)\n\tat example.shop.Checkout.main(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:7)",
+  "written": "java.lang.NullPointerException: no cart\n\tat example.shop.Checkout.discounted(Checkout.java:24)\n\tat example.shop.Checkout.lambda$main$1(Checkout.java:44)\n\tat android.os.Handler.handleCallback(Handler.java:958)\n\tat java.lang.reflect.Method.invoke(Native Method)\n\tat example.shop.a.total(Unknown Source:2)\n\tat example.shop.Checkout.main(Checkout.java:48)"
+ },
+ {
+  "promise": "A freeze names no exception class, and a suppressed block is read as the rest",
+  "stack": "Hang: freeze\n\tat example.shop.c.b(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:5)\n\tat example.shop.Checkout.b(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:2)\n\tSuppressed: example.shop.b: the card was declined\n\t\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:2)\n\tCaused by: example.shop.a: and a cart",
+  "written": "Hang: freeze\n\tat example.shop.money.FormatKt.padded(Format.kt:3)\n\tat example.shop.Receipt.header(Receipt.kt:52)\n\tat example.shop.Checkout.discounted(Checkout.java:23)\n\tat example.shop.Checkout.lambda$main$1(Checkout.java:44)\n\tSuppressed: example.shop.Checkout$Declined: the card was declined\n\t\tat example.shop.Checkout.lambda$main$0(Checkout.java:43)\n\tCaused by: example.shop.Checkout$Cart: and a cart"
+ },
+ {
+  "promise": "A line in code that R8 moved into a function of its own is read with the line that called it",
+  "stack": "java.lang.IllegalStateException: moved\n\tat example.shop.d.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\n\tat example.shop.c.b(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:3)\n\tat example.shop.Checkout.main(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:3)",
+  "written": "java.lang.IllegalStateException: moved\n\tat example.shop.Receipt.header(Receipt.kt:51)\n\tat example.shop.Checkout.main(Checkout.java:44)"
+ },
+ {
+  "promise": "The second place in moved code is another line",
+  "stack": "java.lang.IllegalStateException: moved\n\tat example.shop.d.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:2)\n\tat example.shop.c.b(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:3)",
+  "written": "java.lang.IllegalStateException: moved\n\tat example.shop.money.FormatKt.padded(Format.kt:3)\n\tat example.shop.Receipt.header(Receipt.kt:52)"
+ },
+ {
+  "promise": "A NullPointerException leaves out the call whose null check R8 dropped, on the first line only",
+  "stack": "java.lang.NullPointerException\n\tat example.shop.c.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\n\tat example.shop.c.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)",
+  "written": "java.lang.NullPointerException\n\tat example.shop.Receipt$Line.describe(Receipt.java:21)\n\tat example.shop.Receipt.print$suspendImpl(Receipt.kt:40)\n\tat example.shop.money.FormatKt.requireCents(Format.kt:8)\n\tat example.shop.Receipt$Line.describe(Receipt.java:21)\n\tat example.shop.Receipt.print$suspendImpl(Receipt.kt:40)"
+ },
+ {
+  "promise": "Another exception at the same line keeps that call",
+  "stack": "java.lang.IllegalStateException: no\n\tat example.shop.c.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)",
+  "written": "java.lang.IllegalStateException: no\n\tat example.shop.money.FormatKt.requireCents(Format.kt:8)\n\tat example.shop.Receipt$Line.describe(Receipt.java:21)\n\tat example.shop.Receipt.print$suspendImpl(Receipt.kt:40)"
+ },
+ {
+  "promise": "A class, a method and a line that the map does not hold stay as they came",
+  "stack": "java.lang.RuntimeException: unknown\n\tat example.shop.zz.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\n\tat example.shop.Checkout.zz(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\n\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:99)\n\tat example.shop.c.b(r8-map-id-nothing:1)\n\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:2)",
+  "written": "java.lang.RuntimeException: unknown\n\tat example.shop.zz.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\n\tat example.shop.Checkout.zz(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\n\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:99)\n\tat example.shop.c.b(r8-map-id-nothing:1)\n\tat example.shop.Checkout.lambda$main$0(Checkout.java:43)"
+ }
+]

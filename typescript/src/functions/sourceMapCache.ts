@@ -542,15 +542,17 @@ function warnOncePerBuild(uuid: string, prefix: string | undefined, lines: strin
 }
 
 export function warnNoBuildMap(
-  build: { uuid: string; binary: string },
+  buildId: string,
+  of: string,
+  cost: string,
   fileName: string,
   bucketName?: string,
   prefix?: string,
 ): void {
   if (localLogFolder()) return
-  warnOncePerBuild(build.uuid, prefix, [
-    `[fsl] No source map for build ${build.uuid} of '${build.binary}', so its lines of the call stack stay addresses.`,
-    `[fsl]   storage: ${storageLookedIn(build.uuid, fileName, bucketName, prefix)}`,
+  warnOncePerBuild(buildId, prefix, [
+    `[fsl] No source map for build ${buildId} of ${of}, so ${cost}.`,
+    `[fsl]   storage: ${storageLookedIn(buildId, fileName, bucketName, prefix)}`,
     '[fsl]   Check that the build uploaded its maps, and that their prefix and bucket match',
     '[fsl]   createClientLogHandler({ sourceMaps }). Nothing verifies that for you.',
   ])

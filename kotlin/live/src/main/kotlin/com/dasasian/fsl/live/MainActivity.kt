@@ -82,7 +82,15 @@ private class LiveRun(private val context: Context, private val settings: Settin
 
     private fun crash() {
         isCrashingOnPurpose = true
-        Handler(Looper.getMainLooper()).post { throw CheckoutError.Unhandled() }
+        Handler(Looper.getMainLooper()).post { payTheLastOrder() }
+    }
+
+    private fun payTheLastOrder() {
+        takeTheLastCard()
+    }
+
+    private fun takeTheLastCard() {
+        throw CheckoutError.Unhandled()
     }
 
     private fun sayTheOutcomeOfAVisitThatCrashed() {

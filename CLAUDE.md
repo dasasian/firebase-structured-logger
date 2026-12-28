@@ -612,6 +612,22 @@ languages, and SymCache's reader takes its newest version only. A map in pieces 
 of an app with 15 MB of code that needs 10 pieces took 42 MB in Node, and the whole map 190 MB. Each map
 carries `x_fsl: 1`, the version of this layout, so a later one can differ.
 
+## What a receiver does with an Android stack
+
+A crash of a release build arrives as `at h6.f(r8-map-id-2ee5…:3)` and is written
+`at com.shop.Checkout.pay(Checkout.kt:42)`, with each call that R8 put inside another. A class name of an
+exception, in the first line or a cause, gets its original name too.
+
+**`stack` is rewritten in place, as a browser's is**, and the original is not kept. An Android stack has no
+second field as iOS has: its lines are one stack in the form every reader knows, and Error Reporting groups
+by what is written. A line that cannot be read stays as it came, so the id that says which build it is stays
+with it.
+
+Everything else is what the receiver does for any stack: the limits of the map cache and of the answers, the
+10 seconds, "not there" for 10 minutes, one warning for the build of the first line, and nothing read from
+Storage while the local log file is written. The id is 64 hex characters before it is part of a path, and one
+entry asks for 200 pieces at most.
+
 ## Shared SDKs — one copy in the user's tree
 
 `@google-cloud/storage` is a real dependency, and users almost always have a second

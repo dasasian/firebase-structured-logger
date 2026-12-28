@@ -63,6 +63,11 @@ export interface ClientFacts {
   releaseId: string
   /** The content of a saved attachment, or undefined when it is not there. */
   savedFile(logId: string, fileName: string): Promise<string | undefined>
+  /**
+   * Given when the receiver reads the Android app's stacks with its uploaded R8 map: the lines the
+   * stack of its crash must then hold, which are calls that R8 put inside one another.
+   */
+  readCrashFrames?: string
 }
 
 const PATH_A_ACTIONS = ['apply_discount', 'tap_place_order']
@@ -82,6 +87,7 @@ const LATE_TIME_TOLERANCE_MS = 2_000
 const NATIVE_STACK_LINE = /^\S+ [0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12} 0x[0-9a-f]+( pc)?$/
 const OS_VERSION = { ios: /^\d+\.\d+/, android: /^\d+/ }
 const STACK_LINE_OF_A_SHORTENED_BUILD = /^\tat [\w.$]+\(r8-map-id-[0-9a-f]{64}:\d+\)$/m
+const STACK_LINE_OF_THE_APP_AS_WRITTEN = /^\tat com\.dasasian\.fsl\.live\.[\w$.<>-]+\([\w]+\.kt:\d+\)$/m
 export const ANDROID_APP = 'com.dasasian.fsl.live'
 
 export function actionsSinceLastNav(entry: SmokeEntry): string[] {
@@ -193,8 +199,17 @@ export async function checkClientRun(run: ClientRun, entries: SmokeEntry[], fact
   every('every full copy kept the name of its error class', fullCopies, (e) =>
     labelsOf(e).errorType === 'CheckoutError.Declined'
       && String(e.data?.stack_trace ?? '').startsWith(`${ANDROID_APP}.CheckoutError$Declined: `))
-  every('every full copy has a stack that names its shortened build', fullCopies, (e) =>
-    STACK_LINE_OF_A_SHORTENED_BUILD.test(String(e.data?.stack_trace ?? '')))
+  const { readCrashFrames } = facts
+  const isStackOfTheBuild = (stack: string) => readCrashFrames === undefined
+    ? STACK_LINE_OF_A_SHORTENED_BUILD.test(stack)
+    : STACK_LINE_OF_THE_APP_AS_WRITTEN.test(stack) && !stack.includes('r8-map-id-')
+  every(
+    readCrashFrames === undefined
+      ? 'every full copy has a stack that names its shortened build'
+      : 'every full copy has a stack read with the map of its build',
+    fullCopies,
+    (e) => isStackOfTheBuild(String(e.data?.stack_trace ?? '')),
+  )
   every('every entry has the route and the path that the router gave its screen', entries, (e) =>
     labelsOf(e).route === '/checkout/:order' && labelsOf(e).path === '/checkout/42')
 
@@ -204,10 +219,14 @@ export async function checkClientRun(run: ClientRun, entries: SmokeEntry[], fact
     crash?.metadata?.severity === 'ERROR' && labelsOf(crash).errorCategory === 'crash'
       && labelsOf(crash).sentLate === 'true' && labelsOf(crash).errorType === 'CheckoutError.Unhandled',
     `severity ${crash?.metadata?.severity}, labels ${JSON.stringify(labelsOf(crash))}`)
-  check('its stack is of the class and names its shortened build',
-    String(crash?.data?.stack_trace ?? '').startsWith(`${ANDROID_APP}.CheckoutError$Unhandled: `)
-      && STACK_LINE_OF_A_SHORTENED_BUILD.test(String(crash?.data?.stack_trace ?? '')),
-    `got ${String(crash?.data?.stack_trace ?? '').slice(0, 200)}`)
+  const crashStack = String(crash?.data?.stack_trace ?? '')
+  check('its stack is of the class and of its build',
+    crashStack.startsWith(`${ANDROID_APP}.CheckoutError$Unhandled: `) && isStackOfTheBuild(crashStack),
+    `got ${crashStack.slice(0, 600)}`)
+  if (readCrashFrames !== undefined) {
+    check('its stack has each call that R8 put inside another, at its own line',
+      crashStack.includes(readCrashFrames), `got ${crashStack.slice(0, 600)}`)
+  }
   check('it has the trail of the run it ended', holdsTheWholeTrail(crash), `got ${JSON.stringify(crash?.data?.breadcrumbs)}`)
 }
 

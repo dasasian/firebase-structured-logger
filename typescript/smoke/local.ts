@@ -7,7 +7,8 @@
  * both Cloud Run servers is called, Storage is a small server here, and the lines the servers
  * print are given to the checks in `checks.ts`. Then each thing the checks look for is broken
  * in turn, and the check that should see it has to fail. The clients' requests also go to a
- * second set of servers with a local log folder (`localLog.ts`). Nothing is sent to Google. It
+ * second set of servers with a local log folder (`localLog.ts`). The Android app's build uploads its R8
+ * map through a `gcloud` of this test's own, and the callable stand-in reads it. Nothing is sent to Google. It
  * needs Go, and runs the iOS client on a Mac with Swift and the Android client where there is an emulator.
  */
 
@@ -31,6 +32,7 @@ import {
   type ClientRun,
   type SmokeEntry,
   type SmokeEntryData,
+  ANDROID_APP,
 } from './checks.js'
 import { startClients } from './clientRuns.js'
 import {
@@ -88,7 +90,11 @@ function crc32c(content: Buffer): string {
 }
 
 /** The requests of Storage that fsl's Node and Go receivers make, with what was saved kept in memory. */
-function fakeStorage(saved: Map<string, Buffer>): http.Server {
+function fakeStorage(saved: Map<string, Buffer>, uploaded?: string): http.Server {
+  const uploadedObject = (name: string) => {
+    const file = uploaded && name ? path.join(uploaded, name) : undefined
+    return file && fs.existsSync(file) && fs.statSync(file).isFile() ? fs.readFileSync(file) : undefined
+  }
   const save = (res: http.ServerResponse, name: string, content: Buffer) => {
     saved.set(name, content)
     const metadata = { name, bucket: BUCKET, size: String(content.length), crc32c: crc32c(content), md5Hash: createHash('md5').update(content).digest('base64') }
@@ -105,11 +111,33 @@ function fakeStorage(saved: Map<string, Buffer>): http.Server {
         return void res.writeHead(200, { Location: session }).end()
       }
       if (req.method === 'PUT' && url.pathname === '/session') return save(res, name, body)
-      const object = saved.get(decodeURIComponent(url.pathname.split('/o/')[1] ?? ''))
+      const asked = decodeURIComponent(url.pathname.split('/o/')[1] ?? '')
+      const object = saved.get(asked) ?? uploadedObject(asked)
       if (req.method === 'GET' && object) return void res.writeHead(200).end(object)
       res.writeHead(404).end()
     })
   })
+}
+
+/** A `gcloud` that copies what it is given to upload into `folder`, as if that were the bucket. */
+function fakeGcloud(program: string, folder: string): string {
+  const script = [
+    '#!/bin/sh',
+    'for argument; do case "$argument" in gs://*|--*|storage|cp) ;; *) tree="$argument";; esac; done',
+    `cp -R "$tree" '${folder}/'`,
+  ]
+  fs.mkdirSync(folder, { recursive: true })
+  fs.writeFileSync(program, `${script.join('\n')}\n`, { mode: 0o755 })
+  return program
+}
+
+/** The calls of the Android app's crash as its source has them, the innermost first. */
+function crashFramesOfTheAndroidApp(): string {
+  const source = fs.readFileSync(path.join(PACKAGE, '../kotlin/live/src/main/kotlin', ANDROID_APP.replaceAll('.', '/'), 'MainActivity.kt'), 'utf8')
+  const lines = source.split('\n')
+  const frame = (method: string, code: string) =>
+    `\tat ${ANDROID_APP}.LiveRun.${method}(MainActivity.kt:${lines.findIndex((line) => line.trim() === code) + 1})`
+  return [frame('takeTheLastCard', 'throw CheckoutError.Unhandled()'), frame('payTheLastOrder', 'takeTheLastCard()')].join('\n')
 }
 
 interface PrintedLine {
@@ -260,7 +288,7 @@ function clientBreakages(run: ClientRun): Breakage[] {
     { what: 'no osVersion', failingCheck: 'deviceModel and osVersion', onlyFor: ['ios', 'android'], break: (e) => change(e, isLate, (entry) => void delete labels(entry).osVersion) },
     { what: 'no nativeStack', failingCheck: 'has a nativeStack', onlyFor: ['ios'], break: (e) => change(e, isFullCopy, (entry) => void delete entry.data!.error!.nativeStack) },
     { what: 'a shortened name of the error class', failingCheck: 'kept the name of its error class', onlyFor: ['android'], break: (e) => change(e, isFullCopy, (entry) => void (labels(entry).errorType = 'b')) },
-    { what: 'a stack with no build', failingCheck: 'names its shortened build', onlyFor: ['android'], break: (e) => change(e, isFullCopy, (entry) => void (entry.data!.stack_trace = entry.data!.stack_trace!.replace(/r8-map-id-/g, ''))) },
+    { what: 'a stack with no line of its build', failingCheck: 'every full copy has a stack', onlyFor: ['android'], break: (e) => change(e, isFullCopy, (entry) => void (entry.data!.stack_trace = entry.data!.stack_trace!.replace(/r8-map-id-|\.kt:/g, ''))) },
     { what: 'no route from the router', failingCheck: 'the route and the path', onlyFor: ['android'], break: (e) => change(e, isFeedback, (entry) => void delete labels(entry).route) },
     { what: 'the crash missing', failingCheck: 'nothing caught arrived once', onlyFor: ['android'], break: (e) => e.filter((entry) => entry.data?.message !== 'The app crashed') },
     { what: 'a crash with no trail', failingCheck: 'the trail of the run it ended', onlyFor: ['android'], break: (e) => change(e, (entry) => entry.data?.message === 'The app crashed', (entry) => without(entry, (c) => c.type === 'nav')) },
@@ -325,7 +353,8 @@ async function restartAndLogEachTime(local: LocalLogServer): Promise<void> {
 
 async function main(folder: string, children: ChildProcess[], listening: http.Server[]): Promise<void> {
   const saved = new Map<string, Buffer>()
-  const storage = fakeStorage(saved)
+  const uploaded = path.join(folder, 'bucket')
+  const storage = fakeStorage(saved, uploaded)
   listening.push(storage)
   const serverEnv = {
     STORAGE_EMULATOR_HOST: await listen(storage),
@@ -406,7 +435,18 @@ async function main(folder: string, children: ChildProcess[], listening: http.Se
       { receiver: 'callable', url: callableForClients },
       { receiver: 'go', url: `${clientGateUrl}/fsl-client-logs`, token: IDENTITY_TOKEN },
     ],
-    { base: ulid(), appId: APP_ID, releaseId: RELEASE_ID },
+    {
+      base: ulid(),
+      appId: APP_ID,
+      releaseId: RELEASE_ID,
+      androidBuildEnv: {
+        FSL_UPLOAD_MAPS: 'on',
+        FSL_GCLOUD: fakeGcloud(path.join(folder, 'gcloud'), uploaded),
+        FIREBASE_STORAGE_BUCKET: BUCKET,
+        GOOGLE_APPLICATION_CREDENTIALS: '',
+        FIREBASE_SERVICE_ACCOUNT_PATH: '',
+      },
+    },
   )
   const { clients: finished, problems } = await started.finished
   for (const { client, notRun } of problems) if (notRun) console.log(`  NOT RUN: the ${client} client, because ${notRun}`)
@@ -424,8 +464,10 @@ async function main(folder: string, children: ChildProcess[], listening: http.Se
     assert(`${who}: the program sent every entry and exited 0`, exitCode === 0, `exit code ${exitCode}`)
     const server = run.receiver === 'go' ? go : callable
     const entries = server.entries.filter((e) => e.metadata?.labels?.smokeRunId === run.runId)
-    await checkClientRun(run, entries, facts, assert)
-    await breakClientChecks(run, entries, facts)
+    const readsAndroidStacks = run.client === 'android' && run.receiver === 'callable'
+    const factsOfTheRun = readsAndroidStacks ? { ...facts, readCrashFrames: crashFramesOfTheAndroidApp() } : facts
+    await checkClientRun(run, entries, factsOfTheRun, assert)
+    await breakClientChecks(run, entries, factsOfTheRun)
   }
 
   console.log('\n  --- the local log file, read back after restarts ---')

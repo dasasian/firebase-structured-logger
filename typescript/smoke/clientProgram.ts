@@ -12,6 +12,8 @@ export interface ClientSettings {
   base: string
   appId: string
   releaseId: string
+  /** Variables for the build of the Android app, such as those that make it upload its R8 map. */
+  androidBuildEnv?: Record<string, string>
 }
 
 export interface FinishedClient {

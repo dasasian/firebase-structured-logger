@@ -1,0 +1,51 @@
+{
+  "promise": "With no map of the build that fsl can read, the entry is written as it came.",
+  "setup": {
+    "appId": "server-app"
+  },
+  "stored": {},
+  "steps": [
+    {
+      "do": "receive",
+      "entry": {
+        "message": "The app crashed",
+        "severity": "ERROR",
+        "labels": {
+          "appId": "example-app",
+          "releaseId": "1.4+7",
+          "platform": "android",
+          "errorType": "Declined"
+        },
+        "jsonPayload": {
+          "error": {
+            "message": "the card was declined",
+            "name": "Declined",
+            "stack": "example.shop.b: the card was declined\n\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:5)\n\tat example.shop.Checkout.main(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:7)\nCaused by: java.lang.IllegalStateException: percent is 120\n\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\n\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:3)\n\t... 1 more"
+          }
+        }
+      },
+      "answer": 204
+    }
+  ],
+  "lines": [
+    {
+      "severity": "ERROR",
+      "message": "The app crashed",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.4+7",
+        "platform": "android",
+        "errorType": "Declined"
+      },
+      "error": {
+        "message": "the card was declined",
+        "stack": "example.shop.b: the card was declined\n\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:5)\n\tat example.shop.Checkout.main(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:7)\nCaused by: java.lang.IllegalStateException: percent is 120\n\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\n\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:3)\n\t... 1 more"
+      },
+      "reportedAs": {
+        "service": "example-app",
+        "version": "1.4+7"
+      }
+    }
+  ],
+  "files": []
+}

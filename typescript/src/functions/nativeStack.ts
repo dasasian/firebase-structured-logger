@@ -119,7 +119,8 @@ async function lookUp(
   const binaries = new Map<string, Build>(lines.flatMap((line) => (line ? [[line.uuid, line]] : [])))
   for (const [name, piece] of pieces) {
     if (read.get(name)!.missing && appBuilds.has(piece.uuid)) {
-      warnNoBuildMap(binaries.get(piece.uuid)!, String(piece.number), bucket, prefix)
+      const of = `'${binaries.get(piece.uuid)!.binary}'`
+      warnNoBuildMap(piece.uuid, of, 'its lines of the call stack stay addresses', String(piece.number), bucket, prefix)
     }
   }
   return lines.map((line, i) => {

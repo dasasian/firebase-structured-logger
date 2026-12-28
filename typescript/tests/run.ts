@@ -54,6 +54,7 @@ const SUITES: Suite[] = [
   { name: 'expressMount', emulator: true },
   { name: 'httpsLogFunction', emulator: true },
   { name: 'receiver' },
+  { name: 'shortenedStack' },
   { name: 'savesAreWaitedFor' },
   { name: 'symbolication', emulator: true, ownFolder: true },
   { name: 'publicApi', emulator: true },

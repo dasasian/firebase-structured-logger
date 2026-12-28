@@ -142,7 +142,7 @@ export async function runAndroidClient(
 ): Promise<{ problem?: ClientProblem; finished: FinishedClient[] }> {
   const tools = await findTools()
   if (typeof tools === 'string') return { problem: { client: 'android', notRun: tools }, finished: [] }
-  const env = { ...process.env, JAVA_HOME: tools.java, ANDROID_HOME: tools.sdk }
+  const env = { ...process.env, ...settings.androidBuildEnv, JAVA_HOME: tools.java, ANDROID_HOME: tools.sdk }
   const building = execFileAsync('./gradlew', ['--console=plain', '-q', ':live:assembleRelease'], {
     cwd: GRADLE_PROJECT, env, maxBuffer: 64 * 1024 * 1024,
   }).then(() => undefined, whatTheBuildPrinted)

@@ -89,7 +89,10 @@ stands for the text.
 
 A case with `files`, also an empty list, gives the receiver a bucket; a case without it has none.
 `stored` is what that bucket holds before the first step, each object's name and its JSON, such as the maps of
-an iOS build: `{"sourcemaps/<UUID>/0.map": {"version": 3, "x_fsl": 1, …}}`. These are not among `files`.
+an iOS build: `{"sourcemaps/<UUID>/0.map": {"version": 3, "x_fsl": 1, …}}`, or the pieces of an Android
+build's R8 map, `{"sourcemaps/<id>/97.map": {"x_fsl": 1, "classes": …, "files": …}}`, those of
+`go/testdata/r8maps/`; an Android case leaves the empty pieces out unless a line needs one. These are not
+among `files`.
 `setup.saves` is `"fail"` when every save must fail. A save takes a moment, and `files` lists every
 object that was saved by the time of the answers, not one saved after: a receiver answers once its
 files are saved. They are under `logAttachments/<logId>/<name>`:
