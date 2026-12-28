@@ -561,7 +561,7 @@ fun ReportAProblem(screenshot: ByteArray?) {
 
 ### Gives
 - `FSL.enableCrashReports()` sends what ends the app, at the next start: an error in Kotlin or Java that nothing caught, the app not responding, and a crash in native code.
-- Each is an `ERROR` with the trail, screen, labels and release of the run it ended: `The app crashed` with `errorCategory="crash"`, or `The app froze`. A freeze the person waited out, or ended without "Close app", is not reported.
+- Each is an `ERROR` with the trail, screen, labels and release of the run it ended: `The app crashed` with `errorCategory="crash"`, or `The app froze`. A freeze the person waited out, or ended without "Close app", is not reported. Android does not hand over the stack of every crash in native code, least of all version 12 on a slow phone: that one is `Crash: crash`, with its trail.
 - For errors nothing catches it sets the process's uncaught exception handler, which calls the one set before, so another crash reporter keeps working.
 - `attachments` is asked once for each report, off the main thread and never under `NOT_GRANTED`, for files to send with it. It gets the report as a `LogPayload` with the labels of the run that ended. A report waits a minute for it at most.
 

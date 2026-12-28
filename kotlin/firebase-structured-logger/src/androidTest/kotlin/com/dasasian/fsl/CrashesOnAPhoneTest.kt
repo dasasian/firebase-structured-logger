@@ -3,6 +3,7 @@ package com.dasasian.fsl
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Intent
+import android.os.Build
 import android.util.Base64
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
@@ -44,11 +45,21 @@ class CrashesOnAPhoneTest {
         val entry = dieAndStartAgain(NativeCrashingApp::class.java, ":segfaults", ApplicationExitInfo.REASON_CRASH_NATIVE)
         val error = entry.getJSONObject("jsonPayload").getJSONObject("error")
         assertEquals("The app crashed", entry.getString("message"))
-        assertEquals("SIGSEGV", entry.labels().getString("errorType"))
         assertEquals("crash", entry.labels().getString("errorCategory"))
-        assertTrue(error.getString("stack").startsWith("SIGSEGV: crash\n    at "))
-        assertTrue("libc.so " in error.getString("nativeStack"))
+        if (didAndroidHandOverTheStackOf(":segfaults")) {
+            assertEquals("SIGSEGV", entry.labels().getString("errorType"))
+            assertTrue(error.getString("stack").startsWith("SIGSEGV: crash\n    at "))
+            assertTrue("libc.so " in error.getString("nativeStack"))
+        } else {
+            assertEquals("Only Android 12 gives up after a second", Build.VERSION_CODES.S, Build.VERSION.SDK_INT)
+            assertEquals("Crash: crash", error.getString("stack"))
+        }
     }
+
+    private fun didAndroidHandOverTheStackOf(process: String): Boolean =
+        endsOf(context.packageName + process)
+            .first { it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE }
+            .traceInputStream?.use { it.read() != -1 } == true
 
     private fun JSONObject.labels() = getJSONObject("labels")
 

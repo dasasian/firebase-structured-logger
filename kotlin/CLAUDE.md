@@ -150,6 +150,12 @@ own code, a library or compiled Kotlin and Java, or else the first: `at libpay.s
 `<binary> <build id> 0x<offset> pc`, with `-` where there is no build id. Android's build id is not a UUID, so the
 receivers leave these lines as they are. `abort_message` is not read: it can hold anything.
 
+**Android does not always hand over the tombstone.** It gives it to the app only when the app's end was noted close
+enough after the crash: 1 second on Android 12, 5 on 13 and 14, and writing the stack comes in between, which a slow
+device needs longer for. Such a crash is reported as `Crash: crash`, with its trail and labels and no place. An app
+whose code in native libraries crashes twice within a minute has its second crash recorded as an uncaught error, with
+no tombstone, and that one is not reported: nothing says that it was one.
+
 `attachments` is the function that iOS has, asked at the next start under the same rules: once for each report,
 on a thread of its own, oldest first, never when consent is `NOT_GRANTED`. The report is on disk before the call
 and held for a minute at most. A function that throws costs the files and not the report.
@@ -180,7 +186,8 @@ tasks.withType<com.dasasian.fsl.gradle.FslMapTask>().configureEach {
 
 The plugin is the Gradle build in `firebase-structured-logger-gradle-plugin/`, which this project includes.
 `../gradlew test` there runs its tests: they build a small app with a fake `gcloud` and take about half a
-minute, with no device.
+minute, with no device. Gradle does not watch files in them: a test changes the build file and builds at once, and
+Gradle, told of a change a moment late, used the file from before it.
 
 **R8 names each build itself, and fsl uses that name.** It writes the build's id into its mapping file and into every
 shortened line of a stack, `at h6.f(r8-map-id-2ee5…:3)`, the id being 64 hex characters. So the plugin only uploads,
