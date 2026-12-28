@@ -60,6 +60,6 @@ class FreezingApp : VictimApp() {
 
 class NativeCrashingApp : VictimApp() {
     override fun die() {
-        Os.kill(Process.myPid(), OsConstants.SIGSEGV)
+        Handler(Looper.getMainLooper()).post { Os.kill(Process.myPid(), OsConstants.SIGSEGV) }
     }
 }

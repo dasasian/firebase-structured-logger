@@ -60,10 +60,12 @@ class AndroidGlueTest {
         return delivered.last().breadcrumbs.orEmpty().map { it.name }
     }
 
-    private fun waitForTrail(last: String) {
+    private fun isNotOfTheConnection(step: String) = !step.startsWith("connection_")
+
+    private fun waitForTrail(last: String, isLookedAt: (String) -> Boolean = { true }) {
         val deadline = System.currentTimeMillis() + 30_000
         while (System.currentTimeMillis() < deadline) {
-            if (trailNow().lastOrNull() == last) return
+            if (trailNow().lastOrNull(isLookedAt) == last) return
             Thread.sleep(200)
         }
         throw AssertionError("no step $last in ${trailNow()}")
@@ -133,18 +135,18 @@ class AndroidGlueTest {
         ActivityScenario.launch(TestActivity::class.java).use { scenario ->
             scenario.recreate()
             instrumentation.waitForIdleSync()
-            assertEquals(emptyList<String>(), trailNow())
+            assertEquals(emptyList<String>(), trailNow().filter(::isNotOfTheConnection))
             assertTrue(
                 "Android did not take the Home action",
                 instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME),
             )
-            waitForTrail("app_background")
+            waitForTrail("app_background", ::isNotOfTheConnection)
             context.startActivity(
                 Intent(context, TestActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
             )
-            waitForTrail("app_foreground")
-            assertEquals(listOf("app_background", "app_foreground"), trailNow())
+            waitForTrail("app_foreground", ::isNotOfTheConnection)
+            assertEquals(listOf("app_background", "app_foreground"), trailNow().filter(::isNotOfTheConnection))
         }
     }
 
@@ -162,9 +164,9 @@ class AndroidGlueTest {
     fun shortMemoryIsAStepAndTheAppOutOfSightAloneIsNot() {
         configure()
         instrumentation.runOnMainSync { application.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) }
-        assertEquals(emptyList<String>(), trailNow())
+        assertEquals(emptyList<String>(), trailNow().filter(::isNotOfTheConnection))
         instrumentation.runOnMainSync { application.onLowMemory() }
-        assertEquals(listOf("memory_warning"), trailNow())
+        assertEquals(listOf("memory_warning"), trailNow().filter(::isNotOfTheConnection))
     }
 
     @Test

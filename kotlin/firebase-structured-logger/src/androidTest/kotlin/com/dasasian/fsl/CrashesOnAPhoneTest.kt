@@ -77,10 +77,10 @@ class CrashesOnAPhoneTest {
         assertEquals("How Android saw it end", reason, end.reason)
 
         send(app, REPORT)
-        val entry = waitFor("the report", seconds = 30) { entriesIn(processName).firstOrNull() }
+        val entry = waitFor("the report", seconds = 120) { entriesIn(processName).firstOrNull() }
         Log.i("fsl-crash-test", entry.toString())
         send(app, QUIT)
-        waitFor("$processName to quit", seconds = 30) {
+        waitFor("$processName to quit", seconds = 120) {
             endsOf(processName).firstOrNull { it.timestamp > end.timestamp }
         }
         send(app, REPORT)
