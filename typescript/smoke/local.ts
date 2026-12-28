@@ -261,6 +261,8 @@ function clientBreakages(run: ClientRun): Breakage[] {
     { what: 'no nativeStack', failingCheck: 'has a nativeStack', onlyFor: ['ios'], break: (e) => change(e, isFullCopy, (entry) => void delete entry.data!.error!.nativeStack) },
     { what: 'a shortened name of the error class', failingCheck: 'kept the name of its error class', onlyFor: ['android'], break: (e) => change(e, isFullCopy, (entry) => void (labels(entry).errorType = 'b')) },
     { what: 'a stack with no build', failingCheck: 'names its shortened build', onlyFor: ['android'], break: (e) => change(e, isFullCopy, (entry) => void (entry.data!.stack_trace = entry.data!.stack_trace!.replace(/r8-map-id-/g, ''))) },
+    { what: 'no route from the router', failingCheck: 'the route and the path', onlyFor: ['android'], break: (e) => change(e, isFeedback, (entry) => void delete labels(entry).route) },
+    { what: 'a path with no value', failingCheck: 'the route and the path', onlyFor: ['android'], break: (e) => change(e, isSummary, (entry) => void (labels(entry).path = '/checkout/:order')) },
   ]
 }
 

@@ -10,6 +10,7 @@ internal class Settings(intent: Intent) {
     private val given = intent
 
     val url = required("url")
+    val router = Router.valueOf(required("router").uppercase())
     val form = ReceiverForm.valueOf(required("form").uppercase())
     val token: String? = intent.getStringExtra("token")
     val appId = required("appId")

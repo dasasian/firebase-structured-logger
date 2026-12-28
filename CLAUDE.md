@@ -28,7 +28,7 @@ needs a Mac with Xcode, and `npm test` does not.
 The Android library is the Gradle project in `kotlin/`, with its design in `kotlin/CLAUDE.md`. It needs a JDK and
 the Android SDK (`JAVA_HOME`, `ANDROID_HOME`), and `npm test` needs neither. `./gradlew testDebugUnitTest` runs
 its logic tests and the shared cases on the Mac, `./gradlew connectedDebugAndroidTest` what only Android has, on
-the emulator or phone that is connected, and `./gradlew assembleRelease` builds the two libraries.
+the emulator or phone that is connected, and `./gradlew assembleRelease` builds the libraries.
 
 **TypeScript 6, not 7, on purpose.** Both were tried against this repo: the emitted `.js`
 is byte-identical across 5.9, 6.0 and 7.0, and 7 changes only quote style in one `.d.ts`.

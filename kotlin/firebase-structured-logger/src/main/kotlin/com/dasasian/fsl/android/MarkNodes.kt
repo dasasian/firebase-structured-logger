@@ -46,7 +46,9 @@ internal abstract class MarkNode :
         }
     }
 
-    protected abstract fun tellShown(client: FSLClient, enclosing: List<Any>, window: Any?)
+    protected open val isOfRouter: Boolean get() = false
+
+    protected abstract fun tellShown(client: FSLClient, enclosing: List<Any>, window: Any?, owner: Any?)
 
     protected abstract fun tellChanged(client: FSLClient)
 
@@ -72,6 +74,7 @@ internal abstract class MarkNode :
             show()
         } else {
             awaited = lifecycle
+            if (isOfRouter) FSLClient.shared.routerScreenAwaited(this)
             lifecycle.addObserver(showWhenResumed)
         }
     }
@@ -98,13 +101,19 @@ internal abstract class MarkNode :
             enclosing += it
             true
         }
+        val lifecycleOwner = lifecycleOwner()
+        if (!isOfRouter) enclosing += lifecycleOwner
         isShown = true
-        tellShown(FSLClient.shared, enclosing, activity)
+        tellShown(FSLClient.shared, enclosing, activity, lifecycleOwner.takeUnless { it === activity })
     }
 
     private fun stopAwaiting() {
-        awaited?.removeObserver(showWhenResumed)
+        val lifecycle = awaited ?: return
+        lifecycle.removeObserver(showWhenResumed)
         awaited = null
+        if (isOfRouter && !isShown && lifecycle.currentState != Lifecycle.State.RESUMED) {
+            FSLClient.shared.routerScreenNoLongerAwaited(this)
+        }
     }
 }
 
@@ -112,19 +121,24 @@ internal abstract class MarkNode :
  * For a new configuration, or destroyed by the system to be made again when the person returns.
  * Compose lets go of its marks once the lifecycle says destroyed, before `isDestroyed` does.
  */
-private val Activity.isBeingMadeAnew: Boolean
+internal val Activity.isBeingMadeAnew: Boolean
     get() = isChangingConfigurations ||
         (!isFinishing && (this as? LifecycleOwner)?.lifecycle?.currentState == Lifecycle.State.DESTROYED)
 
-private tailrec fun Context.activity(): Activity? = when (this) {
+internal tailrec fun Context.activity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.activity()
     else -> null
 }
 
-internal class ScreenMarkNode(var screen: NamedScreen, var coversTheOthers: Boolean) : MarkNode() {
-    override fun tellShown(client: FSLClient, enclosing: List<Any>, window: Any?) =
-        client.screenAppeared(this, screen, enclosing, coversTheOthers, window)
+internal class ScreenMarkNode(
+    var screen: NamedScreen,
+    var coversTheOthers: Boolean,
+    override val isOfRouter: Boolean,
+) : MarkNode() {
+    override fun tellShown(client: FSLClient, enclosing: List<Any>, window: Any?, owner: Any?) =
+        client.screenAppeared(
+            this, screen, enclosing, coversTheOthers, window, isOfRouter, owner.takeIf { isOfRouter })
 
     override fun tellChanged(client: FSLClient) = client.screenChanged(this, screen, coversTheOthers)
 
@@ -132,7 +146,7 @@ internal class ScreenMarkNode(var screen: NamedScreen, var coversTheOthers: Bool
 }
 
 internal class ViewMarkNode(var name: String) : MarkNode() {
-    override fun tellShown(client: FSLClient, enclosing: List<Any>, window: Any?) =
+    override fun tellShown(client: FSLClient, enclosing: List<Any>, window: Any?, owner: Any?) =
         client.viewAppeared(this, name, enclosing, window)
 
     override fun tellChanged(client: FSLClient) = client.viewChanged(this, name)
@@ -140,9 +154,12 @@ internal class ViewMarkNode(var name: String) : MarkNode() {
     override fun tellGone(client: FSLClient) = client.viewDisappeared(this)
 }
 
-internal data class ScreenMarkElement(val screen: NamedScreen, val coversTheOthers: Boolean) :
-    ModifierNodeElement<ScreenMarkNode>() {
-    override fun create(): ScreenMarkNode = ScreenMarkNode(screen, coversTheOthers)
+internal data class ScreenMarkElement(
+    val screen: NamedScreen,
+    val coversTheOthers: Boolean,
+    val isOfRouter: Boolean = false,
+) : ModifierNodeElement<ScreenMarkNode>() {
+    override fun create(): ScreenMarkNode = ScreenMarkNode(screen, coversTheOthers, isOfRouter)
 
     override fun update(node: ScreenMarkNode) {
         node.screen = screen

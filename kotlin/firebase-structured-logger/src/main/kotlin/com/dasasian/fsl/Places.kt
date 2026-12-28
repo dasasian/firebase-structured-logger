@@ -8,6 +8,9 @@ internal data class NamedScreen(val name: String, val route: String? = null, val
         }
 
     companion object {
+        fun of(labels: NavigationLabels): NamedScreen? =
+            labels.screen?.let { NamedScreen(it, labels.route, labels.path) }
+
         /** `path` is `route` with each `:key` replaced by the next of `ids`. */
         fun of(name: String, route: String?, ids: List<String>): NamedScreen {
             val idsLeft = ArrayDeque(ids)
@@ -31,8 +34,11 @@ internal class Places {
         var order: Int,
         var window: Any?,
         var coversTheOthers: Boolean = false,
+        val isOfRouter: Boolean = false,
+        val owner: Any? = null,
     ) {
         var isLeaving = false
+        var hasLeftItsRouter = false
     }
 
     private class NamedByCall(val screen: NamedScreen, val order: Int)
@@ -40,6 +46,7 @@ internal class Places {
     private val screens = LinkedHashMap<Any, Mark<NamedScreen>>()
     private val views = LinkedHashMap<Any, Mark<String>>()
     private val coveredWindows = HashSet<Any>()
+    private val awaitedOfRouters = HashSet<Any>()
     private var namedByCall: NamedByCall? = null
     private var appearances = 0
     private var screenOfTheLastStep: NamedScreen? = null
@@ -60,7 +67,9 @@ internal class Places {
                 named = null
             }
             val screensWithAnotherInside = candidates.values.flatMapTo(HashSet()) { it.enclosing }
-            val innermost = candidates.filterKeys { it !in screensWithAnotherInside }.values.map { NamedByCall(it.value, it.order) }
+            val innermost = candidates
+                .filter { (id, mark) -> id !in screensWithAnotherInside && mark.owner.let { it == null || it !in screensWithAnotherInside } }
+                .values.map { NamedByCall(it.value, it.order) }
             return (innermost + listOfNotNull(named)).maxByOrNull { it.order }?.screen
         }
 
@@ -89,11 +98,42 @@ internal class Places {
      * A mark that is leaving, with the same content, is taken to be this one come back, and this
      * one takes its place in the order.
      */
-    fun showScreen(id: Any, screen: NamedScreen, enclosing: List<Any>, coversTheOthers: Boolean, atMillis: Long, window: Any? = null) {
+    fun showScreen(
+        id: Any,
+        screen: NamedScreen,
+        enclosing: List<Any>,
+        coversTheOthers: Boolean,
+        atMillis: Long,
+        window: Any? = null,
+        isOfRouter: Boolean = false,
+        owner: Any? = null,
+    ) {
+        if (isOfRouter) {
+            awaitedOfRouters.remove(id)
+            screens.values.removeAll { it.hasLeftItsRouter }
+        }
         val order = takeOrderOfLeaving(screens) { it.value == screen && it.coversTheOthers == coversTheOthers }
-        screens[id] = Mark(screen, enclosing, order, window, coversTheOthers)
+        screens[id] = Mark(screen, enclosing, order, window, coversTheOthers, isOfRouter, owner)
         screenChangedAt = atMillis
     }
+
+    fun awaitRouterScreen(id: Any) {
+        awaitedOfRouters.add(id)
+    }
+
+    fun stopAwaitingRouterScreen(id: Any) {
+        awaitedOfRouters.remove(id)
+    }
+
+    /** What a router no longer shows goes now, unless its next screen is still to come. */
+    fun forgetScreensThatLeftTheirRouter(atMillis: Long) {
+        if (awaitedOfRouters.isEmpty() && screens.values.removeAll { it.hasLeftItsRouter }) screenChangedAt = atMillis
+    }
+
+    private fun isOfOrInsideARouter(mark: Mark<*>): Boolean =
+        mark.isOfRouter || screens.any { (id, screen) ->
+            screen.isOfRouter && (id in mark.enclosing || screen.owner?.let { it in mark.enclosing } == true)
+        }
 
     fun changeScreen(id: Any, screen: NamedScreen, coversTheOthers: Boolean, atMillis: Long) {
         val mark = screens[id] ?: return
@@ -102,8 +142,16 @@ internal class Places {
         screenChangedAt = atMillis
     }
 
+    /** A router's screen, and one inside it, stays until [forgetScreensThatLeftTheirRouter]. */
     fun hideScreen(id: Any, atMillis: Long) {
-        if (screens.remove(id) != null) screenChangedAt = atMillis
+        val mark = screens[id] ?: return
+        if (isOfOrInsideARouter(mark) && isOnShow(mark)) {
+            mark.hasLeftItsRouter = true
+            mark.window = null
+        } else {
+            screens.remove(id)
+            screenChangedAt = atMillis
+        }
     }
 
     fun showView(id: Any, name: String, enclosing: List<Any>, window: Any? = null) {
@@ -180,6 +228,7 @@ internal class Places {
         screens.clear()
         views.clear()
         coveredWindows.clear()
+        awaitedOfRouters.clear()
         namedByCall = null
         screenOfTheLastStep = null
         screenChangedAt = null

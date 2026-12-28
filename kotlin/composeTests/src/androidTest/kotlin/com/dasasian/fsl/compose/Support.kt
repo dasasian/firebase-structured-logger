@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.Choreographer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -108,6 +109,28 @@ abstract class MarkTestCase {
         while (actual() != expected && System.currentTimeMillis() < deadline) Thread.sleep(50)
         assertEquals(expected, actual())
     }
+
+    /** The `screen` label at each frame from now on. */
+    protected fun screensFromNow(): () -> List<String?> {
+        val seen = mutableListOf<String?>()
+        var isWanted = true
+        onMain {
+            val eachFrame = object : Choreographer.FrameCallback {
+                override fun doFrame(frameTimeNanos: Long) {
+                    if (!isWanted) return
+                    seen += screen
+                    Choreographer.getInstance().postFrameCallback(this)
+                }
+            }
+            Choreographer.getInstance().postFrameCallback(eachFrame)
+        }
+        return {
+            onMain { isWanted = false }
+            seen.distinct()
+        }
+    }
+
+    protected fun place(): Triple<String?, String?, String?> = Triple(screen, label("route"), label("path"))
 
     protected fun entryNow(): LogPayload {
         FSL.sendFeedback("now")

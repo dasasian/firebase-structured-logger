@@ -114,11 +114,42 @@ public final class com/dasasian/fsl/LogSeverity : java/lang/Enum {
 	public static fun values ()[Lcom/dasasian/fsl/LogSeverity;
 }
 
+public final class com/dasasian/fsl/NavigationLabels {
+	public static final field $stable I
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/dasasian/fsl/NavigationLabels;
+	public static synthetic fun copy$default (Lcom/dasasian/fsl/NavigationLabels;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/dasasian/fsl/NavigationLabels;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPath ()Ljava/lang/String;
+	public final fun getRoute ()Ljava/lang/String;
+	public final fun getScreen ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/dasasian/fsl/RateLimitConfig {
 	public static final field $stable I
 	public fun <init> ()V
 	public fun <init> (IIIII)V
 	public synthetic fun <init> (IIIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public final class com/dasasian/fsl/RouterAccess {
+	public static final field $stable I
+	public static final field INSTANCE Lcom/dasasian/fsl/RouterAccess;
+	public final fun labelsOfRoute (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lcom/dasasian/fsl/NavigationLabels;
+	public final fun mark (Landroidx/compose/ui/Modifier;Lcom/dasasian/fsl/NavigationLabels;)Landroidx/compose/ui/Modifier;
+	public final fun nameOfSerial (Ljava/lang/String;)Ljava/lang/String;
+	public final fun patternOfSerial (Ljava/lang/String;)Ljava/lang/String;
+	public final fun screenAwaited (Ljava/lang/Object;)V
+	public final fun screenGone (Landroidx/lifecycle/LifecycleOwner;Landroid/content/Context;)V
+	public final fun screenNoLongerAwaited (Ljava/lang/Object;)V
+	public final fun screenShown (Landroidx/lifecycle/LifecycleOwner;Lcom/dasasian/fsl/NavigationLabels;Landroidx/lifecycle/LifecycleOwner;Landroid/content/Context;)V
 }
 
 public final class com/dasasian/fsl/TestingAccess {

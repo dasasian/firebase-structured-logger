@@ -1,0 +1,5 @@
+public final class com/dasasian/fsl/navigation3/FSLNavigation3 {
+	public static final fun fslScreens (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Lkotlin/jvm/functions/Function1;
+	public static synthetic fun fslScreens$default (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lkotlin/jvm/functions/Function1;
+}
+

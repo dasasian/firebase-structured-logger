@@ -206,6 +206,16 @@ serializable route is called, its serial name, stays, and so does the text of a 
 | the typed `Search(query = "tea")`, where `query` has a default | `Search` | `/search` | `/search` |
 | the text `order/{id}` | `/order/:id` | `/order/:id` | `/order/42` |
 
+**The name of a serializable route is its serial name without the package.** The package is what stands before the
+first part that begins with a capital, so a sealed group keeps its name, `Admin.Users`, and a serial name with no
+capital is taken whole. `route` is that name with each part's first letter small, `/admin/users`, then `/:name` for
+each value the path takes.
+
+**Which routes of Navigation 2 are text is read from the destination's number.** A `@SerialName("Checkout")` and a
+text route `Checkout` look the same. Navigation numbers a destination with a text route by the hash of
+`android-app://androidx.navigation/` and that text, and a serializable one by its serializer, in 2.7.0 and in 2.10.2.
+The device tests of a serial name with no dot hold this.
+
 A text route has no name, so `screen` is the pattern, as on the web. A name made from its first word would be a guess.
 A key of Navigation 3 that is not serializable, and that `adjust` does not name, names nothing, with one line in
 logcat. Its `toString` is not used: an app can write anything into it.
@@ -214,6 +224,28 @@ logcat. Its `toString` is not used: an app can write anything into it.
 a list is left out, as the web leaves out the query. fsl does not judge which value is personal: the app decides,
 with `adjust`, which is given the router's answer and returns the one to use, as on the web. The guide says that an
 email in a route is in the logs.
+
+A value is percent-encoded as the web's `encodeURIComponent` does it, an enum is its name, and no value is `null`. A
+type of the app's own has no text that is sure to be its place in a path, so it stays `:name`. A value can be a part
+of a segment, as in `file-{id}.pdf`.
+
+**`adjust` also gets the back stack entry, or the key,** which the web's does not need: a key that is not serializable
+can be named from nothing else. It runs once for each screen shown. With no `screen` in its answer the router names
+nothing. If it throws, the router's answer is used, with one warning.
+
+An enum in a typed route of Navigation 2 needs `-keepnames enum` for the app's own release build. That is
+Navigation's rule, without which the app crashes, so fsl's rules file has nothing for it. The same
+is so for a serializable key or route whose companion object has a name: with `kotlinx.serialization` before 1.10,
+R8 removes the way to its serializer, and Navigation 3 crashes when it saves its state. From 1.10 it works.
+
+**A router's last screen stays until its next one is shown.** A tab that is saved and restored, and one pane of two
+that changes, take the old screen down before the new one is resumed. In between, a screen beneath, the other pane or
+none at all would be in front, and each would be a step. So a screen the router takes down is kept while another is
+awaited. A mark inside it stays with it.
+
+**A redirect is one step, its destination, with one exception.** Navigation 2.7 resumes the first destination of a
+`NavHost` before anything in it runs, so a redirect from there is two steps. It was on screen, and fsl waits for no
+second frame to find out whether it stays.
 
 Two mechanisms, because the routers differ. In Navigation 3 fsl wraps the content of each entry in a mark. Navigation 2
 lets nobody wrap every destination, so fsl follows the lifecycle of each one, and a mark knows which it is
@@ -231,6 +263,15 @@ name holds no id and no person's data.
 The logic is plain Kotlin and is tested on the Mac with no emulator, the shared cases among it. What only Android has
 runs on an emulator: the marks, a real crash, a real freeze, the connection, the background. Before a release that is
 Android 12 and the newest one.
+
+A `NavDisplay` inside a destination of Navigation 2 names the entry because its screen is shown last: fsl cannot tell
+that one is inside the other. A device test holds it.
+
+The routers' device tests are in `composeTests` too. `-PcomposeInTests=oldest` runs Navigation 2.7.0, and the text
+routes only, since typed routes came with 2.8.0 and Navigation 3 needs a newer Compose. `-Pnavigation2=2.8.0` and
+`-Pnavigation3=1.0.0` run the oldest versions that have them; before a release, those too. The live app names its
+screens through Navigation 2 on the way to the Firebase function and through Navigation 3 on the way to the Go
+server, both with typed routes, so the names are checked in a shortened build.
 
 The marks' device tests are a module of their own, `composeTests`, which calls only what an app can call. It runs on the
 newest Compose, and with `-PcomposeInTests=oldest` on 1.6.0; before a release, both. A change to what keeps the marks
@@ -251,7 +292,8 @@ machine with no Android SDK, no emulator or no Java the leg is reported as not r
 and `resetSession()`. A test pins every public name.
 
 The Gradle project is this folder. The logic is plain Kotlin behind `Clock`, `Folder` and `Platform`, and
-`android/` holds what only Android has. The public names of both modules are pinned in each one's
+`android/` holds what only Android has. The routers' libraries are `firebase-structured-logger-navigation2` and `-navigation3`. The public names of each module
+are pinned in its own
 `api/public-names.api`, which `PublicNamesTest` holds them against. The binary compatibility check that Kotlin's
 own Gradle plugin brings reads no class of an Android library with the Kotlin that is built into the Android
 plugin, so the test reads the compiled classes with the validator's library.
@@ -303,7 +345,26 @@ class LogPayload.Breadcrumb { val timestamp: Long; val type: Kind; val name: Str
 enum class LogPayload.Breadcrumb.Kind { NAV, ACTION, STATE, ERROR }
 class LogPayload.ErrorPayload { val message: String; val stack: String; val name: String; val cause: String? }
 
+data class NavigationLabels(screen: String? = null, route: String? = null, path: String? = null)   // a router's answer
+
 @InternalFslApi object TestingAccess { suspend fun settled(); fun resetSession() }   // for the testing library
+@InternalFslApi object RouterAccess { labelsOfRoute, nameOfSerial, patternOfSerial, screenAwaited,
+                                      screenNoLongerAwaited, screenShown, screenGone, mark }   // for the router libraries
+```
+
+In `com.dasasian.fsl.navigation2`, from `firebase-structured-logger-navigation2`, which takes Navigation 2.7.0 or newer:
+
+```kotlin
+@Composable fun fslScreens(navController: NavController,
+                           adjust: ((NavigationLabels, NavBackStackEntry) -> NavigationLabels)? = null)
+```
+
+In `com.dasasian.fsl.navigation3`, from `firebase-structured-logger-navigation3`, which takes Navigation 3 1.0.0 or
+newer and `compileSdk` 36:
+
+```kotlin
+fun <T : Any> fslScreens(entryProvider: (T) -> NavEntry<T>,
+                         adjust: ((NavigationLabels, T) -> NavigationLabels)? = null): (T) -> NavEntry<T>
 ```
 
 `trace` and `step` are inline, so one function serves a coroutine and plain code, and the closure runs where the

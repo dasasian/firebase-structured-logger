@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.navigation3.runtime.NavKey
 import com.dasasian.fsl.Consent
 import com.dasasian.fsl.FSL
 import com.dasasian.fsl.LogSeverity
@@ -20,6 +21,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val ATTEMPTS_PER_PATH = 4
 private const val SENT_IN_FRONT = 7
 private const val SUMMARIES = 2
+private const val ORDER = 42
 private val TIME_ALLOWED = 90.seconds
 
 internal sealed class CheckoutError(message: String) : Exception(message) {
@@ -32,10 +34,11 @@ internal sealed class CheckoutError(message: String) : Exception(message) {
 internal class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { ScreenOfTheVisit() }
+        val settings = Settings(intent)
+        setContent { ScreensOfTheVisit(settings.router) }
         if (hasStarted) return
         hasStarted = true
-        LiveRun(applicationContext, Settings(intent)).start()
+        LiveRun(applicationContext, settings).start()
     }
 
     private companion object {
@@ -88,8 +91,8 @@ private class LiveRun(private val context: Context, private val settings: Settin
      * last screen tell one repeat from another.
      */
     private suspend fun arriveAtCheckout(firstAction: String, attempt: Int) {
-        show("Cart")
-        show("Checkout")
+        show(Cart, "Cart")
+        show(Checkout(ORDER), "Checkout")
         FSL.bc.action(firstAction)
         FSL.bc.action("tap_place_order")
         try {
@@ -99,9 +102,9 @@ private class LiveRun(private val context: Context, private val settings: Settin
         }
     }
 
-    private suspend fun show(screen: String) {
+    private suspend fun show(screen: NavKey, named: String) {
         screenOfTheVisit.value = screen
-        check(isSoInTime { FSL.currentPlaceLabels()["screen"] == screen }) { "the screen $screen was not shown" }
+        check(isSoInTime { FSL.currentPlaceLabels()["screen"] == named }) { "the screen $named was not shown" }
     }
 
     private fun leaveForTheHomeScreen() = context.startActivity(

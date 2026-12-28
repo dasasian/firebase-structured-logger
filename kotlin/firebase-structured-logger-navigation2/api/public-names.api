@@ -1,0 +1,4 @@
+public final class com/dasasian/fsl/navigation2/FSLNavigation2 {
+	public static final fun fslScreens (Landroidx/navigation/NavController;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
+}
+

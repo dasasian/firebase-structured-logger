@@ -116,6 +116,7 @@ async function runOn(emulator: Emulator, destination: Destination, settings: Cli
   const texts = {
     url: destination.url,
     form: destination.receiver === 'callable' ? 'callable' : 'plain',
+    router: destination.receiver === 'callable' ? 'navigation2' : 'navigation3',
     ...(destination.token ? { token: destination.token } : {}),
     appId: settings.appId,
     releaseId: settings.releaseId,

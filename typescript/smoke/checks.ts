@@ -186,6 +186,8 @@ export async function checkClientRun(run: ClientRun, entries: SmokeEntry[], fact
       && String(e.data?.stack_trace ?? '').startsWith(`${ANDROID_APP}.CheckoutError$Declined: `))
   every('every full copy has a stack that names its shortened build', fullCopies, (e) =>
     STACK_LINE_OF_A_SHORTENED_BUILD.test(String(e.data?.stack_trace ?? '')))
+  every('every entry has the route and the path that the router gave its screen', entries, (e) =>
+    labelsOf(e).route === '/checkout/:order' && labelsOf(e).path === '/checkout/42')
 }
 
 export const WORK_TRACE = 'fsl_smoke_work'

@@ -1,10 +1,15 @@
 plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 /** `-PcomposeInTests=oldest` runs the tests on the oldest Compose the library takes. */
 val isOldest = providers.gradleProperty("composeInTests").orNull == "oldest"
+
+/** `-Pnavigation2=2.8.0` and `-Pnavigation3=1.0.0` run the routers' tests on those versions. */
+val navigation2 = providers.gradleProperty("navigation2").orNull ?: if (isOldest) "2.7.0" else "2.10.2"
+val navigation3 = providers.gradleProperty("navigation3").orNull ?: "1.2.2"
 
 android {
     namespace = "com.dasasian.fsl.compose"
@@ -22,6 +27,10 @@ android {
     sourceSets {
         getByName("androidTest") {
             kotlin.directories.add(if (isOldest) "src/androidTestOldest/kotlin" else "src/androidTestNewest/kotlin")
+            if (!isOldest) {
+                val takesOneStrategy = navigation3.startsWith("1.0.")
+                kotlin.directories.add("src/androidTestNavigation3${if (takesOneStrategy) "Old" else "New"}/kotlin")
+            }
         }
     }
     packaging {
@@ -39,8 +48,14 @@ dependencies {
     androidTestImplementation("androidx.compose.animation:animation:$compose")
     androidTestImplementation("androidx.compose.material3:material3:${if (isOldest) "1.2.0" else "1.4.0"}")
     androidTestImplementation("androidx.activity:activity-compose:${if (isOldest) "1.8.2" else "1.13.0"}")
-    androidTestImplementation("androidx.navigation:navigation-compose:${if (isOldest) "2.7.6" else "2.10.2"}")
-    if (!isOldest) androidTestImplementation("androidx.navigation3:navigation3-ui:1.2.2")
+    androidTestImplementation(project(":firebase-structured-logger-navigation2"))
+    androidTestImplementation("androidx.navigation:navigation-compose:$navigation2")
+    if (!isOldest) {
+        androidTestImplementation(project(":firebase-structured-logger-navigation3"))
+        androidTestImplementation("androidx.navigation3:navigation3-ui:$navigation3")
+        androidTestImplementation("androidx.compose.material:material-navigation:1.8.0")
+        androidTestImplementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.7.3")
+    }
     androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     androidTestImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.7.0")

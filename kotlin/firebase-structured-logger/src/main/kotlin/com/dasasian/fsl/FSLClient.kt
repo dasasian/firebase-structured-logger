@@ -154,7 +154,15 @@ internal class FSLClient(
         enclosing: List<Any> = emptyList(),
         coversTheOthers: Boolean = false,
         window: Any? = null,
-    ) = changePlaces { places.showScreen(id, screen, enclosing, coversTheOthers, clock.nowMillis(), window) }
+        isOfRouter: Boolean = false,
+        owner: Any? = null,
+    ) = changePlaces {
+        places.showScreen(id, screen, enclosing, coversTheOthers, clock.nowMillis(), window, isOfRouter, owner)
+    }
+
+    fun routerScreenAwaited(id: Any) = changePlaces { places.awaitRouterScreen(id) }
+
+    fun routerScreenNoLongerAwaited(id: Any) = changePlaces { places.stopAwaitingRouterScreen(id) }
 
     fun screenChanged(id: Any, screen: NamedScreen, coversTheOthers: Boolean = false) =
         changePlaces { places.changeScreen(id, screen, coversTheOthers, clock.nowMillis()) }
@@ -191,7 +199,12 @@ internal class FSLClient(
             change()
             platform
         }
-        val settle = { synchronized(lock) { settleScreen() } }
+        val settle = {
+            synchronized(lock) {
+                places.forgetScreensThatLeftTheirRouter(clock.nowMillis())
+                settleScreen()
+            }
+        }
         device?.runLaterOnMain(settle)
     }
 
