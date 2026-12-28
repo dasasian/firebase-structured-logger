@@ -38,5 +38,20 @@
   "promise": "A class, a method and a line that the map does not hold stay as they came",
   "stack": "java.lang.RuntimeException: unknown\n\tat example.shop.zz.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\n\tat example.shop.Checkout.zz(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\n\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:99)\n\tat example.shop.c.b(r8-map-id-nothing:1)\n\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:2)",
   "written": "java.lang.RuntimeException: unknown\n\tat example.shop.zz.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\n\tat example.shop.Checkout.zz(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\n\tat example.shop.Checkout.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:99)\n\tat example.shop.c.b(r8-map-id-nothing:1)\n\tat example.shop.Checkout.lambda$main$0(Checkout.java:43)"
+ },
+ {
+  "promise": "The constructors of the exception that is thrown are left out of the top of each trace, as the runtime leaves them out",
+  "stack": "example.shop.g: no items\n\tat example.shop.e.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\n\tat example.shop.Checkout.main(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:7)\nCaused by: example.shop.g: again\n\tat example.shop.e.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\n\tSuppressed: example.shop.g: and again\n\t\tat example.shop.e.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)",
+  "written": "example.shop.OrderError$Empty: no items\n\tat example.shop.Order.check(Order.kt:20)\n\tat example.shop.Checkout.main(Checkout.java:48)\nCaused by: example.shop.OrderError$Empty: again\n\tat example.shop.Order.check(Order.kt:20)\n\tSuppressed: example.shop.OrderError$Empty: and again\n\t\tat example.shop.Order.check(Order.kt:20)"
+ },
+ {
+  "promise": "A constructor that is a real place stays: of another class than the thrown one, or below the top of the trace",
+  "stack": "java.lang.IllegalStateException: no cart\n\tat example.shop.e.<init>(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\nCaused by: java.lang.IllegalStateException: no items\n\tat example.shop.e.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\nCaused by: example.shop.g: below a line of the system\n\tat java.util.Objects.requireNonNull(Objects.java:235)\n\tat example.shop.e.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)",
+  "written": "java.lang.IllegalStateException: no cart\n\tat example.shop.Order.<init>(Order.kt:12)\nCaused by: java.lang.IllegalStateException: no items\n\tat example.shop.OrderError.<init>(OrderError.kt:5)\n\tat example.shop.OrderError$Empty.<init>(OrderError.kt:9)\n\tat example.shop.Order.check(Order.kt:20)\nCaused by: example.shop.OrderError$Empty: below a line of the system\n\tat java.util.Objects.requireNonNull(Objects.java:235)\n\tat example.shop.OrderError.<init>(OrderError.kt:5)\n\tat example.shop.OrderError$Empty.<init>(OrderError.kt:9)\n\tat example.shop.Order.check(Order.kt:20)"
+ },
+ {
+  "promise": "A top line that holds only constructors of the thrown exception writes nothing",
+  "stack": "example.shop.g: no items\n\tat example.shop.e.b(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:2)\n\tat example.shop.Checkout.main(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:7)",
+  "written": "example.shop.OrderError$Empty: no items\n\tat example.shop.Checkout.main(Checkout.java:48)"
  }
 ]

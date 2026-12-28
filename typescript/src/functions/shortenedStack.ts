@@ -9,6 +9,7 @@ const FRAMES_OF_A_LINE_AT_MOST = 100
 const LONGEST_LINE_READ = 1000
 const NAMES_ITS_BUILD = '(r8-map-id-'
 const SHORTENED_FRAME = /^(\s*at )([^()]+)\.([^.()]+)\(r8-map-id-([0-9a-f]{64})(?::(\d{1,9}))?\)$/
+const FRAME_OF_ANY_BUILD = /^\s*at /
 const EXCEPTION_LINE = /^(\s*(?:Caused by: |Suppressed: )?)([^\s:()]+)(:.*)?$/
 const EXCEPTION_FURTHER_DOWN = /^\s*(Caused by|Suppressed): /
 const NAME_NO_APP_SHORTENS = /^(java|javax|android|dalvik)\./
@@ -63,6 +64,8 @@ interface Comment extends Rewrite {
 interface OriginalFrame {
   text: string
   synthesized: boolean
+  /** The class the frame is a constructor of. */
+  constructs?: string
 }
 
 /** What one shortened line can stand for: more than one only where the map cannot tell. */
@@ -204,7 +207,11 @@ function meaningsOf(
             : undefined
       const number = originalLine(found, range, line)
       const place = `${sourceFile ?? fileNameOfClass(found.holder)}${number > 0 ? `:${number}` : ''}`
-      return { text: `${found.holder}.${found.name}(${place})`, synthesized: shortened.synthesized.has(found.signature) }
+      return {
+        text: `${found.holder}.${found.name}(${place})`,
+        synthesized: shortened.synthesized.has(found.signature),
+        constructs: found.name === '<init>' ? found.holder : undefined,
+      }
     }),
     rewrites: range.rewrites,
     outline: range.methods.some((found) => shortened.outlines.has(found.signature)),
@@ -369,12 +376,32 @@ function withoutRemovedFrames({ frames, rewrites }: Meaning, thrown: string | un
   return removed <= frames.length ? frames.slice(removed) : frames
 }
 
+/**
+ * The frames of the top line of a trace without the constructors of the exception `thrown`, and of
+ * the classes it extends, which the runtime leaves out of a stack that nothing shortened.
+ */
+function withoutConstructorsOfTheThrown(frames: OriginalFrame[], thrown: string | undefined): OriginalFrame[] {
+  if (thrown === undefined) return frames
+  let end = 0
+  for (let i = 0; i < frames.length && frames[i].constructs !== undefined; i++) {
+    if (frames[i].constructs === thrown) end = i + 1
+  }
+  return frames.slice(end)
+}
+
 /** The lines written for one shortened line, or `null` when it stays as it came. */
-function writtenFor(frame: Frame, meanings: Meaning[], thrown: string | undefined): string[] | null {
+function writtenFor(
+  frame: Frame,
+  meanings: Meaning[],
+  thrown: string | undefined,
+  thrownOnTop: string | undefined,
+): string[] | null {
   const alternatives = new Set(
     meanings.map((meaning) =>
-      withoutRemovedFrames(meaning, thrown)
-        .filter((original) => !original.synthesized)
+      withoutConstructorsOfTheThrown(
+        withoutRemovedFrames(meaning, thrown).filter((original) => !original.synthesized),
+        thrownOnTop,
+      )
         .map((original) => frame.at + original.text)
         .join('\n'),
     ),
@@ -392,10 +419,13 @@ interface Outlined {
 async function writeStack(maps: BuildMaps, scope: string[], sent: string[], lines: Line[]): Promise<string[]> {
   const written: string[] = []
   let thrown: string | undefined
+  let thrownOnTop: string | undefined
   let outlined: Outlined | undefined
   const keepTheOutline = () => {
-    if (outlined) written.push(outlined.text)
+    if (!outlined) return
+    written.push(outlined.text)
     outlined = undefined
+    thrownOnTop = undefined
   }
   for (const [i, text] of sent.entries()) {
     const line = lines[i]
@@ -403,8 +433,10 @@ async function writeStack(maps: BuildMaps, scope: string[], sent: string[], line
       keepTheOutline()
       if (line && 'exception' in line) {
         thrown = await originalClassName(maps, scope, line.exception)
+        thrownOnTop = thrown
         written.push(line.exception.before + thrown + line.exception.after)
       } else {
+        if (FRAME_OF_ANY_BUILD.test(text)) thrownOnTop = undefined
         written.push(text)
       }
       continue
@@ -425,7 +457,8 @@ async function writeStack(maps: BuildMaps, scope: string[], sent: string[], line
       outlined = { text, position: frame.line! }
       continue
     }
-    written.push(...(writtenFor(frame, meanings, thrown) ?? [text]))
+    written.push(...(writtenFor(frame, meanings, thrown, thrownOnTop) ?? [text]))
+    thrownOnTop = undefined
     if (meanings.length > 0) thrown = undefined
   }
   keepTheOutline()

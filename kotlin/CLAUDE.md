@@ -258,6 +258,16 @@ receiver writes for them. The plugin's test holds its pieces to those files, and
 - `com.android.tools.r8.rewriteFrame` with `throws(L<class>;)` is for the exception the line above names, on its
   first frame that the map holds. Its `removeInnerFrames(n)` leaves out the innermost `n`. The `n` of all rules that
   match are added, and nothing is left out when that is more than there are.
+- **The constructors of the exception that is thrown are left out of the top of its trace, as the runtime leaves them
+  out** of a stack that nothing shortened. R8 puts them inside the caller, so the map gives them back. It holds for the
+  one frame line directly below an exception's line, a `Caused by:` or `Suppressed:` one too, after the two rules
+  above. Of what would be written for it, look at the frames from the innermost on, as long as each is an `<init>`:
+  where one of them is the `<init>` of the thrown class, by its original name, leave out every frame up to and
+  including the last such one. So the constructors of the classes it extends go with it. With none of the thrown class
+  all stay: `Order.<init>` that throws is a real place. When nothing is left the line writes nothing, and the next line
+  is read as any other. Where R8 did not put a constructor inside its caller, the runtime has left it out already and
+  there is nothing to do. A line that stays as it came, a system's line too, is the top of its trace, so the lines
+  below it keep what they hold. A freeze names no exception and keeps everything.
 - R8 can move code that repeats into a function of its own, marked `com.android.tools.r8.outline`. Its line is known
   only with the line that called it, so it is held, and the next frame's `com.android.tools.r8.outlineCallsite`
   says which position of the caller it stands for. That position is looked up in the same method, where the methods
@@ -269,7 +279,8 @@ receiver writes for them. The plugin's test holds its pieces to those files, and
   a method or a line that the map does not hold, a piece that is missing, damaged or of another `x_fsl`.
 
 On a map of 15.7 MB, 116,646 of 117,594 one-frame and two-frame stacks came out as from Google's `retrace`
-(cmdline-tools 9.6.0-alpha15). The 948 others are of three kinds: 914 keep one more outer frame, where `retrace`
+(cmdline-tools 9.6.0-alpha15), before the constructors were left out, which is where fsl differs on purpose:
+`retrace` keeps them. The 948 others are of three kinds: 914 keep one more outer frame, where `retrace`
 drops the function that was really called; 28 have one answer where `retrace` adds a placeholder position as a
 second; and in 6 `retrace` takes a moved line from another method of the same name.
 

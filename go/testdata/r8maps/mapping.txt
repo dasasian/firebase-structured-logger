@@ -53,3 +53,15 @@ example.shop.Receipt -> example.shop.c:
     5:5:java.lang.String header():52 -> b
 example.shop.money.FormatKt -> R8$$REMOVED$$CLASS$$0:
 # {"id":"sourceFile","fileName":"Format.kt"}
+example.shop.Order -> example.shop.e:
+# {"id":"sourceFile","fileName":"Order.kt"}
+    1:1:void example.shop.OrderError.<init>(java.lang.String):5:5 -> a
+    1:1:void example.shop.OrderError$Empty.<init>():9 -> a
+    1:1:void check():20 -> a
+    2:2:void example.shop.OrderError.<init>(java.lang.String):5:5 -> b
+    2:2:void example.shop.OrderError$Empty.<init>():9 -> b
+    1:1:void <init>():12:12 -> <init>
+example.shop.OrderError -> example.shop.f:
+# {"id":"sourceFile","fileName":"OrderError.kt"}
+example.shop.OrderError$Empty -> example.shop.g:
+# {"id":"sourceFile","fileName":"OrderError.kt"}

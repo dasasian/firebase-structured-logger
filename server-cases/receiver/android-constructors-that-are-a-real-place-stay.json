@@ -1,0 +1,122 @@
+{
+  "promise": "A constructor stays when the thrown class is another, or when a line of the system is above it.",
+  "setup": {
+    "appId": "server-app"
+  },
+  "stored": {
+    "sourcemaps/ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f/27.map": {
+      "x_fsl": 1,
+      "classes": {
+        "example.shop.d": "example.shop.Receipt$$ExternalSyntheticOutline0 -> example.shop.d:\n# {\"id\":\"sourceFile\",\"fileName\":\"R8$$SyntheticClass\"}\n# {\"id\":\"com.android.tools.r8.synthesized\"}\n    1:2:java.lang.String m(java.lang.String,int):0:0 -> a\n      # {\"id\":\"com.android.tools.r8.synthesized\"}\n      # {\"id\":\"com.android.tools.r8.outline\"}\n"
+      },
+      "files": {}
+    },
+    "sourcemaps/ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f/65.map": {
+      "x_fsl": 1,
+      "classes": {
+        "example.shop.f": "example.shop.OrderError -> example.shop.f:\n# {\"id\":\"sourceFile\",\"fileName\":\"OrderError.kt\"}\n"
+      },
+      "files": {}
+    },
+    "sourcemaps/ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f/97.map": {
+      "x_fsl": 1,
+      "classes": {
+        "example.shop.Checkout": "example.shop.Checkout -> example.shop.Checkout:\n# {\"id\":\"sourceFile\",\"fileName\":\"Checkout.java\"}\n    1:1:void checkPercent(int):29:29 -> a\n    2:2:void lambda$main$0(java.lang.String[]):43:43 -> a\n    3:3:int discounted(example.shop.Checkout$Cart,int):23:23 -> a\n    3:3:void pay(example.shop.Checkout$Cart,int):35 -> a\n    3:3:void lambda$main$0(java.lang.String[]):43 -> a\n    4:4:int example.shop.Checkout$Cart.total():15:15 -> a\n    4:4:int discounted(example.shop.Checkout$Cart,int):24 -> a\n    4:4:void pay(example.shop.Checkout$Cart,int):35 -> a\n    4:4:void lambda$main$0(java.lang.String[]):43 -> a\n    5:5:void pay(example.shop.Checkout$Cart,int):37:37 -> a\n    5:5:void lambda$main$0(java.lang.String[]):43 -> a\n    1:1:void lambda$main$1(java.lang.String[]):44:44 -> b\n    2:3:int discounted(example.shop.Checkout$Cart,int):23:24 -> b\n    2:3:void lambda$main$1(java.lang.String[]):44 -> b\n    4:4:int example.shop.Checkout$Cart.total():15:15 -> b\n    4:4:int discounted(example.shop.Checkout$Cart,int):24 -> b\n    4:4:void lambda$main$1(java.lang.String[]):44 -> b\n    1:9:void main(java.lang.String[]):42:50 -> main\n"
+      },
+      "files": {
+        "example.shop.Checkout$Cart": "Checkout.java"
+      }
+    },
+    "sourcemaps/ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f/133.map": {
+      "x_fsl": 1,
+      "classes": {
+        "R8$$REMOVED$$CLASS$$0": "example.shop.money.FormatKt -> R8$$REMOVED$$CLASS$$0:\n# {\"id\":\"sourceFile\",\"fileName\":\"Format.kt\"}\n"
+      },
+      "files": {}
+    },
+    "sourcemaps/ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f/136.map": {
+      "x_fsl": 1,
+      "classes": {
+        "example.shop.e": "example.shop.Order -> example.shop.e:\n# {\"id\":\"sourceFile\",\"fileName\":\"Order.kt\"}\n    1:1:void example.shop.OrderError.<init>(java.lang.String):5:5 -> a\n    1:1:void example.shop.OrderError$Empty.<init>():9 -> a\n    1:1:void check():20 -> a\n    2:2:void example.shop.OrderError.<init>(java.lang.String):5:5 -> b\n    2:2:void example.shop.OrderError$Empty.<init>():9 -> b\n    1:1:void <init>():12:12 -> <init>\n"
+      },
+      "files": {
+        "example.shop.OrderError": "OrderError.kt",
+        "example.shop.OrderError$Empty": "OrderError.kt"
+      }
+    },
+    "sourcemaps/ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f/141.map": {
+      "x_fsl": 1,
+      "classes": {
+        "example.shop.b": "example.shop.Checkout$Declined -> example.shop.b:\n# {\"id\":\"sourceFile\",\"fileName\":\"Checkout.java\"}\n    1:1:void <init>(java.lang.String,java.lang.Throwable):6:6 -> <init>\n      # {\"id\":\"com.android.tools.r8.residualsignature\",\"signature\":\"(Ljava/lang/IllegalStateException;)V\"}\n"
+      },
+      "files": {}
+    },
+    "sourcemaps/ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f/174.map": {
+      "x_fsl": 1,
+      "classes": {
+        "example.shop.g": "example.shop.OrderError$Empty -> example.shop.g:\n# {\"id\":\"sourceFile\",\"fileName\":\"OrderError.kt\"}\n"
+      },
+      "files": {}
+    },
+    "sourcemaps/ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f/212.map": {
+      "x_fsl": 1,
+      "classes": {
+        "example.shop.a": "example.shop.Checkout$Cart -> example.shop.a:\n# {\"id\":\"sourceFile\",\"fileName\":\"Checkout.java\"}\n    1:1:void <init>():10:10 -> <init>\n"
+      },
+      "files": {}
+    },
+    "sourcemaps/ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f/250.map": {
+      "x_fsl": 1,
+      "classes": {
+        "example.shop.c": "example.shop.Receipt -> example.shop.c:\n# {\"id\":\"sourceFile\",\"fileName\":\"Receipt.kt\"}\n    1:1:void example.shop.money.FormatKt.requireCents(int):8:8 -> a\n    1:1:java.lang.String example.shop.Receipt$Line.describe():21 -> a\n    1:1:void print$suspendImpl(int):40 -> a\n      # {\"id\":\"com.android.tools.r8.rewriteFrame\",\"conditions\":[\"throws(Ljava/lang/NullPointerException;)\"],\"actions\":[\"removeInnerFrames(1)\"]}\n    1:1:void print(int):0 -> a\n      # {\"id\":\"com.android.tools.r8.synthesized\"}\n    2:2:java.lang.String header():50:50 -> b\n    3:3:java.lang.String header():0:0 -> b\n      # {\"id\":\"com.android.tools.r8.outlineCallsite\",\"positions\":{\"1\":4,\"2\":5},\"outline\":\"Lexample/shop/d;a(Ljava/lang/String;I)Ljava/lang/String;\"}\n    4:4:java.lang.String header():51:51 -> b\n    5:5:java.lang.String example.shop.money.FormatKt.padded(java.lang.String):3:3 -> b\n    5:5:java.lang.String header():52 -> b\n"
+      },
+      "files": {
+        "example.shop.money.FormatKt": "Format.kt"
+      }
+    }
+  },
+  "steps": [
+    {
+      "do": "receive",
+      "entry": {
+        "message": "The app crashed",
+        "severity": "ERROR",
+        "labels": {
+          "appId": "example-app",
+          "releaseId": "1.4+7",
+          "platform": "android",
+          "errorType": "IllegalStateException"
+        },
+        "jsonPayload": {
+          "error": {
+            "message": "the card was declined",
+            "name": "IllegalStateException",
+            "stack": "java.lang.IllegalStateException: no cart\n\tat example.shop.e.<init>(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\nCaused by: java.lang.IllegalStateException: no items\n\tat example.shop.e.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)\nCaused by: example.shop.g: below a line of the system\n\tat java.util.Objects.requireNonNull(Objects.java:235)\n\tat example.shop.e.a(r8-map-id-ed7f3cb11d6f082d7723e7205cc911d6ddf15e79e79f07bf13b4da2864db9d7f:1)"
+          }
+        }
+      },
+      "answer": 204
+    }
+  ],
+  "lines": [
+    {
+      "severity": "ERROR",
+      "message": "The app crashed",
+      "labels": {
+        "appId": "example-app",
+        "releaseId": "1.4+7",
+        "platform": "android",
+        "errorType": "IllegalStateException"
+      },
+      "error": {
+        "message": "the card was declined",
+        "stack": "java.lang.IllegalStateException: no cart\n\tat example.shop.Order.<init>(Order.kt:12)\nCaused by: java.lang.IllegalStateException: no items\n\tat example.shop.OrderError.<init>(OrderError.kt:5)\n\tat example.shop.OrderError$Empty.<init>(OrderError.kt:9)\n\tat example.shop.Order.check(Order.kt:20)\nCaused by: example.shop.OrderError$Empty: below a line of the system\n\tat java.util.Objects.requireNonNull(Objects.java:235)\n\tat example.shop.OrderError.<init>(OrderError.kt:5)\n\tat example.shop.OrderError$Empty.<init>(OrderError.kt:9)\n\tat example.shop.Order.check(Order.kt:20)"
+      },
+      "reportedAs": {
+        "service": "example-app",
+        "version": "1.4+7"
+      }
+    }
+  ],
+  "files": []
+}

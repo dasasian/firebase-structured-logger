@@ -1,7 +1,8 @@
 /**
  * The R8 map a release build of an Android app uploaded in pieces, read by the receiver. The
  * pieces and the stacks in `go/testdata/r8maps/` are what every receiver is held to: `written`
- * is what Google's `retrace` wrote for `stack`, except where a line cannot be read.
+ * is what Google's `retrace` wrote for `stack`, except where a line cannot be read and for the
+ * constructors of the thrown exception, which `retrace` keeps.
  *
  * Run: npx tsx tests/shortenedStack.ts
  */
