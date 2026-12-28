@@ -1,6 +1,7 @@
 package com.dasasian.fsl
 
 import com.dasasian.fsl.LogPayload.Breadcrumb
+import java.util.concurrent.ConcurrentHashMap
 
 internal class RunRecord(
     val processId: Int,
@@ -47,6 +48,7 @@ internal class SavedCrash(val fileName: String, val payload: LogPayload, val did
 
 internal class RunRecords(private val folder: Folder) {
     private var hasMadeRoom = false
+    private val crashesOfThisRun: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     fun write(record: RunRecord) {
         val name = fileName(record)
@@ -72,11 +74,12 @@ internal class RunRecords(private val folder: Folder) {
     fun saveCrash(payload: LogPayload, atMillis: Long, didItsRunAskForFiles: Boolean) {
         val fields = mapOf("payload" to payload.jsonObject, "didItsRunAskForFiles" to didItsRunAskForFiles)
         val name = "$CRASH_PREFIX${padded(atMillis)}-${payload.labels["clientEntryId"]}.json"
+        crashesOfThisRun += name
         folder.write(name, Json.write(fields).encodeToByteArray())
         crashNames().dropLast(WaitingEntries.COUNT_LIMIT).forEach(folder::delete)
     }
 
-    fun savedCrashes(): List<SavedCrash> = crashNames().mapNotNull { name ->
+    fun crashesOfEarlierRuns(): List<SavedCrash> = crashNames().filter { it !in crashesOfThisRun }.mapNotNull { name ->
         val crash = runCatching {
             val fields = Json.read(folder.read(name).decodeToString())
             LogPayload.from(fields["payload"])?.let { SavedCrash(name, it, fields["didItsRunAskForFiles"] == true) }

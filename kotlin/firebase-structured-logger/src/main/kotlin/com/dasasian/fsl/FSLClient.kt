@@ -595,7 +595,7 @@ internal class FSLClient(
         deliveringCrashReports = scope.launch {
             val read = records.delivered()
             val exits = device.pastExits().filter { it.fingerprint !in read }.map { it to stackOf(it) }
-            val saved = records.savedCrashes()
+            val saved = records.crashesOfEarlierRuns()
             val reports = saved.map { crash -> crash.payload.timestamp.orEmpty() to { deliver(records, crash) } } +
                 exits.map { (exit, stack) -> iso8601Of(exit.atMillis) to { deliver(records, exit, stack) } }
             for ((_, deliver) in reports.sortedBy { it.first }) changing { deliver() }

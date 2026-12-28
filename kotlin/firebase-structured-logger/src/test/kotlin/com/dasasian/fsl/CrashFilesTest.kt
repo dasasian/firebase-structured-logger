@@ -1,6 +1,7 @@
 package com.dasasian.fsl
 
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
@@ -198,6 +199,27 @@ class CrashFilesTest : CrashTestCase() {
         aRun(102, attachments = again)
         sentWithFiles(2)
         assertEquals(1, again.reports.size)
+    }
+
+    @Test
+    fun aCrashDuringTheReadingAtTheStartIsLeftForTheNextRun() {
+        val isReading = CountDownLatch(1)
+        val mayGoOn = CountDownLatch(1)
+        val slowToRead = ProcessExit(99, clock.nowMillis(), ProcessExit.Kind.FREEZE) {
+            isReading.countDown()
+            mayGoOn.await(20, TimeUnit.SECONDS)
+            null
+        }
+        aRun(100, exits = listOf(slowToRead))
+        assertTrue(isReading.await(5, TimeUnit.SECONDS))
+        uncaught(IllegalStateException("at launch"))
+        mayGoOn.countDown()
+        sent()
+        assertEquals(emptyList<LogPayload>(), crashes())
+        val asked = Asked()
+        aRun(101, attachments = asked)
+        assertEquals(setOf("log.txt"), sentWithFiles().single().attachments.keys)
+        assertEquals("at launch", asked.reports.single().error?.message)
     }
 
     private fun startNewRunAfterADeath(processId: Int, attachments: (LogPayload) -> Map<String, ByteArray>) {
