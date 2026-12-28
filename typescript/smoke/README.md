@@ -140,7 +140,8 @@ sends it again later.
 `smoke/checks.ts` holds one list of checks for all six runs: the 10 entries and their labels,
 6 full copies under 2 `repeatKey`s with each path's actions, 2 summaries filed at their
 `lastSeen`, the feedback with its trail and its saved file, and the late entry marked
-`sentLate` and filed at the time it was written. For iOS alone it also checks `platform`,
+`sentLate` and filed at the time it was written. A run of the Android app has an eleventh entry, its crash.
+For iOS alone it also checks `platform`,
 `deviceModel`, `osVersion` and `nativeStack`.
 
 Each client is a child process (`smoke/clientRuns.ts`). The address and the token go in through
@@ -158,12 +159,13 @@ The Android app is a release build, shortened by R8 (`smoke/androidClient.ts` bu
 The run starts an emulator of its own with no window, whose disk is thrown away, and stops it at the end.
 It takes the last one that `emulator -list-avds` names in alphabetical order, or the one in `FSL_SMOKE_AVD`.
 The app visits, goes to the background, which sends its summaries, and is then killed and started again,
-which sends its late entry. For Android alone the checks look for `platform`, `deviceModel`, `osVersion`,
-an error class that kept its name, and a stack that names its build. It needs the Android SDK
+which sends its late entry. The visit ends with an error that nothing catches, which `enableCrashReports()`
+sends after the restart. For Android alone the checks look for `platform`, `deviceModel`, `osVersion`,
+an error class that kept its name, a stack that names its build, and that crash with its trail. It needs the Android SDK
 (`ANDROID_HOME`, or its usual place on a Mac), Java (`JAVA_HOME`, or Homebrew's) and an emulator; without one
 of them the Android client is reported as `NOT RUN`.
 
-What the Android app does not try: the marks, crash reports, and a real Firebase callable, whose form it
+What the Android app does not try: the marks, a freeze, a crash in native code, and a real Firebase callable, whose form it
 posts by hand as the iOS program does.
 
 What the iOS program does not try: the SwiftUI marks (`.fslScreen`, `.fslView`, `fslAction:`),

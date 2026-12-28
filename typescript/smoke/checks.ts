@@ -69,7 +69,13 @@ const PATH_A_ACTIONS = ['apply_discount', 'tap_place_order']
 const PATH_B_ACTIONS = ['edit_quantity', 'tap_place_order']
 const FULL_COPIES = 6
 const SUMMARIES = 2
-export const ENTRIES_OF_A_CLIENT_RUN = FULL_COPIES + SUMMARIES + 2
+const ENTRIES_OF_A_VISIT = FULL_COPIES + SUMMARIES + 2
+const CRASH_MESSAGE = 'The app crashed'
+
+/** The Android app ends its visit with an error that nothing catches, which arrives after its restart. */
+export function entriesOfAClientRun(client: ClientName): number {
+  return client === 'android' ? ENTRIES_OF_A_VISIT + 1 : ENTRIES_OF_A_VISIT
+}
 
 const SUMMARY_TIME_TOLERANCE_MS = 1_000
 const LATE_TIME_TOLERANCE_MS = 2_000
@@ -114,7 +120,9 @@ export async function checkClientRun(run: ClientRun, entries: SmokeEntry[], fact
   const feedback = entries.filter((e) => messageOf(e) === run.feedbackText)
   const late = entries.filter((e) => messageOf(e) === run.lateMessage)
 
-  check(`${ENTRIES_OF_A_CLIENT_RUN} entries arrived`, entries.length === ENTRIES_OF_A_CLIENT_RUN, `got ${entries.length}`)
+  const crashes = run.client === 'android' ? entries.filter((e) => messageOf(e) === CRASH_MESSAGE) : []
+  const expected = entriesOfAClientRun(run.client)
+  check(`${expected} entries arrived`, entries.length === expected, `got ${entries.length}`)
   every('every entry has the app, the release, the user, the run and an entry id', entries, (e) => {
     const labels = labelsOf(e)
     return labels.appId === facts.appId && labels.releaseId === facts.releaseId && labels.userId === 'smoke-user'
@@ -162,8 +170,9 @@ export async function checkClientRun(run: ClientRun, entries: SmokeEntry[], fact
 
   const sentLate = late[0]
   check('the entry whose first send failed arrived once', late.length === 1, `got ${late.length}`)
-  check('it is marked sentLate, and no other entry is',
-    labelsOf(sentLate).sentLate === 'true' && entries.every((e) => e === sentLate || labelsOf(e).sentLate === undefined),
+  check('it is marked sentLate, and no other entry but a crash is',
+    labelsOf(sentLate).sentLate === 'true'
+      && entries.every((e) => e === sentLate || crashes.includes(e) || labelsOf(e).sentLate === undefined),
     `marked: ${entries.filter((e) => labelsOf(e).sentLate !== undefined).map(messageOf).join(' | ')}`)
   check('it is filed at the time it was written, not the time it arrived',
     millisecondsApart(sentLate, Number(labelsOf(sentLate).smokeWrittenAt)) <= LATE_TIME_TOLERANCE_MS,
@@ -188,6 +197,18 @@ export async function checkClientRun(run: ClientRun, entries: SmokeEntry[], fact
     STACK_LINE_OF_A_SHORTENED_BUILD.test(String(e.data?.stack_trace ?? '')))
   every('every entry has the route and the path that the router gave its screen', entries, (e) =>
     labelsOf(e).route === '/checkout/:order' && labelsOf(e).path === '/checkout/42')
+
+  const crash = crashes[0]
+  check('the error that nothing caught arrived once', crashes.length === 1, `got ${crashes.length}`)
+  check('it is an ERROR marked as a crash and sent late, with the name of its class',
+    crash?.metadata?.severity === 'ERROR' && labelsOf(crash).errorCategory === 'crash'
+      && labelsOf(crash).sentLate === 'true' && labelsOf(crash).errorType === 'CheckoutError.Unhandled',
+    `severity ${crash?.metadata?.severity}, labels ${JSON.stringify(labelsOf(crash))}`)
+  check('its stack is of the class and names its shortened build',
+    String(crash?.data?.stack_trace ?? '').startsWith(`${ANDROID_APP}.CheckoutError$Unhandled: `)
+      && STACK_LINE_OF_A_SHORTENED_BUILD.test(String(crash?.data?.stack_trace ?? '')),
+    `got ${String(crash?.data?.stack_trace ?? '').slice(0, 200)}`)
+  check('it has the trail of the run it ended', holdsTheWholeTrail(crash), `got ${JSON.stringify(crash?.data?.breadcrumbs)}`)
 }
 
 export const WORK_TRACE = 'fsl_smoke_work'

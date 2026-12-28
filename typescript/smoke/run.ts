@@ -32,7 +32,7 @@ import { runDoctor } from '../src/tools/doctor.js'
 import {
   checkClientRun,
   checkWorkTrace,
-  ENTRIES_OF_A_CLIENT_RUN,
+  entriesOfAClientRun,
   WORK_TRACE,
   type SmokeEntry,
   type SmokeEntryData,
@@ -1042,7 +1042,7 @@ async function realClientsLeg(clients: StartedClients): Promise<void> {
   const filter = `labels.smokeRunId:"${CLIENT_RUNS_BASE}-"`
   const entriesOf = (entries: SmokeEntry[], runId: string) => entries.filter((e) => e.metadata?.labels?.smokeRunId === runId)
   const allArrived = (entries: SmokeEntry[]) =>
-    finished.every(({ run }) => entriesOf(entries, run.runId).length >= ENTRIES_OF_A_CLIENT_RUN)
+    finished.every(({ run }) => entriesOf(entries, run.runId).length >= entriesOfAClientRun(run.client))
   let entries: SmokeEntry[] = []
   const started = Date.now()
   let delay = 4_000

@@ -3,6 +3,8 @@ package com.dasasian.fsl.live
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -28,6 +30,8 @@ internal sealed class CheckoutError(message: String) : Exception(message) {
     class Declined : CheckoutError("the card was declined")
 
     class OutOfStock : CheckoutError("nothing is left")
+
+    class Unhandled : CheckoutError("nothing caught this")
 }
 
 /** Android makes an activity anew when it likes, as when the phone finds its network. The visit is made once. */
@@ -52,6 +56,7 @@ internal class MainActivity : ComponentActivity() {
  */
 private class LiveRun(private val context: Context, private val settings: Settings) {
     private val sends = Sends(settings)
+    private var isCrashingOnPurpose = false
 
     fun start() {
         FSL.configure(
@@ -63,14 +68,36 @@ private class LiveRun(private val context: Context, private val settings: Settin
             logFunction = sends.logFunction,
         )
         FSL.setUser("smoke-user", labels = mapOf("smokeRunId" to settings.runId))
+        sayTheOutcomeOfAVisitThatCrashed()
+        FSL.enableCrashReports()
         CoroutineScope(Dispatchers.Main).launch {
             val sent = if (settings.isRestart) sendWhatWaited() else visitAndLeave()
-            val outcome = if (sent && sends.failed == 0) "sent" else "failed: ${sends.delivered} sent, ${sends.failed} not"
-            Log.i("FSLLive", "${settings.runId} ${if (settings.isRestart) "restart" else "visit"} $outcome")
+            when {
+                !sent || sends.failed > 0 -> say("failed: ${sends.delivered} sent, ${sends.failed} not")
+                settings.isRestart -> say("sent")
+                else -> crash()
+            }
         }
     }
 
-    private suspend fun sendWhatWaited(): Boolean = isSoInTime { sends.delivered == 1 }
+    private fun crash() {
+        isCrashingOnPurpose = true
+        Handler(Looper.getMainLooper()).post { throw CheckoutError.Unhandled() }
+    }
+
+    private fun sayTheOutcomeOfAVisitThatCrashed() {
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            if (isCrashingOnPurpose) say("sent")
+            before?.uncaughtException(thread, error)
+        }
+    }
+
+    private fun say(outcome: String) {
+        Log.i("FSLLive", "${settings.runId} ${if (settings.isRestart) "restart" else "visit"} $outcome")
+    }
+
+    private suspend fun sendWhatWaited(): Boolean = isSoInTime { sends.delivered == 2 }
 
     private suspend fun visitAndLeave(): Boolean {
         for (firstAction in listOf("apply_discount", "edit_quantity")) {

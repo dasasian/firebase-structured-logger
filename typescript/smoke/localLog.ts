@@ -11,7 +11,7 @@ import path from 'path'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { fileURLToPath } from 'url'
-import { ENTRIES_OF_A_CLIENT_RUN, type Check, type ClientRun } from './checks.js'
+import { entriesOfAClientRun, type Check, type ClientRun } from './checks.js'
 
 const execFileAsync = promisify(execFile)
 const FSL = path.join(path.dirname(fileURLToPath(import.meta.url)), '../dist/tools/index.js')
@@ -88,7 +88,7 @@ async function checkFeedbackReadBack(run: ClientRun, left: LocalLogLeft, check: 
 }
 
 export async function checkLocalLog(left: LocalLogLeft, check: Check): Promise<void> {
-  const sentByClients = left.runs.length * ENTRIES_OF_A_CLIENT_RUN
+  const sentByClients = left.runs.reduce((total, run) => total + entriesOfAClientRun(run.client), 0)
   const expected = sentByClients + RESTARTS_THAT_EACH_LOG_AN_ENTRY
   check(`${left.server} with a log folder: it took all ${expected} requests`,
     left.localStatuses.length === expected && left.localStatuses.every((status) => status >= 200 && status < 300),
