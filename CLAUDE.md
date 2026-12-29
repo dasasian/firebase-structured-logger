@@ -776,6 +776,15 @@ message names the folders and the fix names the flag. A `package.json` the searc
 parse, in a folder that is not a web build, is also `could-not-check`: that folder may be
 the backend.
 
+**A Go server is a backend that doctor names and does not check.** A phone app with a Go server has the
+npm package in one folder for its tools alone, so there is no web build and no Node backend to name, and
+the search's `could-not-check` asked for one. So when no web build is known and the search has at most one
+candidate, doctor looks for a `go.mod` that requires fsl's Go module, in the same folders. With one, the
+kind is `go` and there is no finding, as with a `--backend` and no web build. The Setup line names the
+server, says that it is not checked, and names the folder with the npm package and the flag to pass if that
+is a web app or a Node server. `--backend` may name the Go server's folder too. A Go server beside a known
+web build or a Node backend changes nothing.
+
 The kind is `firebase` only when the backend folder is the one the `functions` key names,
 so `callable-without-firebase-functions` can appear only when that key is there.
 `setup.backendFrom` says which step answered (`flag`, `firebase.json`, `search`), and the
