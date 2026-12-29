@@ -2,7 +2,7 @@
  * `fsl doctor` — checks a project's setup from disk and reports how it will behave.
  *
  * Every fact comes from a file with a fixed format: `firebase.json`, `package.json`,
- * each installed package's own `package.json`, the frontmatter of installed skills,
+ * each installed package's own `package.json`, a Go server's `go.mod`, the frontmatter of installed skills,
  * `dist/`, and the embedded `.release` marker. Nothing
  * here parses source code or guesses at behavior — a check that cannot read what it
  * needs reports `could-not-check`, never a pass (see CLAUDE.md, "fsl doctor — facts,
@@ -17,7 +17,7 @@ import { RELEASE_MARKER, embeddedDir, embeddedMarkerPath } from '../shared/paths
 import { findPackageCopies, findTopLevelVersion, readPackageJson } from '../shared/nodeModules.js'
 import { leadingMajorVersion, meetsMinimum } from '../shared/versionRange.js'
 
-export type SetupKind = 'firebase' | 'node' | 'browser-only' | 'backend-only'
+export type SetupKind = 'firebase' | 'node' | 'browser-only' | 'backend-only' | 'go'
 export type LoggingPath = 'firebase-functions' | 'stdout' | 'none'
 export type TraceSource = 'trigger' | 'header' | 'none'
 export type StoragePath = 'firebase-admin' | 'google-cloud-storage' | 'none'
@@ -44,6 +44,8 @@ export interface DoctorSetup {
   trace: TraceSource
   storage: StoragePath
   callable: boolean
+  /** With `kind` `go`: the folder that lists this package, which doctor did not check as an app. */
+  npmFolder?: string
 }
 
 export interface DoctorFinding {
@@ -120,10 +122,18 @@ interface DetectedSetup {
   backendDir: string | null
   backendFrom: BackendFrom | null
   distDirs: string[]
+  goServer: GoServer | null
+}
+
+/** A backend that doctor names and does not check. `npmFolder` lists this package, for its tools or for an app. */
+interface GoServer {
+  dir: string
+  npmFolder: string | null
 }
 
 interface BackendSearchResult {
   backendDir: string | null
+  goServer?: GoServer
   finding: DoctorFinding | null
 }
 
@@ -147,6 +157,13 @@ function searchFolders(projectRoot: string): string[] {
   return [projectRoot, ...children]
 }
 
+const GO_MODULE_REQUIREMENT = /^\s*(?:require\s+)?github\.com\/dasasian\/firebase-structured-logger\/go\s+v/m
+
+function isGoServer(folder: string): boolean {
+  const goMod = path.join(folder, 'go.mod')
+  return fs.existsSync(goMod) && GO_MODULE_REQUIREMENT.test(fs.readFileSync(goMod, 'utf-8'))
+}
+
 function holdsWebBuild(folder: string, distDirs: string[]): boolean {
   return distDirs.some((dist) => dist === folder || dist.startsWith(folder + path.sep))
 }
@@ -168,6 +185,10 @@ function searchBackend(projectRoot: string, distDirs: string[]): BackendSearchRe
       }
     }
     if (listing === 'listed') candidates.push(folder)
+  }
+  if (distDirs.length === 0 && candidates.length <= 1) {
+    const dir = searchFolders(projectRoot).find(isGoServer)
+    if (dir) return { backendDir: null, goServer: { dir, npmFolder: candidates[0] ?? null }, finding: null }
   }
   if (candidates.length === 0) return { backendDir: null, finding: null }
 
@@ -203,7 +224,7 @@ function detectSetup(options: DoctorOptions, findings: DoctorFinding[]): Detecte
 
   if (firebaseJson.ok === false) {
     findings.push(firebaseJson.finding)
-    return { kind: 'firebase', backendDir: null, backendFrom: null, distDirs: [] }
+    return { kind: 'firebase', backendDir: null, backendFrom: null, distDirs: [], goServer: null }
   }
 
   const config: FirebaseJson = firebaseJson.ok === true ? firebaseJson.config : {}
@@ -214,7 +235,11 @@ function detectSetup(options: DoctorOptions, findings: DoctorFinding[]): Detecte
   let backendDir: string | null = null
   let backendFrom: BackendFrom | null = null
   if (options.backend) {
-    backendDir = inRoot(options.backend)
+    const dir = inRoot(options.backend)
+    if (isGoServer(dir) && !fs.existsSync(path.join(dir, 'package.json'))) {
+      return { kind: 'go', backendDir: null, backendFrom: 'flag', distDirs, goServer: { dir, npmFolder: null } }
+    }
+    backendDir = dir
     backendFrom = 'flag'
   } else if (keyDir !== null) {
     backendDir = keyDir
@@ -222,6 +247,7 @@ function detectSetup(options: DoctorOptions, findings: DoctorFinding[]): Detecte
   } else {
     const found = searchBackend(options.projectRoot, distDirs)
     if (found.finding) findings.push(found.finding)
+    if (found.goServer) return { kind: 'go', backendDir: null, backendFrom: 'search', distDirs, goServer: found.goServer }
     if (found.backendDir) {
       backendDir = found.backendDir
       backendFrom = 'search'
@@ -238,7 +264,7 @@ function detectSetup(options: DoctorOptions, findings: DoctorFinding[]): Detecte
           : distDirs.length
             ? 'browser-only'
             : 'backend-only'
-  return { kind, backendDir, backendFrom, distDirs }
+  return { kind, backendDir, backendFrom, distDirs, goServer: null }
 }
 
 function findMapFiles(dir: string): string[] {
@@ -557,18 +583,20 @@ function describeSetup(
   searchDirs: string[],
   callable: boolean,
 ): DoctorSetup {
-  const { kind, backendDir, backendFrom, distDirs } = detected
+  const { kind, backendDir, backendFrom, distDirs, goServer } = detected
+  const namedBackend = backendDir ?? goServer?.dir
   const hasFirebaseFunctions = backendDir !== null && findTopLevelVersion([backendDir], 'firebase-functions') !== undefined
   const onFunctions = kind === 'firebase' && hasFirebaseFunctions
   return {
     kind,
-    backend: backendDir ? displayPath(projectRoot, backendDir) : null,
+    backend: namedBackend ? displayPath(projectRoot, namedBackend) : null,
     backendFrom,
     dist: distDirs[0] ? displayPath(projectRoot, distDirs[0]) : null,
     logging: onFunctions ? 'firebase-functions' : backendDir ? 'stdout' : 'none',
     trace: onFunctions ? 'trigger' : backendDir ? 'header' : 'none',
     storage: resolveStorage(searchDirs),
     callable,
+    ...(goServer?.npmFolder ? { npmFolder: displayPath(projectRoot, goServer.npmFolder) } : {}),
   }
 }
 
@@ -614,6 +642,7 @@ const SETUP_LABEL: Record<SetupKind, string> = {
   node: 'Node',
   'browser-only': 'browser only',
   'backend-only': 'backend only',
+  go: 'Go server',
 }
 
 const LOGGING_LABEL: Record<LoggingPath, string> = {
@@ -634,6 +663,15 @@ const STORAGE_LABEL: Record<StoragePath, string> = {
   none: 'not configured',
 }
 
+function goServerLines(setup: DoctorSetup): string[] {
+  const webBuild = setup.dist ? `, web build in ${setup.dist}` : ''
+  const lines = [`Setup: ${SETUP_LABEL.go} — in ${setup.backend}, not checked by doctor${webBuild}`]
+  if (setup.npmFolder) {
+    lines.push('', `  Not checked either: the folder with the npm package (${setup.npmFolder}). Pass --dist=<web build folder> if it is a web app, or --backend=${setup.npmFolder} if it is a Node server.`)
+  }
+  return lines
+}
+
 /** Renders the human-readable report `fsl doctor` prints without `--json`. */
 export function formatDoctorReport(report: DoctorReport): string {
   const { setup, findings } = report
@@ -647,7 +685,7 @@ export function formatDoctorReport(report: DoctorReport): string {
         ? `web build in ${setup.dist}`
         : 'nothing to check — pass --backend and/or --dist'
 
-  const lines = [
+  const lines = setup.kind === 'go' ? goServerLines(setup) : [
     `Setup: ${SETUP_LABEL[setup.kind]} — ${location}`,
     '',
     pad('Logging', LOGGING_LABEL[setup.logging]),

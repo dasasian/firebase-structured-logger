@@ -7,6 +7,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`fsl doctor` passes in a project with a phone app and a Go server.** It took the folder with the npm package for a web app or a Node backend, ended with `could-not-check` and asked for a folder the project does not have. It now finds the `go.mod` that requires fsl's Go module and names that server as not checked. In `--json`, `setup.kind` is then `go`, and `setup.npmFolder` names the folder with the npm package.
+
 ## [1.6.0] — 2026-12-25
 
 fsl now has an iOS client, as a Swift package, and a logger and log receiver for Go servers.

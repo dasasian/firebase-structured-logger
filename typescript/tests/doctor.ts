@@ -667,6 +667,68 @@ function testNoCandidateAtAllChecksNothingAndSaysNothing() {
   cleanup([root])
 }
 
+function writeGoMod(dir: string, requirement: string): void {
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'go.mod'), `module example.com/shop\n\ngo 1.26\n\n${requirement}\n`)
+}
+
+const FSL_IN_A_REQUIRE_BLOCK = 'require (\n\tgithub.com/dasasian/firebase-structured-logger/go v1.7.0\n)'
+
+function testGoServerWithTheToolsAtTheRootPasses() {
+  console.log('\nTest: a Go server, and the npm package at the root for its tools: no finding, and both are named')
+  for (const requirement of [FSL_IN_A_REQUIRE_BLOCK, 'require github.com/dasasian/firebase-structured-logger/go v1.7.0']) {
+    const root = tempProject()
+    writeAppPackageJson(root, 'dependencies')
+    writeGoMod(path.join(root, 'server'), requirement)
+    const report = runDoctor({ projectRoot: root })
+    assert('no findings, exit code 0', report.findings.length === 0 && exitCodeFor(report, true) === 0, JSON.stringify(report.findings))
+    assert('kind is go, backend is ./server by search', report.setup.kind === 'go' && report.setup.backend === './server' && report.setup.backendFrom === 'search', JSON.stringify(report.setup))
+    const text = formatDoctorReport(report)
+    assert('the Setup line says it is not checked', text.startsWith('Setup: Go server — in ./server, not checked by doctor\n'), text)
+    assert('names the npm folder and both flags', report.setup.npmFolder === '.' && text.includes('--dist=') && text.includes('(.)') && text.includes('--backend=. '), text)
+    cleanup([root])
+  }
+}
+
+function testGoServerWithNoNpmPackage() {
+  console.log('\nTest: a Go server and nothing that lists the npm package: one line')
+  const root = tempProject()
+  writeGoMod(root, FSL_IN_A_REQUIRE_BLOCK)
+  const report = runDoctor({ projectRoot: root })
+  assert('kind is go, no findings', report.setup.kind === 'go' && report.findings.length === 0, JSON.stringify(report))
+  assert('one line, and no npm folder', formatDoctorReport(report) === 'Setup: Go server — in ., not checked by doctor' && !('npmFolder' in report.setup), formatDoctorReport(report))
+  cleanup([root])
+}
+
+function testBackendFlagMayNameAGoServer() {
+  console.log('\nTest: --backend naming a Go server does not ask for npm install')
+  const root = tempProject()
+  writeGoMod(path.join(root, 'server'), FSL_IN_A_REQUIRE_BLOCK)
+  const report = runDoctor({ projectRoot: root, backend: 'server', dist: 'web/dist' })
+  assert('kind is go by flag, no findings', report.setup.kind === 'go' && report.setup.backendFrom === 'flag' && report.findings.length === 0, JSON.stringify(report))
+  assert('the web build is named', formatDoctorReport(report).endsWith('web build in ./web/dist'), formatDoctorReport(report))
+  cleanup([root])
+}
+
+function testGoServerHidesNoOtherAnswer() {
+  console.log('\nTest: a Go module without fsl, two npm folders, and a Node backend beside a web build answer as before')
+  const withoutFsl = tempProject()
+  writeAppPackageJson(withoutFsl, 'dependencies')
+  writeGoMod(path.join(withoutFsl, 'server'), 'require example.com/other v1.0.0 // not github.com/dasasian/firebase-structured-logger/go v1.7.0')
+  assert('a go.mod without fsl: could-not-check', findingIds(runDoctor({ projectRoot: withoutFsl })).includes('could-not-check'))
+
+  const twoFolders = tempProject()
+  writeAppPackageJson(path.join(twoFolders, 'backend'), 'dependencies')
+  writeAppPackageJson(path.join(twoFolders, 'web'), 'dependencies')
+  writeGoMod(path.join(twoFolders, 'server'), FSL_IN_A_REQUIRE_BLOCK)
+  assert('two npm folders: could-not-check', findingIds(runDoctor({ projectRoot: twoFolders })).includes('could-not-check'))
+
+  const nodeBackend = hostingOnlyProject()
+  writeGoMod(path.join(nodeBackend, 'server'), FSL_IN_A_REQUIRE_BLOCK)
+  assert('a known web build: the Node backend is found', runDoctor({ projectRoot: nodeBackend }).setup.backend === './backend')
+  cleanup([withoutFsl, twoFolders, nodeBackend])
+}
+
 function testSearchLooksOnlyWhereItSaysItLooks() {
   console.log('\nTest: the search ignores node_modules, dot folders and folders two levels down')
   const root = hostingOnlyProject()
@@ -802,6 +864,10 @@ function run() {
   testEitherFlagAloneSettlesAnUnknownWebBuild()
   testDistAloneSettlesTheOnlyCandidateBeingTheWebApp()
   testNoCandidateAtAllChecksNothingAndSaysNothing()
+  testGoServerWithTheToolsAtTheRootPasses()
+  testGoServerWithNoNpmPackage()
+  testBackendFlagMayNameAGoServer()
+  testGoServerHidesNoOtherAnswer()
   testSearchLooksOnlyWhereItSaysItLooks()
   testSearchRemovesAFolderHoldingTheWebBuild()
   testSearchWorksWithNoFirebaseJsonWhenDistIsGiven()
