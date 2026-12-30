@@ -582,9 +582,19 @@ changes: the group, the artifact names, the plugin id and the version are the sa
 one thing: a version can be published to it again. Then the app's next build takes the new files; a build of what was
 published is what was tried, so publish to Maven Central from the same commit.
 
-`publishing.gradle.kts` holds what the two Gradle builds share, the POM and the folder. The set-up for Maven Central is
-not there: it asks for signatures and for a `-javadoc.jar` beside each library, and the maintainer adds both with his
-credentials.
+**Maven Central gets one signed zip, uploaded by hand.** `./maven-central-bundle.sh` publishes to an empty folder with
+the task above, signs each file with the maintainer's `gpg` key and packs the folder as
+`build/maven-central/fsl-<version>.zip`. `gpg` asks for the passphrase. The maintainer uploads the zip at
+central.sonatype.com with "Publish Component", where it is checked, and nothing is public until they press the button
+that publishes it. So no Maven Central token is on the machine, and a release is two decisions of a person. A
+candidate's zip can be uploaded for the check alone and dropped.
+
+The signing is in the script and not in Gradle, so an app can try a candidate from a folder without a key, and the two
+Gradle builds need no signing set-up each.
+
+`publishing.gradle.kts` holds what the two Gradle builds share: the POM, the folder, and the `-javadoc.jar` that Maven
+Central asks for beside each library. That jar holds a README with the address of the docs and nothing else: the
+doc comments are in the sources jar, which an editor shows.
 
 `CAPABILITIES.md` is packed at the top of the library's AAR, which is how an agent in an app reads the guide of the
 version the app has: an app does not get this repo.
