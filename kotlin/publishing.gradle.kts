@@ -12,12 +12,22 @@ val folder = providers.gradleProperty("fslRepository").orNull
 val site = "https://fsl.dasasian.com/"
 val repositoryAddress = "github.com/dasasian/firebase-structured-logger"
 
+val javadocJar = tasks.register<Jar>("javadocJar") {
+    archiveClassifier.set("javadoc")
+    from(resources.text.fromString("The docs are at $site and the doc comments are in the sources jar.\n")) {
+        rename { "README.md" }
+    }
+}
+
 configure<PublishingExtension> {
     repositories {
         maven {
             name = "folder"
             url = uri(folder?.let(::File) ?: layout.buildDirectory.dir("no-folder-given").get().asFile)
         }
+    }
+    publications.withType<MavenPublication>().matching { !it.name.endsWith("PluginMarkerMaven") }.configureEach {
+        artifact(javadocJar)
     }
     publications.withType<MavenPublication>().configureEach {
         pom {
